@@ -319,6 +319,7 @@ QVariantMap NotificationServer::toMap(const Item& it, bool forLock) const {
                                                    : it.previews;
     return {{QStringLiteral("id"), it.id},
             {QStringLiteral("app"), it.app},
+            {QStringLiteral("desktopEntry"), it.desktopEntry},
             {QStringLiteral("icon"), it.icon},
             {QStringLiteral("summary"), it.summary},
             {QStringLiteral("body"),

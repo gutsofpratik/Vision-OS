@@ -627,6 +627,47 @@ int main(int argc, char* argv[]) {
     }
 
 
+
+    // batch1033: tags whose letters carry combining marks
+    // (Devanagari vowel signs/virama, decomposed accents) were
+    // rejected by addTag and truncated by body hashtags at the
+    // first mark ("#हिंदी" tagged "ह", "#cafe+acute" tagged
+    // "cafe"); composed/decomposed spellings also split identity.
+    {
+        NotesBackend b;
+        const QString n = b.createNote("Notes");
+        b.updateNote(n, "Marks1033", "plain");
+        const QString hindi = QString::fromUtf8("हिंदी");
+        const QString marathi = QString::fromUtf8("मराठी");
+        const QString conjunct = QString::fromUtf8("क्षत्रिय");
+        check(b.addTag(n, hindi).value("ok").toBool()
+                  && tagsOf(b, n).contains(hindi),
+              "batch1033 Devanagari tag accepted whole");
+        check(b.addTag(n, marathi).value("ok").toBool()
+                  && b.addTag(n, conjunct).value("ok").toBool(),
+              "batch1033 Marathi + conjunct tags accepted");
+        const QString decomposed = QStringLiteral("cafe\u0301");
+        const QString composed = QStringLiteral("caf\u00e9");
+        check(b.addTag(n, decomposed).value("ok").toBool()
+                  && tagsOf(b, n).contains(composed)
+                  && !tagsOf(b, n).contains(decomposed),
+              "batch1033 decomposed tag stored composed (NFC)");
+        const int before = tagsOf(b, n).size();
+        check(b.addTag(n, composed).value("ok").toBool()
+                  && tagsOf(b, n).size() == before
+                  && b.tagCount(decomposed) == 1,
+              "batch1033 composed/decomposed are one tag");
+        check(!b.addTag(n, QStringLiteral("\u0301abc"))
+                   .value("ok").toBool(),
+              "batch1033 leading combining mark rejected");
+        const QString m = b.createNote("Notes");
+        b.updateNote(m, "BodyMarks1033",
+                     QStringLiteral("#") + hindi
+                         + QStringLiteral(" #cafe\u0301 #") + marathi);
+        check(tagsOf(b, m) == QStringList{hindi, composed, marathi},
+              "batch1033 body hashtags keep combining marks whole");
+    }
+
     // batch453: drifted tagcolors.json -- unbounded count
     // freezing the O(n^2) load dedupe, huge/coerced updated
     // stamps winning merges, FIFO store hanging the ctor.

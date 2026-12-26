@@ -666,6 +666,74 @@ int main(int argc, char** argv) {
         checkHas(table, QStringLiteral("| Now | 30.0 |"), "md table row");
         check(hourlyMarkdownTable(QVariantMap{}, false).isEmpty(), "md table empty");
     }
+
+    // Backend batch1028: a finite-but-impossible restored snapshot
+    // value must never reach qRound (1e30 wrapped to -2147483648)
+    // or print as a fake measurement in the copied summary/CSV.
+    // The units formatters reject these (batch448); summary's own
+    // temp/percent/count formatting must too.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("temp")] = 1e30;
+        check(summaryText(p, false).isEmpty(),
+              "impossible temp yields empty summary");
+        p = pune();
+        p[QStringLiteral("temp")] = -500.0;
+        check(summaryText(p, false).isEmpty(),
+              "below-absolute-zero temp yields empty summary");
+        p = pune();
+        p[QStringLiteral("feels")] = 1e30;
+        p[QStringLiteral("hi")] = 1e30;
+        p[QStringLiteral("humidity")] = 1e30;
+        p[QStringLiteral("aqi")] = -5;
+        p[QStringLiteral("uvMax")] = -2.0;
+        p[QStringLiteral("beaufort")] = 99;
+        p[QStringLiteral("beaufortLabel")] = QStringLiteral("Hurricane");
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("Partly cloudy, 31°C"),
+                 "real temp survives impossible optional fields");
+        checkLacks(s, QStringLiteral("-2147483648"),
+                   "no qRound wrap in summary");
+        checkLacks(s, QStringLiteral("feels like"),
+                   "impossible feels-like omitted");
+        checkLacks(s, QStringLiteral("Humidity"),
+                   "impossible humidity omitted");
+        checkLacks(s, QStringLiteral("US AQI"),
+                   "negative AQI omitted");
+        checkLacks(s, QStringLiteral("UV max"),
+                   "negative UV omitted");
+        checkLacks(s, QStringLiteral("Beaufort 99"),
+                   "impossible Beaufort omitted");
+        // Hourly rows: impossible temp/probability never printed.
+        p = pune();
+        p[QStringLiteral("hourly")] = QVariantList{
+            QVariantMap{{QStringLiteral("label"), QStringLiteral("Now")},
+                        {QStringLiteral("temp"), 1e30},
+                        {QStringLiteral("precipProb"), 1e30}},
+            QVariantMap{{QStringLiteral("label"), QStringLiteral("11 AM")},
+                        {QStringLiteral("temp"), 30.0},
+                        {QStringLiteral("precipProb"), 250}}};
+        s = summaryText(p, false);
+        checkLacks(s, QStringLiteral("-2147483648"),
+                   "no qRound wrap in hourly summary");
+        checkLacks(s, QStringLiteral("250% precip"),
+                   "impossible precip probability omitted");
+        checkHas(s, QStringLiteral("11 AM 30°C"),
+                 "real hourly temp survives");
+        QString csv = hourlyCsv(p, false);
+        checkLacks(csv, QStringLiteral("1000000000000000000000000000000"),
+                   "impossible hourly temp not in CSV");
+        checkLacks(csv, QStringLiteral(",250,"),
+                   "impossible hourly probability not in CSV");
+        // Genuine extremes still summarise.
+        p = pune();
+        p[QStringLiteral("temp")] = -60.0;
+        p[QStringLiteral("humidity")] = 100;
+        s = summaryText(p, false);
+        checkHas(s, QStringLiteral("-60°C"), "real extreme temp shown");
+        checkHas(s, QStringLiteral("Humidity 100%"),
+                 "real extreme humidity shown");
+    }
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

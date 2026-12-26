@@ -366,19 +366,56 @@ QString plainTextOf(const QString& body) {
 // leading '#', 1-40 chars of letters/digits/'-'/'_', at least one
 // letter. Returns empty for anything else. Casing is preserved;
 // identity is case-insensitive.
+// Backend batch1033: a letter may carry its combining marks
+// (Devanagari vowel signs/virama in "हिंदी"/"मराठी", a decomposed
+// accent in "cafe\u0301") and joiners between letters, and the
+// result is NFC -- the old per-QChar letter/digit rule rejected
+// every such manual tag, body hashtags truncated at the first
+// mark ("#हिंदी" tagged "ह", "#cafe\u0301" tagged "cafe"), and
+// composed vs decomposed spellings were different tags. Marks and
+// joiners never lead or trail; astral letters count whole.
 constexpr int kMaxTagsPerNote = 20;
+bool isTagMark(char32_t cp) {
+    const QChar::Category cat = QChar::category(cp);
+    return cat == QChar::Mark_NonSpacing
+        || cat == QChar::Mark_SpacingCombining
+        || cat == QChar::Mark_Enclosing;
+}
 QString cleanTag(const QString& raw) {
     QString t = raw.trimmed();
     while (t.startsWith(QLatin1Char('#'))) t.remove(0, 1);
-    t = t.trimmed();
+    t = t.trimmed().normalized(QString::NormalizationForm_C);
     if (t.isEmpty() || t.size() > 40) return QString();
     bool hasLetter = false;
-    for (const QChar c : t) {
-        if (c.isLetter()) hasLetter = true;
-        else if (!c.isDigit() && c != QLatin1Char('-')
-                 && c != QLatin1Char('_'))
+    bool prevLetterOrMark = false;
+    for (int i = 0; i < t.size();) {
+        char32_t cp = t[i].unicode();
+        int step = 1;
+        if (t[i].isHighSurrogate() && i + 1 < t.size()
+                && t[i + 1].isLowSurrogate()) {
+            cp = QChar::surrogateToUcs4(t[i], t[i + 1]);
+            step = 2;
+        }
+        const bool letter = QChar::isLetter(cp);
+        const bool mark = isTagMark(cp);
+        const bool joiner = cp == 0x200C || cp == 0x200D;
+        if (letter) {
+            hasLetter = true;
+        } else if (mark || joiner) {
+            // A mark/joiner joins a preceding letter; it is never
+            // a tag start (and a trailing joiner is rejected by
+            // the last-character check below).
+            if (!prevLetterOrMark) return QString();
+        } else if (!QChar::isDigit(cp) && cp != '-'
+                   && cp != '_') {
             return QString();
+        }
+        prevLetterOrMark = letter || mark;
+        i += step;
     }
+    const QChar last = t.back();
+    if (last.unicode() == 0x200C || last.unicode() == 0x200D)
+        return QString();
     return hasLetter ? t : QString();
 }
 QStringList noteTags(const QVariantMap& m) {
@@ -400,8 +437,12 @@ QVariantList tagsVariant(const QStringList& tags) {
     return out;
 }
 bool hasTag(const QVariantMap& m, const QString& name) {
+    // batch1033: judge the name by the same canonical rule, so a
+    // decomposed or '#'-led lookup finds the stored NFC tag.
+    const QString clean = cleanTag(name);
+    if (clean.isEmpty()) return false;
     for (const QString& t : noteTags(m))
-        if (t.compare(name, Qt::CaseInsensitive) == 0) return true;
+        if (t.compare(clean, Qt::CaseInsensitive) == 0) return true;
     return false;
 }
 // Body hashtags auto-tag an unlocked note. A '#' counts only at the
@@ -417,8 +458,13 @@ bool hasTag(const QVariantMap& m, const QString& name) {
 // Returns the tags in body order, case-insensitively deduped,
 // first-seen casing kept.
 bool isTagChar(QChar c) {
+    // batch1033: the run must carry a letter's combining marks,
+    // joiners and astral-letter surrogate halves whole; cleanTag
+    // then judges the sequence (leading mark/joiner still fails).
     return c.isLetter() || c.isDigit() || c == QLatin1Char('-')
-        || c == QLatin1Char('_');
+        || c == QLatin1Char('_') || isTagMark(c.unicode())
+        || c.unicode() == 0x200C || c.unicode() == 0x200D
+        || c.isSurrogate();
 }
 bool isHashtagBoundary(QChar c) {
     if (c.isSpace()) return true;

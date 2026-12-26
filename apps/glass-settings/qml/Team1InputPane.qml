@@ -20,6 +20,20 @@ Flickable {
     property string subTitle: ""
     property var stack: []
     property string pendingReset: "" // reset-all-settings | network-reset
+    // batch1012 (Testing1009 F2/F3/F4/F5): deferred refresh,
+    // destructive confirm, focus restore, pane-scoped error/status.
+    property bool _pendingRefresh: false
+    property string pendingAction: ""
+    property string pendingActionTitle: ""
+    property string _restoreFocusLabel: ""
+    property string _errorPane: ""; property string _errorSub: ""
+    property string _statusPane: ""; property string _statusSub: ""
+    readonly property bool _hasPendingRows: {
+        for (var i = 0; i < root.sections.length; ++i)
+            for (var j = 0; j < root.sections[i][1].length; ++j)
+                if (String(root.sections[i][1][j][1] || "")
+                        .indexOf("backend pending") >= 0) return true
+        return false }
     contentHeight: col.implicitHeight + 48; clip: true
 
     // Tabbing rows walked focus below the Flickable fold, clipped
@@ -52,8 +66,8 @@ Flickable {
     flickableDirection: Flickable.VerticalFlick
     pressDelay: 50
 
-    readonly property var pages: {"Internet Accounts": [["Accounts", [["Accounts on this computer", "Mail and Calendar accounts the apps have on file", "realInfo", "accountSummary", "", ""], ["Add Account…", "Mail, calendar, contacts, notes and files", "nav", "", "", "acct-add"]]], ["Defaults", [["Default web browser", "Links open in this browser · xdg-settings", "defaultApp", "browser", "", ""], ["Default mail app", "Mail links open in this app · xdg-mime", "defaultApp", "mail", "", ""], ["Default calendar app", "Calendar links open in this app · xdg-mime", "defaultApp", "calendar", "", ""]]]], "Passwords & Keys": [["Vault", [["Secret service", "org.freedesktop.secrets owner on the session bus · nothing is read or stored here", "realInfo", "secretService", "", ""], ["All passwords", "Collections in the system keyring · counts only, nothing unlocked or read", "realInfo", "secretCollections", "", ""], ["Passkeys", "None yet", "info", "", "", ""], ["Verification codes", "TOTP codes live in Passwords · count only, no secret is read here", "realInfo", "verificationCodes", "", ""], ["Wi-Fi passwords", "Saved Wi-Fi profiles in NetworkManager · secrets are not read here", "realInfo", "wifiProfiles", "", ""], ["Deleted", "Recently deleted entries in Passwords — restore or delete permanently there", "realInfo", "deletedPasswords", "", ""]]], ["Safety", [["Security recommendations", "Opens the vault manager, where weak or reused passwords are checked after unlock · Settings never reads passwords", "action", "", "", "password-manager"], ["AutoFill passwords", "KDE Wallet subsystem apps read saved passwords from · kwalletrc; already-open wallets stay open until sign-out", "realToggle", "walletFill", "", ""], ["AutoFill verification codes", "A code in a notification is copied to the clipboard for pasting · enforced by the shell (see AutoFill & Passwords for delete-after-use)", "toggle", "passwords-keys-autofill-verification-codes", true, ""], ["Share passwords with family / groups", "The vault is per-user · passwords are not shared with family or groups, and other local accounts have their own vault", "realInfo", "passwordSharing", "", ""], ["Import / Export", "Opens your vault manager · encrypted export only", "action", "", "", "password-manager"]]]], "Apps": [["Installed", [["Installed applications", "Full list lives in the Store › Installed", "info", "", "", ""], ["Sort by", "Launcher and Search app order, applied live", "picker", "apps-sort-by", ["Name", "Size", "Recently added"], ""], ["Archive unused apps", "Monthly timer removes unused Flatpak runtimes (flatpak uninstall --user --unused)", "realToggle", "archiveUnused", "", ""], ["Offload unused apps automatically", "Weekly timer removes unused Flatpak runtimes only (flatpak uninstall --unused --user) · apps are never removed · Store keeps the timer in step", "toggle", "apps-offload-unused-apps-automatically", false, ""]]], ["Default Apps", [["Web browser", "Links open in this browser · xdg-settings", "defaultApp", "browser", "", ""], ["Mail", "Mail links open in this app · xdg-mime", "defaultApp", "mail", "", ""], ["File manager", "Folders open in this app · xdg-mime", "defaultApp", "fileManager", "", ""], ["Music", "Audio files open in this app · xdg-mime", "defaultApp", "music", "", ""], ["Photos", "Images open in this app · xdg-mime", "defaultApp", "photos", "", ""], ["Terminal", "Default terminal · xdg-terminals.list and KDE TerminalApplication", "defaultApp", "terminal", "", ""], ["Reset all defaults", "Remove pinned defaults from mimeapps.list; system defaults apply again", "action", "", "", "reset-defaults"]]], ["Startup & Background", [["Open at Login…", "Login items", "nav", "", "", "login-items2"], ["Allow apps in background", "User background services · ~/.config/systemd/user", "realInfo", "backgroundServices", "", ""], ["Removable media action", "When a removable volume mounts · enforced by the shell", "picker", "apps-removable-media-action", ["Ask", "Open in Files", "Do nothing"], ""], ["Download apps over metered connections", "Off: Store queues installs and updates while NetworkManager reports a metered connection, then retries unmetered", "toggle", "apps-download-apps-over-metered-connections", false, ""]]]], "Devices": [["Nearby Devices", [["Paired devices", "Bluetooth paired devices · bluetoothctl, read-only", "realInfo", "pairedDevices", "", ""], ["Pair a device…", "Opens Bluetooth settings, where pairing happens", "action", "", "", "pair-device"]]], ["Continuity", [["Shared clipboard", "KDE Connect clipboard plugin for each paired device · pair your phone first in KDE Connect (KDE Connect app on the phone); the plugin must also be on there", "realToggle", "sharedClipboard", "", ""], ["Notifications from phone", "KDE Connect notifications plugin for each paired device · pair your phone first in KDE Connect; the plugin must also be on in KDE Connect on the phone", "realToggle", "phoneNotifications", "", ""], ["File transfer", "Receive files over Bluetooth · BlueZ OBEX user service", "realToggle", "btFileTransfer", "", ""], ["Handoff", "Share files and links to a paired device via the KDE Connect share plugin — not app-state handoff · pair your phone first in KDE Connect", "realToggle", "handoffShare", "", ""], ["Cast / mirror targets", "Discovered on this network (AirPlay / Cast), read-only", "realInfo", "castTargets", "", ""]]], ["Cameras & USB", [["Cameras", "Per-camera controls appear when a camera is connected", "info", "", "", ""], ["USB connection notifications", "Notify when a USB device connects · enforced by the shell", "toggle", "devices-usb-connection-notifications", true, ""], ["Notify if a device has issues charging", "Low-battery warning in the menu bar at 20% or below · enforced by the shell", "toggle", "devices-notify-if-a-device-has-issues-charging", true, ""]]]], "Keyboard": [["Keyboard", [["Key repeat rate", "How fast a held key repeats · KWin applies it, next sign-in if KWin is not running", "realSlider", "keyRate", "", ""], ["Delay until repeat", "Pause before a held key repeats · KWin applies it, next sign-in if KWin is not running", "realSlider", "keyDelay", "", ""], ["Press fn key to", "Emoji opens Search emoji results (Enter copies), input source switches the KWin layout, dictation starts the mic · needs a readable keyboard device (input group) · enforced by the shell", "picker", "keyboard-press-fn-key-to", ["Show Emoji & Symbols", "Change input source", "Start dictation", "Do Nothing"], ""], ["Keyboard navigation", "Tab and Shift-Tab move through Search and Launcher results · enforced by the shell", "toggle", "keyboard-keyboard-navigation", false, ""], ["Use F1, F2, etc. as standard function keys", "Apple keyboards · hid_apple fnmode, administrator approval may be asked", "realToggle", "fnStandard", "", ""], ["Modifier Keys…", "Remap Caps Lock, Control, Option and Command", "nav", "", "", "modifier-keys"]]], ["Input Sources", [["Input sources", "Keyboard layouts configured in kcminputrc", "realInfo", "inputLayout", "", ""], ["Add input source…", "Append a keyboard layout · kcminputrc LayoutList, KWin applies it", "realPicker", "addLayout", ["English (US)", "English (UK)", "English (India)", "German", "French", "Spanish", "Italian", "Japanese"], ""], ["Show input menu in menu bar", "First configured layout code in the menu bar · click opens Keyboard settings, applied live", "toggle", "keyboard-show-input-menu-in-menu-bar", true, ""], ["Automatically switch to a document's input source", "Separate layout per application · kcminputrc SwitchingPolicy", "realToggle", "autoLayout", "", ""], ["Text Replacements…", "Shortcuts that expand as you type", "nav", "", "", "text-replacements"], ["Correct spelling automatically", "Common typos are corrected in shell text fields (Search, Launcher) as you type · applied live", "toggle", "keyboard-correct-spelling-automatically", true, ""], ["Capitalise words automatically", "First letter of a sentence is capitalised in shell text fields, applied live", "toggle", "keyboard-capitalise-words-automatically", true, ""], ["Add full stop with double-space", "Double-space ends a sentence in shell text fields, applied live", "toggle", "keyboard-add-full-stop-with-double-space", true, ""], ["Use smart quotes and dashes", "Straight quotes, double hyphens and ellipses become typographic in shell text fields, applied live", "toggle", "keyboard-use-smart-quotes-and-dashes", true, ""]]], ["Dictation", [["Dictation", "Type with your voice from the menu-bar mic · whisper.cpp transcribes on this computer and types or copies the text · needs whisper-cli and a ggml model, the mic names what is missing", "toggle", "keyboard-dictation", false, ""], ["Language", "Language dictation transcribes in · read by the shell mic each time you dictate", "picker", "keyboard-language", ["English (India)", "हिन्दी", "मराठी"], ""], ["Microphone", "Default input device for dictation (wpctl)", "realPicker", "dictationMic", "", ""], ["Shortcut", "Double-press starts or stops dictation (the Dictation row above must be on) · needs a readable keyboard device (input group) · enforced by the shell", "picker", "keyboard-shortcut", ["Press fn Twice", "Press Control Twice", "Off"], ""]]], ["Shortcuts", [["Keyboard Shortcuts…", "Launcher, Mission Control, screenshots and more", "nav", "", "", "shortcuts"]]]], "Trackpad": [["Point & Click", [["Tracking speed", "Pointer speed on detected trackpads · libinput via kcminputrc, KWin applies it", "realSlider", "tpSpeed", "", ""], ["Click pressure", "How firm a press-and-hold (force click) on a Dock icon must be · firmer opens its menu sooner · enforced by the shell", "slider", "trackpad-click-pressure", 0.5, ""], ["Force click and haptic feedback", "Press and hold a Dock icon to open its menu · this trackpad has no haptic motor to buzz · enforced by the shell", "toggle", "trackpad-force-click-and-haptic-feedback", true, ""], ["Tap to click", "Tap the trackpad to click · libinput via kcminputrc, KWin applies it", "realToggle", "tpTap", "", ""], ["Look up & data detectors", "In shell text fields: three-finger tap (middle click) or press-and-hold for force click looks the word up in Search · enforced by the shell", "picker", "trackpad-look-up-data-detectors", ["Force click with one finger", "Tap with three fingers", "Off"], ""], ["Secondary click", "Click method on detected trackpads · libinput via kcminputrc, KWin applies it", "realPicker", "tpSecondary", ["Click or tap with two fingers", "Click in bottom-right corner", "Off"], ""]]], ["Scroll & Zoom", [["Natural scrolling", "Content follows your fingers · libinput via kcminputrc, KWin applies it", "realToggle", "tpNatural", "", ""], ["Zoom in or out (pinch)", "Three-finger pinch zooms · KWin zoom effect; off also turns off keyboard zoom", "realToggle", "pinchZoom", "", ""], ["Smart zoom (double-tap with two fingers)", "Double-tap the desktop to zoom the picture · enforced by the shell", "toggle", "trackpad-smart-zoom-double-tap-with-two-fingers", true, ""], ["Rotate", "Two-finger rotate turns the desktop picture · enforced by the shell", "toggle", "trackpad-rotate", true, ""]]], ["More Gestures", [["Swipe between pages", "Horizontal scrolling in shell panels switches panels · shared with Mouse swipe between pages, applied live", "picker", "trackpad-swipe-between-pages", ["Scroll left or right with two fingers", "Off"], ""], ["Swipe between full-screen apps", "Horizontal swipe on the desktop switches Space (KWin) · shared with Mouse, finger count is not reported to the shell · enforced by the shell", "picker", "trackpad-swipe-between-full-screen-apps", ["Swipe with three fingers", "Swipe with four fingers", "Off"], ""], ["Notification Centre", "Two-finger swipe in from the right edge of the desktop opens Notification Centre · enforced by the shell", "picker", "trackpad-notification-centre", ["Swipe left from the right edge with two fingers", "Off"], ""], ["Mission Control", "Four-finger swipe up opens Mission Control · kwinrc [Effect-glass-mission-control]; Off disables the gesture only", "realPicker", "overviewGesture", ["Swipe up with four fingers", "Off"], ""], ["App Exposé", "Four-finger swipe down shows all windows · KWin Present Windows effect, kwinrc [Plugins]; Off disables the effect", "realPicker", "appExpose", ["Swipe down with four fingers", "Off"], ""], ["Launcher", "Pinch on the desktop opens the Launcher · enforced by the shell", "picker", "trackpad-launchpad", ["Pinch with thumb and three fingers", "Off"], ""], ["Show Desktop", "Spread on the desktop shows the desktop (KWin) · enforced by the shell", "picker", "trackpad-show-desktop", ["Spread with thumb and three fingers", "Off"], ""], ["Dragging style", "Tap-and-drag / drag lock on detected trackpads · libinput via kcminputrc", "realPicker", "dragStyle", ["Standard", "Three-finger drag", "Drag lock"], ""]]]], "Mouse": [["Mouse", [["Tracking speed", "Pointer speed on detected mice · libinput via kcminputrc, KWin applies it", "realSlider", "mouseSpeed", "", ""], ["Natural scrolling", "Content follows the wheel · libinput via kcminputrc, KWin applies it", "realToggle", "mouseNatural", "", ""], ["Secondary click", "Primary button side on detected mice · libinput LeftHanded via kcminputrc", "realPicker", "mouseSide", ["Click on left side", "Click on right side"], ""], ["Smart zoom", "Double-click the desktop to zoom the picture · enforced by the shell", "toggle", "mouse-smart-zoom", true, ""], ["Swipe between pages", "Horizontal scrolling in shell panels switches panels · shared with Trackpad swipe between pages, applied live", "picker", "mouse-swipe-between-pages", ["Scroll left or right with one finger", "Off"], ""], ["Swipe between full-screen apps", "Horizontal scroll on the desktop switches Space (KWin) · shared with Trackpad · enforced by the shell", "picker", "mouse-swipe-between-full-screen-apps", ["Swipe with two fingers", "Off"], ""]]], ["Buttons & Pointer", [["Double-click speed", "How quickly two clicks count as one · kdeglobals DoubleClickInterval", "realSlider", "dblClick", "", ""], ["Scrolling speed", "Wheel scroll factor on detected mice · libinput via kcminputrc", "realSlider", "mouseScroll", "", ""], ["Pointer acceleration", "Same libinput acceleration as Tracking speed", "realSlider", "mouseSpeed", "", ""], ["Buttons and DPI", "Detected mice · per-device DPI needs vendor tooling", "realInfo", "mouseDevices", "", ""], ["Set Up Bluetooth Mouse…", "Pair a Bluetooth mouse in Bluetooth settings", "info", "", "", ""], ["Advanced…", "Pointer precision and scrolling behaviour", "nav", "", "", "mouse-advanced"]]]], "Printers & Scanners": [["Printers & Scanners", [["Printers", "Printers reported by CUPS", "realInfo", "printerCount", "", ""], ["Add Printer, Scanner or Fax…", "Opens the CUPS admin page · administrator sign-in there", "action", "", "", "add-printer"]]], ["Defaults", [["Default printer", "Your user default — click a printer above to change it", "realInfo", "defaultPrinter", "", ""], ["Default paper size", "Default media for the default printer · lpoptions", "realPicker", "paperSize", "", ""], ["Share printers on this network", "CUPS printer sharing · cupsctl, confirmed by re-reading", "realToggle", "printerSharing", "", ""], ["Let the system manage my default printer", "Off pins your default in ~/.cups/lpoptions; on lets CUPS manage it", "realToggle", "managePrinter", "", ""]]]], "Advanced": [["Developer", [["Developer mode", "Let debuggers inspect your apps · kernel.yama.ptrace_scope, administrator approval may be asked", "realToggle", "developerMode", "", ""], ["Diagnostics & usage data", "Weekly local report in Documents/Vision Diagnostics for you to review or share by hand · nothing is uploaded", "realToggle", "diagnosticsReport", false, ""], ["Diagnostics payload", "Exactly what would be sent", "realInfo", "diagnosticsSummary", "", ""], ["Automation", "User units, service menus and login items on this computer", "realInfo", "automationSummary", "", ""]]], ["Settings Data", [["Export settings", "Human-readable file in Documents, secrets excluded", "action", "", "", "export-settings"], ["Last export", "Where the last export was written", "realInfo", "exportStatus", "", ""], ["Import settings", "Applies vision-settings-export.txt from Documents", "action", "", "", "import-settings"], ["Settings history", "Changes recorded locally in Settings, newest last", "realInfo", "settingsHistory", "", ""], ["Undo last change", "Restore the previous value of the last recorded change", "action", "", "", "undo-last-change"], ["Device management profiles", "None installed", "info", "", "", ""]]], ["Reset", [["Reset all settings…", "Clears Vision Settings + shared personalisation · KDE/system config and your files are untouched", "action", "", "", "reset-all-settings"], ["Transfer or reset this computer", "Opens the Vision OS installer, where migration and erase live", "action", "", "", "open-installer"], ["Network reset…", "Forget every saved NetworkManager profile", "action", "", "", "network-reset"]]]]}
-    readonly property var subpages: {"acct-add": [["Add Account", [["Provider", "Mail and Calendar are written into those apps below · Contacts, Reminders and Notes use the Calendar (CalDAV) provider's DAV server · Google, Microsoft and Other sign in through the system account manager", "picker", "acct-add-provider", ["Mail (IMAP)", "Calendar (CalDAV)", "Google", "Microsoft", "Other"], ""], ["Email address", "Account sign-in name, written when you add the account · no password is collected here", "formText", "acct-add-email", "", ""], ["Server", "IMAP host, or CalDAV address (https) · written when you add the account", "formText", "acct-add-server", "", ""], ["Mail", "Writes the account into Glass Mail · it has no IMAP transport yet, so no mail syncs until that lands", "check", "acct-add-mail", true, ""], ["Contacts", "CardDAV sync through vdirsyncer to a local folder, hourly · Glass Contacts does not read it yet", "check", "acct-add-contacts", false, ""], ["Calendars", "Writes the CalDAV account into Glass Calendar · enter the password in Calendar Accounts there, then calendars sync", "check", "acct-add-calendars", true, ""], ["Reminders", "Syncs as VTODO with the Calendar account in Glass Calendar · Glass Reminders does not read them yet", "check", "acct-add-reminders", false, ""], ["Notes", "CalDAV notes (VJOURNAL) sync through vdirsyncer to a local folder, hourly · Glass Notes uses its own folder sync", "check", "acct-add-notes", false, ""], ["Add account", "Writes the checked Mail or Calendar account above · Google, Microsoft and Other open the system account manager", "action", "", "", "add-account"]]]], "login-items2": [], "modifier-keys": [["Modifier Keys", [["Caps Lock", "What Caps Lock does · xkb option in kcminputrc, KWin applies it", "realPicker", "capsLock", "", ""], ["Control", "Swap modifier keys · xkb option in kcminputrc, KWin applies it", "realPicker", "modControl", ["Control", "Command (swap)", "Option (swap)"], ""], ["Option", "Swap modifier keys · xkb option in kcminputrc, KWin applies it", "realPicker", "modOption", ["Option", "Command (swap)", "Control (swap)"], ""], ["Command", "Swap modifier keys · xkb option in kcminputrc, KWin applies it", "realPicker", "modCommand", ["Command", "Option (swap)", "Control (swap)"], ""], ["Function (fn)", "Remapped system-wide by keyd · administrator approval may be asked · keyboards whose fn never reaches the OS are unaffected", "realPicker", "fnKey", ["Function", "Control", "No Action"], ""]]]], "text-replacements": [["Text Replacements", [["How it works", "Type a shortcut then a space in Search or Launcher and it expands · enforced by the shell", "info", "", "", ""]]]], "shortcuts": [["Keyboard Shortcuts", [["Launcher & Dock", "", "nav", "", "", "shortcut-cat"], ["Mission Control", "", "nav", "", "", "shortcut-cat"], ["Keyboard", "", "nav", "", "", "shortcut-cat"], ["Input Sources", "", "nav", "", "", "shortcut-cat"], ["Screenshots", "", "nav", "", "", "shortcut-cat"], ["Search", "", "nav", "", "", "shortcut-cat"], ["Accessibility", "", "nav", "", "", "shortcut-cat"], ["App Shortcuts", "", "nav", "", "", "shortcut-cat"], ["Function Keys", "", "nav", "", "", "shortcut-cat"]]]], "shortcut-cat": [["{app}", [["Shortcuts", "Custom bindings in kglobalshortcutsrc", "realInfo", "shortcutSummary-{app}", "", ""], ["Restore defaults", "Remove custom bindings · system defaults apply again", "action", "", "", "restore-shortcuts"]]]], "mouse-advanced": [["Advanced", [["Pointer precision", "Adaptive acceleration on, flat 1:1 movement off · libinput profile", "realToggle", "precision", "", ""], ["Scroll direction", "Wheel direction on detected mice · libinput via kcminputrc", "realPicker", "scrollDir", "", ""], ["Middle-button emulation", "Press left and right together for a middle click · libinput via kcminputrc", "realToggle", "middleEmulation", "", ""]]]]}
+    readonly property var pages: {"Internet Accounts": [["Accounts", [["Accounts on this computer", "Mail and Calendar accounts the apps have on file", "realInfo", "accountSummary", "", ""], ["Add Account…", "Mail, calendar, contacts, notes and files", "nav", "", "", "acct-add"]]]], "Passwords & Keys": [["Vault", [["Secret service", "org.freedesktop.secrets owner on the session bus · nothing is read or stored here", "realInfo", "secretService", "", ""], ["All passwords", "Collections in the system keyring · counts only, nothing unlocked or read", "realInfo", "secretCollections", "", ""], ["Passkeys", "None yet", "info", "", "", ""], ["Verification codes", "TOTP codes live in Passwords · count only, no secret is read here", "realInfo", "verificationCodes", "", ""], ["Wi-Fi passwords", "Saved Wi-Fi profiles in NetworkManager · secrets are not read here", "realInfo", "wifiProfiles", "", ""], ["Deleted", "Recently deleted entries in Passwords — restore or delete permanently there", "realInfo", "deletedPasswords", "", ""]]], ["Safety", [["Security recommendations", "Opens the vault manager, where weak or reused passwords are checked after unlock · Settings never reads passwords", "action", "", "", "password-manager"], ["AutoFill passwords", "KDE Wallet subsystem apps read saved passwords from · kwalletrc; already-open wallets stay open until sign-out", "realToggle", "walletFill", "", ""], ["AutoFill verification codes", "A code in a notification is copied to the clipboard for pasting · enforced by the shell (see AutoFill & Passwords for delete-after-use)", "toggle", "passwords-keys-autofill-verification-codes", true, ""], ["Share passwords with family / groups", "The vault is per-user · passwords are not shared with family or groups, and other local accounts have their own vault", "realInfo", "passwordSharing", "", ""], ["Import / Export", "Opens your vault manager · encrypted export only", "action", "", "", "password-manager"]]]], "Apps": [["Installed", [["Installed applications", "Full list lives in the Store › Installed", "info", "", "", ""], ["Sort by", "Launcher and Search app order, applied live", "picker", "apps-sort-by", ["Name", "Size", "Recently added"], ""], ["Archive unused apps", "Monthly timer removes unused Flatpak runtimes (flatpak uninstall --user --unused)", "realToggle", "archiveUnused", "", ""], ["Offload unused apps automatically", "Weekly timer removes unused Flatpak runtimes only (flatpak uninstall --unused --user) · apps are never removed · Store keeps the timer in step", "toggle", "apps-offload-unused-apps-automatically", false, ""]]], ["Default Apps", [["Web browser", "Links open in this browser · xdg-settings", "defaultApp", "browser", "", ""], ["Mail", "Mail links open in this app · xdg-mime", "defaultApp", "mail", "", ""], ["File manager", "Folders open in this app · xdg-mime", "defaultApp", "fileManager", "", ""], ["Music", "Audio files open in this app · xdg-mime", "defaultApp", "music", "", ""], ["Photos", "Images open in this app · xdg-mime", "defaultApp", "photos", "", ""], ["Terminal", "Default terminal · xdg-terminals.list and KDE TerminalApplication", "defaultApp", "terminal", "", ""], ["Reset all defaults…", "Remove pinned defaults from mimeapps.list; system defaults apply again", "action", "", "", "reset-defaults"]]], ["Startup & Background", [["Open at Login…", "Login items", "nav", "", "", "login-items2"], ["Allow apps in background", "User background services · ~/.config/systemd/user", "realInfo", "backgroundServices", "", ""], ["Removable media action", "When a removable volume mounts · enforced by the shell", "picker", "apps-removable-media-action", ["Ask", "Open in Files", "Do nothing"], ""], ["Download apps over metered connections", "Off: Store queues installs and updates while NetworkManager reports a metered connection, then retries unmetered", "toggle", "apps-download-apps-over-metered-connections", false, ""]]]], "Devices": [["Nearby Devices", [["Paired devices", "Bluetooth paired devices · bluetoothctl, read-only", "realInfo", "pairedDevices", "", ""], ["Pair a device…", "Opens Bluetooth settings, where pairing happens", "action", "", "", "pair-device"]]], ["Continuity", [["Shared clipboard", "KDE Connect clipboard plugin for each paired device · pair your phone first in KDE Connect (KDE Connect app on the phone); the plugin must also be on there", "realToggle", "sharedClipboard", "", ""], ["Notifications from phone", "KDE Connect notifications plugin for each paired device · pair your phone first in KDE Connect; the plugin must also be on in KDE Connect on the phone", "realToggle", "phoneNotifications", "", ""], ["File transfer", "Receive files over Bluetooth · BlueZ OBEX user service", "realToggle", "btFileTransfer", "", ""], ["Handoff", "Share files and links to a paired device via the KDE Connect share plugin — not app-state handoff · pair your phone first in KDE Connect", "realToggle", "handoffShare", "", ""], ["Cast / mirror targets", "Discovered on this network (AirPlay / Cast), read-only", "realInfo", "castTargets", "", ""]]], ["Cameras & USB", [["Cameras", "Per-camera controls appear when a camera is connected", "info", "", "", ""], ["USB connection notifications", "Notify when a USB device connects · enforced by the shell", "toggle", "devices-usb-connection-notifications", true, ""], ["Notify if a device has issues charging", "Low-battery warning in the menu bar at 20% or below · enforced by the shell", "toggle", "devices-notify-if-a-device-has-issues-charging", true, ""]]]], "Keyboard": [["Keyboard", [["Key repeat rate", "How fast a held key repeats · KWin applies it, next sign-in if KWin is not running", "realSlider", "keyRate", "", ""], ["Delay until repeat", "Pause before a held key repeats · KWin applies it, next sign-in if KWin is not running", "realSlider", "keyDelay", "", ""], ["Press fn key to", "Emoji opens Search emoji results (Enter copies), input source switches the KWin layout, dictation starts the mic · needs a readable keyboard device (input group) · enforced by the shell", "picker", "keyboard-press-fn-key-to", ["Show Emoji & Symbols", "Change input source", "Start dictation", "Do Nothing"], ""], ["Keyboard navigation", "Tab and Shift-Tab move through Search and Launcher results · enforced by the shell", "toggle", "keyboard-keyboard-navigation", false, ""], ["Use F1, F2, etc. as standard function keys", "Apple keyboards · hid_apple fnmode, administrator approval may be asked", "realToggle", "fnStandard", "", ""], ["Modifier Keys…", "Remap Caps Lock, Control, Option and Command", "nav", "", "", "modifier-keys"]]], ["Input Sources", [["Input sources", "Keyboard layouts configured in kcminputrc", "realInfo", "inputLayout", "", ""], ["Add input source…", "Append a keyboard layout · kcminputrc LayoutList, KWin applies it", "realPicker", "addLayout", ["English (US)", "English (UK)", "English (India)", "German", "French", "Spanish", "Italian", "Japanese"], ""], ["Show input menu in menu bar", "First configured layout code in the menu bar · click opens Keyboard settings, applied live", "toggle", "keyboard-show-input-menu-in-menu-bar", true, ""], ["Automatically switch to a document's input source", "Separate layout per application · kcminputrc SwitchingPolicy", "realToggle", "autoLayout", "", ""], ["Text Replacements…", "Shortcuts that expand as you type", "nav", "", "", "text-replacements"], ["Correct spelling automatically", "Common typos are corrected in shell text fields (Search, Launcher) as you type · applied live", "toggle", "keyboard-correct-spelling-automatically", true, ""], ["Capitalise words automatically", "First letter of a sentence is capitalised in shell text fields, applied live", "toggle", "keyboard-capitalise-words-automatically", true, ""], ["Add full stop with double-space", "Double-space ends a sentence in shell text fields, applied live", "toggle", "keyboard-add-full-stop-with-double-space", true, ""], ["Use smart quotes and dashes", "Straight quotes, double hyphens and ellipses become typographic in shell text fields, applied live", "toggle", "keyboard-use-smart-quotes-and-dashes", true, ""]]], ["Dictation", [["Dictation", "Type with your voice from the menu-bar mic · whisper.cpp transcribes on this computer and types or copies the text · needs whisper-cli and a ggml model, the mic names what is missing", "toggle", "keyboard-dictation", false, ""], ["Language", "Language dictation transcribes in · read by the shell mic each time you dictate", "picker", "keyboard-language", ["English (India)", "हिन्दी", "मराठी"], ""], ["Microphone", "Default input device for dictation (wpctl)", "realPicker", "dictationMic", "", ""], ["Shortcut", "Double-press starts or stops dictation (the Dictation row above must be on) · needs a readable keyboard device (input group) · enforced by the shell", "picker", "keyboard-shortcut", ["Press fn Twice", "Press Control Twice", "Off"], ""]]], ["Shortcuts", [["Keyboard Shortcuts…", "Launcher, Mission Control, screenshots and more", "nav", "", "", "shortcuts"]]]], "Trackpad": [["Point & Click", [["Tracking speed", "Pointer speed on detected trackpads · libinput via kcminputrc, KWin applies it", "realSlider", "tpSpeed", "", ""], ["Click pressure", "How firm a press-and-hold (force click) on a Dock icon must be · firmer opens its menu sooner · enforced by the shell", "slider", "trackpad-click-pressure", 0.5, ""], ["Force click and haptic feedback", "Press and hold a Dock icon to open its menu · this trackpad has no haptic motor to buzz · enforced by the shell", "toggle", "trackpad-force-click-and-haptic-feedback", true, ""], ["Tap to click", "Tap the trackpad to click · libinput via kcminputrc, KWin applies it", "realToggle", "tpTap", "", ""], ["Look up & data detectors", "In shell text fields: three-finger tap (middle click) or press-and-hold for force click looks the word up in Search · enforced by the shell", "picker", "trackpad-look-up-data-detectors", ["Force click with one finger", "Tap with three fingers", "Off"], ""], ["Secondary click", "Click method on detected trackpads · libinput via kcminputrc, KWin applies it", "realPicker", "tpSecondary", ["Click or tap with two fingers", "Click in bottom-right corner", "Off"], ""]]], ["Scroll & Zoom", [["Natural scrolling", "Content follows your fingers · libinput via kcminputrc, KWin applies it", "realToggle", "tpNatural", "", ""], ["Zoom in or out (pinch)", "Three-finger pinch zooms · KWin zoom effect; off also turns off keyboard zoom", "realToggle", "pinchZoom", "", ""], ["Smart zoom (double-tap with two fingers)", "Double-tap the desktop to zoom the picture · enforced by the shell", "toggle", "trackpad-smart-zoom-double-tap-with-two-fingers", true, ""], ["Rotate", "Two-finger rotate turns the desktop picture · enforced by the shell", "toggle", "trackpad-rotate", true, ""]]], ["More Gestures", [["Swipe between pages", "Horizontal scrolling in shell panels switches panels · shared with Mouse swipe between pages, applied live", "picker", "trackpad-swipe-between-pages", ["Scroll left or right with two fingers", "Off"], ""], ["Swipe between full-screen apps", "Horizontal swipe on the desktop switches Space (KWin) · shared with Mouse, finger count is not reported to the shell · enforced by the shell", "picker", "trackpad-swipe-between-full-screen-apps", ["Swipe with three fingers", "Swipe with four fingers", "Off"], ""], ["Notification Centre", "Two-finger swipe in from the right edge of the desktop opens Notification Centre · enforced by the shell", "picker", "trackpad-notification-centre", ["Swipe left from the right edge with two fingers", "Off"], ""], ["Mission Control", "Four-finger swipe up opens Mission Control · kwinrc [Effect-glass-mission-control]; Off disables the gesture only", "realPicker", "overviewGesture", ["Swipe up with four fingers", "Off"], ""], ["App Exposé", "Four-finger swipe down shows all windows · KWin Present Windows effect, kwinrc [Plugins]; Off disables the effect", "realPicker", "appExpose", ["Swipe down with four fingers", "Off"], ""], ["Launcher", "Pinch on the desktop opens the Launcher · enforced by the shell", "picker", "trackpad-launchpad", ["Pinch with thumb and three fingers", "Off"], ""], ["Show Desktop", "Spread on the desktop shows the desktop (KWin) · enforced by the shell", "picker", "trackpad-show-desktop", ["Spread with thumb and three fingers", "Off"], ""], ["Dragging style", "Tap-and-drag / drag lock on detected trackpads · libinput via kcminputrc", "realPicker", "dragStyle", ["Standard", "Three-finger drag", "Drag lock"], ""]]]], "Mouse": [["Mouse", [["Tracking speed", "Pointer speed on detected mice · libinput via kcminputrc, KWin applies it", "realSlider", "mouseSpeed", "", ""], ["Natural scrolling", "Content follows the wheel · libinput via kcminputrc, KWin applies it", "realToggle", "mouseNatural", "", ""], ["Secondary click", "Primary button side on detected mice · libinput LeftHanded via kcminputrc", "realPicker", "mouseSide", ["Click on left side", "Click on right side"], ""], ["Smart zoom", "Double-click the desktop to zoom the picture · enforced by the shell", "toggle", "mouse-smart-zoom", true, ""], ["Swipe between pages", "Horizontal scrolling in shell panels switches panels · shared with Trackpad swipe between pages, applied live", "picker", "mouse-swipe-between-pages", ["Scroll left or right with one finger", "Off"], ""], ["Swipe between full-screen apps", "Horizontal scroll on the desktop switches Space (KWin) · shared with Trackpad · enforced by the shell", "picker", "mouse-swipe-between-full-screen-apps", ["Swipe with two fingers", "Off"], ""]]], ["Buttons & Pointer", [["Double-click speed", "How quickly two clicks count as one · kdeglobals DoubleClickInterval", "realSlider", "dblClick", "", ""], ["Scrolling speed", "Wheel scroll factor on detected mice · libinput via kcminputrc", "realSlider", "mouseScroll", "", ""], ["Buttons and DPI", "Detected mice · per-device DPI needs vendor tooling", "realInfo", "mouseDevices", "", ""], ["Set Up Bluetooth Mouse…", "Pair a Bluetooth mouse in Bluetooth settings", "info", "", "", ""], ["Advanced…", "Pointer precision and scrolling behaviour", "nav", "", "", "mouse-advanced"]]]], "Printers & Scanners": [["Printers & Scanners", [["Printers", "Printers reported by CUPS", "realInfo", "printerCount", "", ""], ["Add Printer, Scanner or Fax…", "Opens the CUPS admin page · administrator sign-in there", "action", "", "", "add-printer"]]], ["Defaults", [["Default printer", "Your user default — click a printer above to change it", "realInfo", "defaultPrinter", "", ""], ["Default paper size", "Default media for the default printer · lpoptions", "realPicker", "paperSize", "", ""], ["Share printers on this network", "CUPS printer sharing · cupsctl, confirmed by re-reading", "realToggle", "printerSharing", "", ""], ["Let the system manage my default printer", "Off pins your default in ~/.cups/lpoptions; on lets CUPS manage it", "realToggle", "managePrinter", "", ""]]]], "Advanced": [["Developer", [["Developer mode", "Let debuggers inspect your apps · kernel.yama.ptrace_scope, administrator approval may be asked", "realToggle", "developerMode", "", ""], ["Diagnostics & usage data", "Weekly local report in Documents/Vision Diagnostics for you to review or share by hand · nothing is uploaded", "realToggle", "diagnosticsReport", false, ""], ["Diagnostics payload", "Exactly what would be sent", "realInfo", "diagnosticsSummary", "", ""], ["Automation", "User units, service menus and login items on this computer", "realInfo", "automationSummary", "", ""]]], ["Settings Data", [["Export settings", "Human-readable file in Documents, secrets excluded", "action", "", "", "export-settings"], ["Last export", "Where the last export was written", "realInfo", "exportStatus", "", ""], ["Import settings…", "Applies vision-settings-export.txt from Documents", "action", "", "", "import-settings"], ["Settings history", "Changes recorded locally in Settings, newest last", "realInfo", "settingsHistory", "", ""], ["Undo last change…", "Restore the previous value of the last recorded change", "action", "", "", "undo-last-change"], ["Device management profiles", "None installed", "info", "", "", ""]]], ["Reset", [["Reset all settings…", "Clears Vision Settings + shared personalisation · KDE/system config and your files are untouched", "action", "", "", "reset-all-settings"], ["Transfer or reset this computer", "Opens the Vision OS installer, where migration and erase live", "action", "", "", "open-installer"], ["Network reset…", "Forget every saved NetworkManager profile", "action", "", "", "network-reset"]]]]}
+    readonly property var subpages: {"acct-add": [["Add Account", [["Provider", "Mail and Calendar are written into those apps below · Contacts, Reminders and Notes use the Calendar (CalDAV) provider's DAV server · Google, Microsoft and Other sign in through the system account manager", "picker", "acct-add-provider", ["Mail (IMAP)", "Calendar (CalDAV)", "Google", "Microsoft", "Other"], ""], ["Email address", "Account sign-in name, written when you add the account · no password is collected here", "formText", "acct-add-email", "", ""], ["Server", "IMAP host, or CalDAV address (https) · written when you add the account", "formText", "acct-add-server", "", ""], ["Mail", "Writes the account into Glass Mail · it has no IMAP transport yet, so no mail syncs until that lands", "check", "acct-add-mail", true, ""], ["Contacts", "CardDAV sync through vdirsyncer to a local folder, hourly · Glass Contacts does not read it yet", "check", "acct-add-contacts", false, ""], ["Calendars", "Writes the CalDAV account into Glass Calendar · enter the password in Calendar Accounts there, then calendars sync", "check", "acct-add-calendars", true, ""], ["Reminders", "Syncs as VTODO with the Calendar account in Glass Calendar · Glass Reminders does not read them yet", "check", "acct-add-reminders", false, ""], ["Notes", "CalDAV notes (VJOURNAL) sync through vdirsyncer to a local folder, hourly · Glass Notes uses its own folder sync", "check", "acct-add-notes", false, ""], ["Add account", "Writes the checked Mail or Calendar account above · Google, Microsoft and Other open the system account manager", "action", "", "", "add-account"]]]], "login-items2": [], "modifier-keys": [["Modifier Keys", [["Caps Lock", "What Caps Lock does · xkb option in kcminputrc, KWin applies it", "realPicker", "capsLock", "", ""], ["Control", "Swap modifier keys · xkb option in kcminputrc, KWin applies it", "realPicker", "modControl", ["Control", "Command (swap)", "Option (swap)"], ""], ["Option", "Swap modifier keys · xkb option in kcminputrc, KWin applies it", "realPicker", "modOption", ["Option", "Command (swap)", "Control (swap)"], ""], ["Command", "Swap modifier keys · xkb option in kcminputrc, KWin applies it", "realPicker", "modCommand", ["Command", "Option (swap)", "Control (swap)"], ""], ["Function (fn)", "Remapped system-wide by keyd · administrator approval may be asked · keyboards whose fn never reaches the OS are unaffected", "realPicker", "fnKey", ["Function", "Control", "No Action"], ""]]]], "text-replacements": [["Text Replacements", [["How it works", "Type a shortcut then a space in Search or Launcher and it expands · enforced by the shell", "info", "", "", ""]]]], "shortcuts": [["Keyboard Shortcuts", [["Launcher & Dock", "", "nav", "", "", "shortcut-cat"], ["Mission Control", "", "nav", "", "", "shortcut-cat"], ["Keyboard", "", "nav", "", "", "shortcut-cat"], ["Input Sources", "", "nav", "", "", "shortcut-cat"], ["Screenshots", "", "nav", "", "", "shortcut-cat"], ["Search", "", "nav", "", "", "shortcut-cat"], ["Accessibility", "", "nav", "", "", "shortcut-cat"], ["App Shortcuts", "", "nav", "", "", "shortcut-cat"], ["Function Keys", "", "nav", "", "", "shortcut-cat"]]]], "shortcut-cat": [["{app}", [["Shortcuts", "Custom bindings in kglobalshortcutsrc", "realInfo", "shortcutSummary-{app}", "", ""], ["Restore defaults…", "Remove custom bindings · system defaults apply again", "action", "", "", "restore-shortcuts"]]]], "mouse-advanced": [["Advanced", [["Pointer precision", "Adaptive acceleration on, flat 1:1 movement off · libinput profile", "realToggle", "precision", "", ""], ["Scroll direction", "Wheel direction on detected mice · libinput via kcminputrc", "realPicker", "scrollDir", "", ""], ["Middle-button emulation", "Press left and right together for a middle click · libinput via kcminputrc", "realToggle", "middleEmulation", "", ""]]]]}
     readonly property var sections: root.sub.length > 0
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
     property real slide: 0
@@ -68,11 +82,13 @@ Flickable {
     function goSub(title, target) {
         if (target.indexOf("sheet:") === 0) {
             root.sheetRequested(target.slice(6), title); return }
+        if (root.subpages[target] === undefined) return // F9 unknown: never strand on blank
         root.stack = root.stack.concat([{ sub: root.sub, title: root.subTitle }])
         root.slide = 22; root.fade = 0.25
         root.subTitle = title; root.sub = target
         root.contentY = 0; root.slide = 0; root.fade = 1
         root.refreshReal()
+        Qt.callLater(function() { subHeading.forceActiveFocus() })
     }
     function resetSub() {
         root.stack = []; root.sub = ""; root.subTitle = ""
@@ -81,9 +97,12 @@ Flickable {
         // Empty stack with a sub open = deep link / openSub entry
         // (Software Update): pop to the pane root, never strand.
         if (root.stack.length === 0) {
-            if (root.sub.length > 0) root.resetSub()
+            if (root.sub.length > 0) {
+                root._restoreFocusLabel = root.subTitle
+                root.resetSub() }
             return }
         var prev = root.stack[root.stack.length - 1]
+        root._restoreFocusLabel = root.subTitle
         root.stack = root.stack.slice(0, -1)
         root.slide = -22; root.fade = 0.25
         root.sub = prev.sub; root.subTitle = prev.title
@@ -94,12 +113,19 @@ Flickable {
                      root.contentY = 0; root.slide = 14; root.slide = 0
                      root.refreshReal() }
     onVisibleChanged: if (visible) root.refreshReal()
+    Connections { target: PersonalInput
+        function onErrorChanged() {
+            root._errorPane = root.pane; root._errorSub = root.sub }
+        function onStatusChanged() {
+            root._statusPane = root.pane; root._statusSub = root.sub } }
     Component.onCompleted: {
         if (Backend.initialSub.length > 0
                 && root.subpages[Backend.initialSub]) {
             root.sub = Backend.initialSub
             root.subTitle = Backend.initialSubTitle.length > 0
                 ? Backend.initialSubTitle : Backend.initialSub }
+        root._errorPane = root.pane; root._errorSub = root.sub
+        root._statusPane = root.pane; root._statusSub = root.sub
         root.refreshReal() }
     // Default apps (xdg-settings/xdg-mime via Backend): role is the
     // row key — "browser" | "mail" | "fileManager".
@@ -133,10 +159,13 @@ Flickable {
     }
     function handleNav(title, target) {
         if (target === "export-settings") Backend.exportSettings()
-        else if (target === "undo-last-change") {
-            Backend.undoLastSettingChange(); root.prefRev++ }
-        else if (target === "import-settings")
-            PersonalInput.importSettings()
+        else if (target === "undo-last-change"
+                 || target === "import-settings"
+                 || target === "restore-shortcuts"
+                 || target === "reset-defaults") {
+            root.pendingAction = target
+            root.pendingActionTitle = root.subTitle
+            confirmDialog.open() }
         else if (target === "add-printer")
             PersonalInput.openPrinterAdmin()
         else if (target === "password-manager")
@@ -164,14 +193,9 @@ Flickable {
                 Backend.prefGet("glass-settings-team1",
                     "acct-add-notes", false))
             root.prefRev++ }
-        else if (target === "restore-shortcuts")
-            PersonalInput.restoreShortcuts(root.subTitle)
         else if (target === "reset-all-settings"
                  || target === "network-reset") {
             root.pendingReset = target; resetDialog.open()
-        } else if (target === "reset-defaults") {
-            PersonalInput.resetDefaultApps()
-            Backend.refreshDefaultApps()
         } else root.goSub(title, target)
     }
     function inList(v, list) { return list.indexOf(v) >= 0 }
@@ -205,22 +229,29 @@ Flickable {
     // first paint (Dec 23 audit). frameSwapped = painted.
     Connections { target: root.Window.window
         function onFrameSwapped() {
-            if (!root._firstPaintDone && root.visible
-                    && root.contentHeight > 200) {
+            if (!root._firstPaintDone && root.visible) {
                 root._firstPaintDone = true
                 root.refreshReal() } } }
+    Timer { id: firstPaintFallback; interval: 600
+            running: root.visible && !root._firstPaintDone
+            onTriggered: { root._firstPaintDone = true
+                           root.refreshReal() } }
+    Timer { id: refreshRetry; interval: 130
+            onTriggered: if (root._pendingRefresh) {
+                root._pendingRefresh = false; root.refreshReal() } }
     function refreshReal() {
         if (!root.visible) return
-        if (!root._firstPaintDone && root.contentHeight <= 200)
-            return
-        if (!root._firstPaintDone) return
+        if (!root._firstPaintDone) {
+            root._pendingRefresh = true; return }
         // onPaneChanged + onVisibleChanged both fire on a
         // cross-group select; without this guard every select
         // spawned the backend refresh set twice (Dec 20 2026
         // select lag). One refresh per 120 ms is plenty: the
         // pane/sub it reads cannot legitimately change faster.
         var nowMs = Date.now()
-        if (nowMs - root._lastRefreshMs < 120) return
+        if (nowMs - root._lastRefreshMs < 120) {
+            root._pendingRefresh = true; refreshRetry.restart(); return }
+        root._pendingRefresh = false
         root._lastRefreshMs = nowMs
         PersonalInput.refresh()
         if (root.sub === "login-items2") Backend.refreshLoginItems()
@@ -400,6 +431,10 @@ Flickable {
         readonly property bool navRow: rw.kind === "nav"
                                        || rw.kind === "action"
         activeFocusOnTab: rw.navRow
+        readonly property bool _wantFocus: root._restoreFocusLabel.length > 0
+            && root._restoreFocusLabel === rw.label
+        on_WantFocusChanged: if (rw._wantFocus) Qt.callLater(function() {
+            rw.forceActiveFocus(); root._restoreFocusLabel = "" })
         Keys.onSpacePressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
         Keys.onReturnPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
         Keys.onEnterPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
@@ -1600,36 +1635,14 @@ Flickable {
         // Subpage title (mac grammar: no in-content back button;
         // top chevron / sidebar re-click pop the subpage)
         Row { visible: root.sub.length > 0; spacing: 10
-            Text { text: root.subTitle; color: Theme.text
+            Text { id: subHeading; text: root.subTitle
+                   textFormat: Text.PlainText; color: Theme.text
+                   Accessible.role: Accessible.Heading
+                   Accessible.name: root.subTitle
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
                    anchors.verticalCenter: parent.verticalCenter } }
 
-        // Trackpad preview
-        // Lazy section (Dec 23 open-lag round 2): created
-        // on first show, then kept; not at pane load.
-        Loader { width: parent.width
-                 visible: root.pane === "Trackpad" && root.sub.length === 0
-                 asynchronous: true
-                 property bool keep: false
-                 active: visible || keep
-                 onLoaded: keep = true
-                 sourceComponent: Component {
-        Column { visible: root.pane === "Trackpad" && root.sub.length === 0
-                 width: parent.width; spacing: 8
-            Rectangle { width: 340; height: 210; radius: 16
-                anchors.horizontalCenter: parent.horizontalCenter
-                color: Theme.grouped; border.color: Theme.hairline
-                border.width: 1
-                Rectangle { anchors.centerIn: parent; width: 120; height: 80
-                    radius: 12; color: "transparent"
-                    border.color: Theme.separator; border.width: 1 }
-                Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 12
-                       anchors.horizontalCenter: parent.horizontalCenter
-                       text: qsTr("Gesture previews need the libinput backend")
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.subhead } } }
-                 } }
         // Printers empty state
         // Lazy section (Dec 23 open-lag round 2): created
         // on first show, then kept; not at pane load.
@@ -1644,8 +1657,10 @@ Flickable {
                           && root.sub.length === 0
                  width: parent.width; spacing: 8
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
+                visible: Backend.printers.length === 0
+                         && !Backend.printersBusy
                 icon: "printer"; title: qsTr("No printers")
-                detail: qsTr("Printers and scanners on your network appear here when the printing backend lands.") } }
+                detail: qsTr("Printers and scanners on your network appear here.") } }
                  } }
 
         BackendError { messages: [
@@ -1656,8 +1671,13 @@ Flickable {
             root.inList(root.pane, ["Keyboard", "Trackpad", "Mouse", "Advanced", "Printers & Scanners"])
                 || root.inList(root.sub, ["modifier-keys", "mouse-advanced"])
                 ? Backend.wiredError : "",
-            PersonalInput.error ] }
+            root._errorPane === root.pane
+                && root._errorSub === root.sub
+                ? PersonalInput.error : "" ] }
         Text { visible: PersonalInput.status.length > 0
+                        && root._statusPane === root.pane
+                        && root._statusSub === root.sub
+               textFormat: Text.PlainText
                width: parent.width; wrapMode: Text.WordWrap
                leftPadding: 14; rightPadding: 14
                text: PersonalInput.status; color: Theme.muted
@@ -1709,12 +1729,11 @@ Flickable {
                 border.width: 1; implicitHeight: prnCol.implicitHeight
                 Column { id: prnCol; width: parent.width
                     Text { visible: Backend.printers.length === 0
+                                    && Backend.printersBusy
                         width: parent.width; leftPadding: 14
                         rightPadding: 14; wrapMode: Text.WordWrap
                         topPadding: 14; bottomPadding: 14
-                        text: Backend.printersBusy
-                            ? qsTr("Reading printers…")
-                            : qsTr("No printers found.")
+                        text: qsTr("Reading printers…")
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
                     Repeater { model: Backend.printers
@@ -1723,11 +1742,29 @@ Flickable {
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 48
-                            activeFocusOnTab: !Backend.printersBusy
+                            activeFocusOnTab: prn.index === 0
+                            function focusAt(i) {
+                                var rows = []
+                                for (var k = 0; k < prn.parent.children.length; ++k) {
+                                    var c = prn.parent.children[k]
+                                    if (typeof c.activate === "function"
+                                            && typeof c.focusAt === "function")
+                                        rows.push(c) }
+                                if (rows.length > 0)
+                                    rows[Math.max(0, Math.min(rows.length - 1, i))]
+                                        .forceActiveFocus() }
+                            Keys.onDownPressed: prn.focusAt(prn.index + 1)
+                            Keys.onUpPressed: prn.focusAt(prn.index - 1)
+                            Keys.onHomePressed: prn.focusAt(0)
+                            Keys.onEndPressed: prn.focusAt(9999)
+                            property double _lastActivateMs: 0
                             Keys.onSpacePressed: prn.activate()
                             Keys.onReturnPressed: prn.activate()
                             Keys.onEnterPressed: prn.activate()
                             function activate() {
+                                var nowMs = Date.now()
+                                if (nowMs - prn._lastActivateMs < 500) return
+                                prn._lastActivateMs = nowMs
                                 if (!Backend.printersBusy
                                         && !prn.modelData.isDefault)
                                     Backend.setDefaultPrinter(
@@ -1751,7 +1788,7 @@ Flickable {
                                        : prnArea.containsMouse
                                        && !prn.modelData.isDefault
                                        ? Theme.hover : "transparent"
-                                border.width: prn.activeFocus ? 1 : 0
+                                border.width: prn.activeFocus && Theme.keyboardNavigation ? 1 : 0
                                 border.color: Theme.focusRing
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
@@ -1763,6 +1800,7 @@ Flickable {
                                 spacing: 1
                                 Text { width: parent.width
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: prn.modelData.name
                                     color: Theme.text
                                     font.family: Theme.font
@@ -1771,6 +1809,7 @@ Flickable {
                                         ? Font.DemiBold : Font.Normal }
                                 Text { width: parent.width
                                     elide: Text.ElideRight
+                                    textFormat: Text.PlainText
                                     text: prn.modelData.state
                                         + (prn.modelData.accepting
                                            ? " · " + qsTr("Accepting jobs")
@@ -1800,10 +1839,16 @@ Flickable {
                             MouseArea { id: prnArea; anchors.fill: parent
                                 enabled: !Backend.printersBusy
                                 hoverEnabled: enabled
+                                acceptedButtons: Qt.LeftButton
+                                    | Qt.RightButton | Qt.MiddleButton
                                 cursorShape: prn.modelData.isDefault
                                     ? Qt.ArrowCursor
                                     : Qt.PointingHandCursor
-                                onClicked: prn.activate() } } } } }
+                                onClicked: function(mouse) {
+                                    prn.forceActiveFocus()
+                                    if (mouse.button === Qt.LeftButton)
+                                        prn.activate() }
+                                onDoubleClicked: function(mouse) {} } } } } }
             BackendError { message: Backend.printersError }
             GlassButton { label: Backend.printersBusy
                               ? qsTr("Working…") : qsTr("Refresh")
@@ -1816,6 +1861,47 @@ Flickable {
                 title: s.modelData[0]; rows: s.modelData[1]
                 ctx: root.subTitle
                 onNavClicked: (t, tg) => root.handleNav(t, tg) } }
+        Text { visible: root.sub.length > 0
+                        && root.sections.length === 0
+                        && root.sub !== "login-items2"
+                        && root.sub !== "text-replacements"
+               width: parent.width; wrapMode: Text.WordWrap
+               leftPadding: 14; rightPadding: 14
+               text: qsTr("Nothing here yet.")
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.fontSize }
+        GlassDialog { id: confirmDialog; destructive: true
+            title: root.pendingAction === "restore-shortcuts"
+                ? qsTr("Restore default shortcuts?")
+                : root.pendingAction === "reset-defaults"
+                ? qsTr("Reset all default apps?")
+                : root.pendingAction === "import-settings"
+                ? qsTr("Import settings?")
+                : qsTr("Undo last change?")
+            message: root.pendingAction === "restore-shortcuts"
+                ? qsTr("Custom keyboard shortcuts are removed and system defaults apply again.")
+                : root.pendingAction === "reset-defaults"
+                ? qsTr("Pinned default apps are removed from mimeapps.list; system defaults apply again.")
+                : root.pendingAction === "import-settings"
+                ? qsTr("Settings from vision-settings-export.txt in Documents replace your current settings.")
+                : qsTr("The previous value of the last recorded change is restored.")
+            confirmLabel: root.pendingAction === "import-settings"
+                ? qsTr("Import") : qsTr("Confirm")
+            Component.onCompleted: {
+                confirmDialog.parent = root.Window.contentItem
+                confirmDialog.anchors.fill = confirmDialog.parent }
+            onConfirmed: {
+                if (root.pendingAction === "restore-shortcuts")
+                    PersonalInput.restoreShortcuts(
+                        root.pendingActionTitle)
+                else if (root.pendingAction === "reset-defaults") {
+                    PersonalInput.resetDefaultApps()
+                    Backend.refreshDefaultApps() }
+                else if (root.pendingAction === "import-settings")
+                    PersonalInput.importSettings()
+                else if (root.pendingAction === "undo-last-change") {
+                    Backend.undoLastSettingChange(); root.prefRev++ }
+                root.pendingAction = "" } }
         GlassDialog { id: resetDialog; destructive: true
             title: root.pendingReset === "network-reset"
                 ? qsTr("Forget all network profiles?")
@@ -1835,7 +1921,8 @@ Flickable {
                     PersonalInput.resetAllSettings()
                     root.prefRev++ }
                 root.pendingReset = "" } }
-        Text { width: parent.width; wrapMode: Text.WordWrap
+        Text { visible: root._hasPendingRows
+               width: parent.width; wrapMode: Text.WordWrap
             text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
             color: Theme.muted; font.family: Theme.font
             font.pixelSize: Theme.subhead; leftPadding: 14 }

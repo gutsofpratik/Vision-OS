@@ -101,10 +101,10 @@ Window {
             ? Math.max(112 * win.uiScale
                        + win.iconSize * 2.6,
                        win.contextShown || win.stackShown
-                       || win.previewShown ? 340 : 0)
+                       || win.previewShown ? 340 * win.uiScale : 0)
             : win.contextShown
             || win.stackShown || win.previewShown
-            ? Math.max(244, (win.vertical
+            ? Math.max(244 * win.uiScale, (win.vertical
                              ? Math.max(contextPanel.width,
                                         stackPanel.width,
                                         previewPanel.width)
@@ -258,6 +258,19 @@ Window {
     // Rects = plate + whichever panel is shown, window
     // coordinates, small margin for shadow-edge clicks.
     function updateInputMask() {
+        // Auto-hidden (batch1017 F1): plate slid out but the
+        // full invisible band still swallowed clicks meant
+        // for the app/desktop behind it. Mask to the 6px
+        // reveal strip only, mac grammar.
+        if (win.autoHide && !win.revealed
+                && win.contextName === "" && !win.stackOpen
+                && !win.previewShown) {
+            SurfaceHost.setInputRects(win, [win.vertical
+                ? Qt.rect(win.dockLeft ? 0 : win.width - 6, 0,
+                          6, win.height)
+                : Qt.rect(0, win.height - 6, win.width, 6)])
+            return
+        }
         if (!win.contextShown && !win.stackShown
                 && !win.previewShown) {
             SurfaceHost.setInputRects(win, [])
@@ -385,7 +398,7 @@ Window {
         win.animateOpening = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-animate-opening-applications",
             ""), true)
-        if (!win.animateOpening) win.launchingName = ""
+        if (!win.animateOpening) win.launchingExec = ""
         if (!win.autoHide) win.revealed = false
         win.folderColour = String(ShellPrefs.sharedGet(
             "customize/appearance-folder-colour", "Automatic"))
@@ -650,14 +663,19 @@ Window {
         onFinished: { win.dwellDone = true
             var action = win.dwellAction
             if (Theme.dwellControl && win.contextName === ""
+                    && !win.stackOpen && !win.previewShown
                     && action)
                 action() } }
     function dwellStart(key, x, y, action) {
         if (win.dwellKey !== key) win.dwellDone = false
         win.dwellKey = key; win.dwellX = x; win.dwellY = y
         win.dwellAction = action
+        // Never under an open stack/preview either
+        // (batch1017 F8: dwell toggled Downloads shut /
+        // launched apps under the panel).
         if (Theme.dwellControl && !win.dwellDone
-                && win.contextName === "")
+                && win.contextName === "" && !win.stackOpen
+                && !win.previewShown)
             dwellAnim.restart()
     }
     function dwellMove(x, y) {
@@ -672,6 +690,19 @@ Window {
         win.dwellKey = ""; win.dwellDone = false
         win.dwellAction = null
     }
+    // Double-click coalescing (batch1017 F5): a mac-habit
+    // double-click on Apps/Downloads toggled open->closed
+    // and read as "click did nothing". Second toggle of
+    // the same surface inside 600ms is swallowed.
+    property string _lastToggleKey: ""
+    property double _lastToggleAt: 0
+    function toggleCoalesced(key) {
+        var now = Date.now()
+        if (win._lastToggleKey === key
+                && now - win._lastToggleAt < 600) return true
+        win._lastToggleKey = key; win._lastToggleAt = now
+        return false
+    }
     function activateEntry(name, exec, running) {
         win.closePreview()
         win.closeContext()
@@ -682,7 +713,9 @@ Window {
         // is left for the click-away/focus-loss paths.
         win.clearHover()
         if (exec === "glass-launcher") {
-            ShellState.toggleLauncher(); return }
+            if (!win.toggleCoalesced("launcher"))
+                ShellState.toggleLauncher()
+            return }
         if (!exec) return
         if (win.minimiseIntoIcon && running === true
                 && FocusedApp.appName === name
@@ -698,7 +731,7 @@ Window {
                 && Apps.isRunningApp(exec) && Apps.raiseApp(exec))
             return
         if (running !== true && win.animateOpening) {
-            win.launchingName = name; launchTimer.restart() }
+            win.launchingExec = exec; launchTimer.restart() }
         Apps.launchExec(exec)
     }
     // Downloads stack popover (macOS stack grammar, DomiLuebben
@@ -727,6 +760,7 @@ Window {
         win.closePreview()
         win.closeContext()
         if (name === "Trash") { win.closeStack(); Apps.openTrash(); return }
+        if (win.toggleCoalesced("stack")) return
         if (win.stackOpen) { win.closeStack(); return }
         // Single overlay owner (ShellState, Dec 23 crash
         // family): stack/context claim "dock", closing menu /
@@ -736,6 +770,7 @@ Window {
         if (win.stackItems.length === 0) {
             ShellState.releaseOverlay("dock")
             Apps.openDownloads(); return }
+        if (win.dwellKey !== "") win.dwellCancel(win.dwellKey)
         win.revealed = true; hideTimer.stop()
         win.kbStackIndex = win.stackItems.length > 0 ? 0 : -1
         win.stackPanelCentre = win.stackCentreFor(0)
@@ -912,7 +947,10 @@ Window {
     function moveContext(dir) {
         var items = win.contextItems
         if (items.length === 0) return
-        var i = win.contextHighlight
+        // From no selection Up = last row, Down = first
+        // (batch1017 F3: -1-1 wrapped to second-last).
+        var i = win.contextHighlight < 0
+            ? (dir < 0 ? 0 : -1) : win.contextHighlight
         for (var step = 0; step < items.length; ++step) {
             i = (i + dir + items.length) % items.length
             if (items[i].enabled !== false) {
@@ -1005,6 +1043,13 @@ Window {
                 // Compare by BIN: Exec is "/usr/bin/glass-files
                 // %f" now, so the old bare-name check offered
                 // Keep/Remove on Files itself.
+                // Options > Open at Login (batch1017 F9):
+                // mac primary route, same autostart file
+                // Settings > Startup lists.
+                items.push({ label: "Open at Login",
+                             action: "login", glyph: "check",
+                             checked: Apps.opensAtLogin(
+                                 win.contextExec) })
                 if (win.execBin(win.contextExec) !== "glass-files")
                     items.push(win.contextRecent
                         ? { label: "Keep in Dock", action: "keep",
@@ -1070,7 +1115,7 @@ Window {
             if (pids.indexOf(wins[i].pid) >= 0) out.push(wins[i])
         return out
     }
-    function openPreview(name, exec, icon, centre) {
+    function openPreview(name, exec, icon, centre, keyboard) {
         var wins = win.windowsForExec(exec)
         if (wins.length < 2) { win.closePreview(); return }
         win.previewName = name; win.previewExec = exec
@@ -1080,11 +1125,18 @@ Window {
         win.revealed = true; hideTimer.stop()
         win.kbCardIndex = 0
         win.previewShown = true
+        // Opened from the context menu (Show All Windows):
+        // hold keyboard so Esc/AT route works (F7). Hover
+        // previews never steal typing from the app.
+        if (keyboard) win.keyboardHold = name
+        if (win.dwellKey !== "") win.dwellCancel(win.dwellKey)
         win.trackRects()
     }
     function closePreview() {
         var wasShown = win.previewShown
         win.previewShown = false
+        if (win.contextName === "" && !win.stackOpen)
+            win.keyboardHold = ""
         win.previewName = ""; win.previewExec = ""
         // Deferred: the preview card's own MouseArea delivers
         // through a previewWindows delegate; clearing the list
@@ -1191,6 +1243,13 @@ Window {
             win.rebuildContext(); return
         }
         var kind = win.contextKind, exec = win.contextExec
+        if (action === "login") {
+            if (Apps.setOpensAtLogin(exec,
+                    !Apps.opensAtLogin(exec))) {
+                win.closeContext(); return }
+            win.contextMessage = "Couldn't update login items"
+            win.rebuildContext(); return
+        }
         if (action === "quit" || action === "keep"
                 || action === "hide"
                 || action === "remove" || action === "show") {
@@ -1217,7 +1276,7 @@ Window {
                 if (win.entries[i].exec === ex)
                     ic = win.entries[i].icon || ""
             win.closeContext()
-            win.openPreview(nm, ex, ic, ct)
+            win.openPreview(nm, ex, ic, ct, true)
             return
         }
         if (action !== "open") return
@@ -1383,20 +1442,37 @@ Window {
         return Math.sign(d) * win.magPeak * fall
                * Math.min(1, Math.abs(d) / win.pitch)
     }
-    property string launchingName: ""
+    // Identity is exec, never display name (batch1017
+    // F10: duplicate Names shared dwell/bounce/badge).
+    property string launchingExec: ""
     // Per-app notification badge count (video: red "1" on
-    // Settings, scaling with magnification). Matched on the
-    // notification app name; Focus hide-badges honoured.
-    function badgeFor(name) {
+    // Settings, scaling with magnification). Matched on
+    // the notification desktop-entry when present; the
+    // app-name fallback only when that name is unique in
+    // the Dock, so duplicates never show each other's
+    // count. Focus hide-badges honoured.
+    function badgeFor(name, exec, desktopId) {
         if (Notifications.hideBadges) return 0
+        var dup = 0
+        for (var j = 0; j < win.entries.length; ++j)
+            if (String(win.entries[j].name).toLowerCase()
+                    === String(name).toLowerCase()) ++dup
         var n = 0, items = Notifications.items || []
-        for (var i = 0; i < items.length; ++i)
-            if (String(items[i].app).toLowerCase()
-                    === String(name).toLowerCase()) ++n
+        for (var i = 0; i < items.length; ++i) {
+            var de = String(items[i].desktopEntry || "")
+                .replace(/\.desktop$/, "").toLowerCase()
+            if (de !== "") {
+                if (de === String(desktopId || "").toLowerCase()
+                        || de === win.execBin(exec).toLowerCase())
+                    ++n
+            } else if (dup <= 1
+                    && String(items[i].app).toLowerCase()
+                       === String(name).toLowerCase()) ++n
+        }
         return n
     }
     Timer { id: launchTimer; interval: 2400
-            onTriggered: win.launchingName = "" }
+            onTriggered: win.launchingExec = "" }
     // Along-axis centres in plate coordinates (x for bottom,
     // y for left/right); scaleFor/shiftFor/pointerX share the axis.
     // Row origin along the plate, shared by every centre lookup
@@ -1584,9 +1660,10 @@ Window {
                elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: win.hoverLabel
+               textFormat: Text.PlainText
                color: Theme.text; style: win.ctxTextStyle
                styleColor: win.ctxHalo; font.family: Theme.font
-               font.pixelSize: win.hoverLarge ? 28 : Theme.callout
+               font.pixelSize: (win.hoverLarge ? 28 : Theme.callout) * win.uiScale
                font.bold: win.hoverLarge } }
     // Dock plate casts NO shadow of its own (Pratik Dec 20,
     // video f-0010/f-0232): app windows and toolbar buttons
@@ -1781,7 +1858,7 @@ Window {
                     // "app:"+name and re-evaluate for EVERY cell
                     // on every dwell-progress tick.
                     readonly property string dwellKeyStr:
-                        "app:" + cell.modelData.name
+                        "app:" + (cell.modelData.exec || cell.modelData.name)
                     readonly property bool dwellTarget:
                         win.dwellKey === cell.dwellKeyStr
                     z: Math.round(iconRect.scale * 100)
@@ -1857,7 +1934,7 @@ Window {
                         // instead of freezing it mid-bounce.
                         readonly property bool bouncing:
                             win.animateOpening === true
-                            && win.launchingName === cell.modelData.name
+                            && win.launchingExec === cell.modelData.exec
                             && cell.runningNow !== true
                             && Theme.reduceMotion !== true
                         onBouncingChanged: if (!bouncing) bounce.y = 0
@@ -1895,7 +1972,7 @@ Window {
                                 asynchronous: true }
                         Rectangle { id: appBadge
                             readonly property int badge:
-                                win.badgeFor(cell.modelData.name)
+                                cell.badgeCount
                             // Batch112: fade/scale in/out like
                             // CC/Widgets edit badges (109/111)
                             // instead of a one-frame pop when
@@ -1924,9 +2001,9 @@ Window {
                             anchors.top: parent.top
                             anchors.rightMargin: -3
                             anchors.topMargin: -3
-                            width: Math.max(16,
-                                appBadgeText.implicitWidth + 8)
-                            height: 16; radius: 8; color: "#ff3b30"
+                            width: Math.max(16 * win.uiScale,
+                                appBadgeText.implicitWidth + 8 * win.uiScale)
+                            height: 16 * win.uiScale; radius: 8 * win.uiScale; color: "#ff3b30"
                             border.color: Theme.dockGlass
                             border.width: 1
                             Text { textFormat: Text.PlainText; id: appBadgeText
@@ -1936,7 +2013,7 @@ Window {
                                          : parent.shownBadge
                                    color: "white"
                                    font.family: Theme.font
-                                   font.pixelSize: Theme.caption
+                                   font.pixelSize: Theme.caption * win.uiScale
                                    font.bold: true } }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
@@ -2005,7 +2082,7 @@ Window {
                                 // Holding an icon must not let
                                 // the dwell timer launch it.
                                 win.dwellCancel(
-                                    "app:" + cell.modelData.name)
+                                    "app:" + (cell.modelData.exec || cell.modelData.name))
                                 previewHoverTimer.stop() }
                             onPositionChanged: mouse => {
                                 var pp = cellMouse.mapToItem(plate,
@@ -2098,7 +2175,7 @@ Window {
                                     win.hoverLabel = ""
                                     win.closePreview()
                                     win.dwellCancel(
-                                        "app:" + cell.modelData.name)
+                                        "app:" + (cell.modelData.exec || cell.modelData.name))
                                 }
                                 if (win.dragging
                                         && win.dragIndex
@@ -2122,6 +2199,15 @@ Window {
                                         Math.min(tMax, t))
                                 } }
                             onReleased: mouse => {
+                                // Release outside the cell
+                                // delivers no click to clear
+                                // forceClicked; clear it here
+                                // or it eats the next genuine
+                                // click (batch1017 F4).
+                                if (mouse.x < 0 || mouse.y < 0
+                                        || mouse.x > width
+                                        || mouse.y > height)
+                                    win.forceClicked = false
                                 if (win.dragging
                                         && win.dragIndex
                                            === cell.index) {
@@ -2156,6 +2242,7 @@ Window {
                                     if (win.autoHide)
                                         hideTimer.restart() } }
                             onCanceled: {
+                                win.forceClicked = false
                                 // Grab lost (window mapped over
                                 // the pointer, surface hid, or
                                 // the drag-out surface grow
@@ -2209,7 +2296,7 @@ Window {
                                 var dwellExec = cell.modelData.exec
                                 var dwellRunning = cell.runningNow
                                 win.dwellStart(
-                                    "app:" + dwellName,
+                                    "app:" + (dwellExec || dwellName),
                                     mouseX, mouseY, function() {
                                         win.activateEntry(
                                             dwellName, dwellExec,
@@ -2220,7 +2307,7 @@ Window {
                             onExited: { previewHoverTimer.stop()
                                 previewCloseTimer.restart()
                                 win.dwellCancel(
-                                              "app:" + cell.modelData.name)
+                                              "app:" + (cell.modelData.exec || cell.modelData.name))
                                 if (win.hoverKey === "app:"
                                         + (cell.modelData.exec
                                            || cell.modelData.name)) {
@@ -2720,8 +2807,11 @@ Window {
                     Accessible.description:
                         ctxItem.modelData.enabled === false
                         ? qsTr("Unavailable")
-                        : (win.contextHighlight === ctxItem.index
-                           ? qsTr("Highlighted") : "")
+                        : ctxItem.modelData.action === "login"
+                          ? (ctxItem.modelData.checked
+                             ? qsTr("On") : qsTr("Off"))
+                          : (win.contextHighlight === ctxItem.index
+                             ? qsTr("Highlighted") : "")
                     Accessible.onPressAction: {
                         if (ctxItem.modelData.enabled !== false)
                             win.contextAction(ctxItem.modelData.action)
@@ -2749,7 +2839,7 @@ Window {
                            styleColor: win.ctxHalo
                            Behavior on color { ColorAnimation {
                                duration: Theme.hoverMs } }
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize * win.uiScale
                            font.weight: Font.Normal }
                     HoverHandler { id: ctxHover
                         onHoveredChanged: if (hovered
@@ -2787,9 +2877,9 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             NumberAnimation { duration: Theme.popInMs
                               easing.type: Easing.OutQuint } }
-        width: previewCol.implicitWidth + 16
-        height: previewCol.implicitHeight + 16
-        radius: Theme.radiusMenu
+        width: previewCol.implicitWidth + 16 * win.uiScale
+        height: previewCol.implicitHeight + 16 * win.uiScale
+        radius: Theme.radiusMenu * win.uiScale
         color: Theme.glassStrong
         x: win.vertical
            ? (win.dockLeft ? plate.x + plate.width + 10
@@ -2841,7 +2931,7 @@ Window {
                                 anchors.topMargin: 10
                                 anchors.horizontalCenter:
                                     parent.horizontalCenter
-                                width: 40; height: 40
+                                width: 40 * win.uiScale; height: 40 * win.uiScale
                                 source: win.previewIcon
                                     ? "file://" + win.previewIcon : ""
                                 sourceSize.width: 80
@@ -2856,6 +2946,7 @@ Window {
                                elide: Text.ElideRight
                                maximumLineCount: 2
                                wrapMode: Text.Wrap
+                               textFormat: Text.PlainText
                                text: card.modelData.caption
                                      || win.previewName
                                color: cardHover.hovered
@@ -2864,7 +2955,7 @@ Window {
                                    ? Text.Normal : win.ctxTextStyle
                                styleColor: win.ctxHalo
                                font.family: Theme.font
-                               font.pixelSize: Theme.caption }
+                               font.pixelSize: Theme.caption * win.uiScale }
                         Text { textFormat: Text.PlainText; anchors.bottom: parent.bottom
                                anchors.bottomMargin: 6
                                anchors.horizontalCenter:
@@ -2876,7 +2967,7 @@ Window {
                                style: win.ctxTextStyle
                                styleColor: win.ctxHalo
                                font.family: Theme.font
-                               font.pixelSize: Theme.caption }
+                               font.pixelSize: Theme.caption * win.uiScale }
                         HoverHandler { id: cardHover }
                         MouseArea { anchors.fill: parent
                             onClicked: {
@@ -2941,8 +3032,8 @@ Window {
             NumberAnimation { duration: win.stackOpen
                               ? Theme.popInMs : Theme.popOutMs
                               easing.type: Easing.OutQuint } }
-        width: 272; radius: Theme.radiusMenu
-        height: stackCol.implicitHeight + 16
+        width: 272 * win.uiScale; radius: Theme.radiusMenu * win.uiScale
+        height: stackCol.implicitHeight + 16 * win.uiScale
         color: Theme.glassStrong
         x: win.vertical
            ? (win.dockLeft ? plate.x + plate.width + 10
@@ -2995,7 +3086,7 @@ Window {
                             anchors.top: parent.top; anchors.topMargin: 6
                             name: stackItem.modelData.isDir
                                   ? "folder" : "document"
-                            width: 32; height: 32
+                            width: 32 * win.uiScale; height: 32 * win.uiScale
                             color: stackItemHover.hovered
                                    ? "white" : Theme.text }
                         Text { textFormat: Text.PlainText; anchors.left: parent.left
@@ -3006,6 +3097,7 @@ Window {
                                elide: Text.ElideMiddle
                                maximumLineCount: 2
                                wrapMode: Text.WrapAnywhere
+                               textFormat: Text.PlainText
                                text: stackItem.modelData.name
                                color: stackItemHover.hovered
                                       ? "white" : Theme.text
@@ -3013,14 +3105,14 @@ Window {
                                       ? Text.Normal : win.ctxTextStyle
                                styleColor: win.ctxHalo
                                font.family: Theme.font
-                               font.pixelSize: Theme.caption }
+                               font.pixelSize: Theme.caption * win.uiScale }
                         HoverHandler { id: stackItemHover }
                         MouseArea { anchors.fill: parent
                             onClicked: { win.closeStack()
                                 Apps.openPath(
                                     stackItem.modelData.path) } }
                     } } }
-            Item { width: stackCol.width; height: 28
+            Item { width: stackCol.width; height: 28 * win.uiScale
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Open Downloads folder")
                 Accessible.onPressAction: {
@@ -3037,7 +3129,7 @@ Window {
                               ? Text.Normal : win.ctxTextStyle
                        styleColor: win.ctxHalo
                        font.family: Theme.font
-                       font.pixelSize: Theme.fontSize }
+                       font.pixelSize: Theme.fontSize * win.uiScale }
                 HoverHandler { id: stackFootHover }
                 MouseArea { anchors.fill: parent
                     onClicked: { win.closeStack()
@@ -3055,6 +3147,7 @@ Window {
         onEntered: win.revealed = true }
     Shortcut { sequence: "Escape"
                enabled: win.contextName !== "" || win.stackOpen
+                        || win.previewShown
                         || win.previewShown || win.kbIndex >= 0
                onActivated: { win.closeContext(); win.closeStack()
                               win.closePreview(); win.kbIndex = -1 } }

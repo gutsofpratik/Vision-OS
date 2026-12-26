@@ -44,8 +44,9 @@
 //
 // Tags (macOS Notes grammar): free-form labels on a note, shown in a
 // sidebar Tags section; selecting one lists every non-deleted note
-// carrying it, across folders. A tag name is 1-40 chars of letters,
-// digits, '-' and '_' with at least one letter (a leading '#' is
+// carrying it, across folders. A tag name is 1-40 chars of letters
+// (with their combining marks/joiners, stored NFC), digits, '-'
+// and '_' with at least one letter (a leading '#' is
 // stripped); matching is case-insensitive (the sidebar shows the
 // most-used casing), at most 20 tags per note. Tags are metadata
 // like title/folder: visible (and editable) on a locked note, never

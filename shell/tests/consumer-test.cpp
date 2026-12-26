@@ -1512,6 +1512,69 @@ int main(int argc, char** argv) {
     expect(!sys.dictationToggle()
                && sys.dictationState() == "unavailable",
            "dictation off: unavailable, not fake listening");
+        // Locked screen (security batch1015): the fn/Control
+        // evdev watcher bypasses the compositor lock grab, and
+        // Main.qml gates the fn emoji/accessibility actions on
+        // !locked -- but dictation/voice had no lock gate at
+        // all, so double-fn/Control at the lock screen opened
+        // the mic pre-auth and the transcript was wtype-typed
+        // (into the password field) or copied, and a recording
+        // started unlocked executed its voice command after
+        // locking. Locked: no start, in-flight cancelled and
+        // never transcribed/typed/run, modifier keys inert.
+        {
+            const QString runtimeDir = conf + "/lock-runtime";
+            QDir().mkpath(runtimeDir);
+            qputenv("XDG_RUNTIME_DIR", runtimeDir.toUtf8());
+            const QString wtypeLog = conf + "/lock-wtype.log";
+            QFile::remove(wtypeLog);
+            QFile::remove(whisperLog);
+            fakeTool("pw-record",
+                     "#!/bin/sh\nprintf wav > \"$5\"\nexec sleep 5\n");
+            fakeTool("whisper-cli",
+                     ("#!/bin/sh\necho call >> " + whisperLog
+                      + "\necho secret words\nexit 0\n").toUtf8());
+            fakeTool("wtype",
+                     ("#!/bin/sh\necho typed >> " + wtypeLog
+                      + "\nexit 0\n").toUtf8());
+            sharedSet("a11y/accessibility-voice-control", true);
+            sys.noteLockState(true);
+            expect(!sys.dictationToggle()
+                       && sys.dictationState() == "unavailable"
+                       && sys.dictationStatus().contains("locked"),
+                   "locked: dictation does not open the mic");
+            expect(!sys.voiceControlToggle()
+                       && sys.dictationState() == "unavailable",
+                   "locked: voice control does not open the mic");
+            expect(!sys.runVoiceCommand("open terminal"),
+                   "locked: voice command does not run");
+            sharedSet("customize/keyboard-shortcut",
+                      "Press Control Twice");
+            expect(sys.noteModifierKey("control", 30000) == "none"
+                       && sys.noteModifierKey("control", 30200)
+                              == "none"
+                       && sys.dictationState() != "recording",
+                   "locked: double Control is inert");
+            sys.noteLockState(false);
+            // Recording started unlocked, then the screen locks:
+            // cancelled at once, audio dropped, never typed/run.
+            expect(sys.dictationToggle()
+                       && sys.dictationState() == "recording",
+                   "lock-cancel: recording starts unlocked");
+            spin(300);
+            sys.noteLockState(true);
+            settleDictation();
+            expect(sys.dictationState() != "recording"
+                       && sys.dictationState() != "transcribing"
+                       && !sys.dictationStatus().contains(
+                              "secret words")
+                       && !QFile::exists(whisperLog)
+                       && !QFile::exists(wtypeLog),
+                   "lock-cancel: in-flight dictation dropped");
+            sys.noteLockState(false);
+            sharedSet("a11y/accessibility-voice-control", false);
+            qunsetenv("XDG_RUNTIME_DIR");
+        }
     sharedSet("customize/keyboard-dictation", true);
     qputenv("GLASS_DICTATION_MODEL", "/nonexistent/ggml.bin");
     if (!sys.dictationToggle())

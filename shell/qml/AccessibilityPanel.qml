@@ -589,7 +589,9 @@ Window {
         }
         }
         GlassScrollBar { target: flick
-            anchors.right: parent.right; anchors.rightMargin: 4
+            surfaceName: qsTr("Accessibility scroll bar")
+            anchors.right: Qt.application.layoutDirection === Qt.RightToLeft ? undefined : parent.right; anchors.rightMargin: 4
+            anchors.left: Qt.application.layoutDirection === Qt.RightToLeft ? parent.left : undefined; anchors.leftMargin: 4
             anchors.top: parent.top; anchors.topMargin: 16
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 16 }

@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
+#include <QSaveFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>

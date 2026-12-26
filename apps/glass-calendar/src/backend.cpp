@@ -12,6 +12,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -54,7 +55,17 @@ bool saveList(const QString& name, const QVariantList& list) {
     // A short write (full disk / size limit) must never commit the
     // truncated temp over the previous store or claim success:
     // size- and flush-check, cancel on shortfall (batch120).
-    QSaveFile f(dataFile(name));
+    // Security batch1035: events.json is private (titles,
+    // locations, notes, attendees). Bare QSaveFile landed
+    // default-umask 0644, readable by other local accounts
+    // wherever home is traversable; Passwords/Notes/Messages
+    // batch1025/Contacts batch1030 already save 0600. Drop a
+    // planted symlink first and set owner-only permissions on
+    // the open temp file so the renamed store is 0600 from
+    // birth (a pre-existing loose store tightens on save).
+    const QString path = dataFile(name);
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =
         QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
@@ -62,7 +73,12 @@ bool saveList(const QString& name, const QVariantList& list) {
         f.cancelWriting();
         return false;
     }
-    return f.commit();
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 // Security batch940: Settings Privacy > Calendars master switch.
@@ -2717,12 +2733,25 @@ bool CalendarBackend::saveSyncState() {
         {QStringLiteral("calendars"), m_calendars},
         {QStringLiteral("tombstones"), m_tombstones},
         {QStringLiteral("lastSync"), m_lastSync}};
-    QSaveFile f(dataFile(QStringLiteral("caldav.json")));
+    // Security batch1035: caldav.json carries the account
+    // server/user/email and calendar hrefs -- same owner-only
+    // 0600 + symlink-drop discipline as saveList above.
+    const QString path = dataFile(QStringLiteral("caldav.json"));
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =
         QJsonDocument(QJsonObject::fromVariantMap(root)).toJson();
-    if (f.write(bytes) != bytes.size()) return false;
-    return f.commit();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
 }
 
 void CalendarBackend::resolvePassword(

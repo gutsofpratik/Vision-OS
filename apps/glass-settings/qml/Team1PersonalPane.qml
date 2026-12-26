@@ -1,6 +1,7 @@
 
 import QtQuick
 import QtQuick.Window
+import QtQuick.Layouts
 import QtQuick.Shapes
 import QtQuick.Dialogs
 import GlassUI
@@ -15,6 +16,11 @@ import GlassSettings
 // detail — no row fakes an effect.
 Flickable {
     id: root
+    // batch1022 F10: mirror the whole pane under RTL locales
+    // (anchors flip; chevrons rotate at their sites).
+    LayoutMirroring.enabled:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
     property string pane: "General"
     property string sub: ""
     property int prefRev: 0
@@ -64,6 +70,61 @@ Flickable {
         for (var i = 0; i < list.length; ++i)
             if (list[i].id === id) return list[i].name
         return qsTr("First Light")
+    }
+    // batch1022 F4: file-dialog URL -> local path. A literal
+    // "%" in a name must not throw in decodeURIComponent, and
+    // file://host/path is not a local path (empty -> the
+    // backend reports it visibly, never a silent no-op).
+    function localPathFromUrl(url) {
+        var s = String(url)
+        if (s.indexOf("file://") !== 0) return s
+        var rest = s.slice(7)
+        var path
+        if (rest.charAt(0) === "/") path = rest
+        else {
+            var slash = rest.indexOf("/")
+            if (slash < 0) return ""
+            var host = rest.slice(0, slash)
+            if (host !== "" && host !== "localhost") return ""
+            path = rest.slice(slash)
+        }
+        try { return decodeURIComponent(path) }
+        catch (e) { return path }
+    }
+    // batch1022 F5: real calendar date, backend's year range.
+    function validManualDate(text) {
+        var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})(?::(\d{2}))?$/
+            .exec(String(text).trim())
+        if (!m) return false
+        var y = +m[1], mo = +m[2], d = +m[3]
+        var h = +m[4], mi = +m[5], se = m[6] ? +m[6] : 0
+        if (y < 2000 || y > 2100) return false
+        var dt = new Date(y, mo - 1, d, h, mi, se)
+        return dt.getFullYear() === y && dt.getMonth() === mo - 1
+            && dt.getDate() === d && dt.getHours() === h
+            && dt.getMinutes() === mi && dt.getSeconds() === se
+    }
+    // batch1022 F6: one Tab stop per radio group; arrows move
+    // selection + focus among siblings exposing pick().
+    function stepRadio(item, dir, vertical) {
+        if (!item || !item.parent) return
+        if (!vertical
+                && Qt.application.layoutDirection === Qt.RightToLeft)
+            dir = -dir
+        var sib = []
+        var kids = item.parent.children
+        for (var i = 0; i < kids.length; ++i)
+            if (typeof kids[i].pick === "function") sib.push(kids[i])
+        var idx = sib.indexOf(item)
+        if (idx < 0 || sib.length === 0) return
+        var n = sib[(idx + dir + sib.length) % sib.length]
+        n.pick(); n.forceActiveFocus()
+    }
+    // Checklist VPN row writes the shared vpn key (T1Row
+    // sharedKey); tiles/reset must use the same key.
+    function menuSharedKey(key) {
+        return key === "menu-bar-vpn"
+            ? "vpn-show-vpn-status-in-menu-bar" : key
     }
     property string subTitle: ""
     property string pendingRestore: "" // snapshot label awaiting confirm
@@ -186,30 +247,9 @@ Flickable {
         if (target.indexOf("sheet:") === 0) {
             root.openSheetSub(target.slice(6), title); return }
         if (target === "reset-menu-controls") {
-            // Restore every shell-consumed menu-bar key to its
-            // default in the shared store; MenuBar applies live.
-            var defaults = {
-                "menu-bar-show-menu-bar-background": false,
-                "menu-bar-clock-style": "Glass",
-                "menu-bar-show-date": true,
-                "menu-bar-show-day-of-the-week": true,
-                "menu-bar-show-seconds": false,
-                "menu-bar-flash-the-time-separators": false,
-                "menu-bar-wi-fi": true, "menu-bar-bluetooth": true,
-                "menu-bar-sound": true, "menu-bar-battery": true,
-                "menu-bar-show-battery-percentage": true,
-                "menu-bar-search": true,
-                "menu-bar-focus": true, "menu-bar-display": false,
-                "menu-bar-now-playing": true,
-                "menu-bar-accessibility-shortcuts": false,
-                "menu-bar-fast-user-switching-menu": "Icon",
-                "lock-screen-fast-user-switching-menu": "Icon",
-                "menu-bar-show-when-active": "Always" }
-            for (var k in defaults)
-                Backend.sharedSet("customize/" + k, defaults[k])
-            root.prefRev++
-            return
-        }
+            // batch1022 F2: ellipsis = dialog first; a stray
+            // Space must not wipe the menu bar instantly.
+            resetControlsDialog.open(); return }
         root.goSub(title, target)
     }
     // Deep link from the sidebar Software Update row.
@@ -1616,21 +1656,61 @@ Flickable {
     FolderDialog { id: privateFolderDialog
         title: qsTr("Choose a private folder")
         onAccepted: PersonalInput.togglePrivateFolder(
-            decodeURIComponent(String(selectedFolder)
-                               .replace("file://", ""))) }
+            root.localPathFromUrl(selectedFolder)) }
 
     FileDialog { id: proofDialog
         title: qsTr("Choose a proof of purchase")
         onAccepted: PersonalInput.addProofOfPurchase(
-            decodeURIComponent(String(selectedFile)
-                               .replace("file://", ""))) }
+            root.localPathFromUrl(selectedFile)) }
 
     FileDialog { id: profileDialog
         title: qsTr("Choose a configuration profile")
         nameFilters: [qsTr("Profiles (*.mobileconfig *.plist)")]
         onAccepted: PersonalInput.installProfile(
-            decodeURIComponent(String(selectedFile)
-                               .replace("file://", ""))) }
+            root.localPathFromUrl(selectedFile)) }
+
+    GlassDialog { id: resetControlsDialog; destructive: true
+        title: qsTr("Reset Control Centre?")
+        message: qsTr("Menu bar controls, clock style and fast user switching return to their defaults. Your other settings are not changed.")
+        confirmLabel: qsTr("Reset")
+        Component.onCompleted: {
+            resetControlsDialog.parent = root.Window.contentItem
+            resetControlsDialog.anchors.fill =
+                resetControlsDialog.parent }
+        onConfirmed: {
+            // Every shell-consumed menu-bar key, incl. the
+            // controls the old map omitted (batch1022 F2).
+            var defaults = {
+                "menu-bar-show-menu-bar-background": false,
+                "menu-bar-clock-style": "Glass",
+                "menu-bar-show-date": true,
+                "menu-bar-show-day-of-the-week": true,
+                "menu-bar-show-seconds": false,
+                "menu-bar-flash-the-time-separators": false,
+                "menu-bar-wi-fi": true, "menu-bar-bluetooth": true,
+                "menu-bar-airdrop-nearby-sharing": false,
+                "menu-bar-focus": true,
+                "menu-bar-stage-manager": false,
+                "menu-bar-screen-mirroring": false,
+                "menu-bar-display": false,
+                "menu-bar-sound": true,
+                "menu-bar-now-playing": true,
+                "menu-bar-accessibility-shortcuts": false,
+                "menu-bar-battery": true,
+                "menu-bar-show-battery-percentage": true,
+                "menu-bar-search": true,
+                "vpn-show-vpn-status-in-menu-bar": false,
+                "menu-bar-vpn": false,
+                "menu-bar-time-machine-backup": false,
+                "menu-bar-fast-user-switching-menu": "Icon",
+                "lock-screen-fast-user-switching-menu": "Icon",
+                "menu-bar-show-when-active": "Always",
+                "menu-bar-timer": false,
+                "menu-bar-weather": false }
+            for (var k in defaults)
+                Backend.sharedSet("customize/" + k, defaults[k])
+            root.prefRev++
+        } }
 
     GlassDialog { id: restoreDialog; destructive: true
         title: qsTr("Restore snapshot %1?")
@@ -1646,6 +1726,18 @@ Flickable {
     // Manual date/time sheet: one field, validated in the
     // backend; setting it turns network time off.
     GlassSheet { id: manualDateSheet
+        // batch1022 F5: validate inline; close only on a
+        // confirmed success status, never ahead of an error.
+        readonly property bool valid:
+            root.validManualDate(manualDateInput.text)
+        function submit() {
+            if (!manualDateSheet.valid) return
+            PersonalInput.setManualDateTime(
+                manualDateInput.text.trim())
+            if (PersonalInput.error.length === 0
+                    && PersonalInput.status.length > 0) {
+                manualDateSheet.close()
+                Backend.refreshWired() } }
         title: qsTr("Set Date and Time Manually")
         sheetWidth: 460; sheetHeight: 250
         Component.onCompleted: {
@@ -1664,6 +1756,11 @@ Flickable {
                     border.color: manualDateInput.activeFocus
                                   ? Theme.focusRing : Theme.hairline
                     TextInput { id: manualDateInput
+                        maximumLength: 19
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Date and time, yyyy-MM-dd HH:mm")
+                        Keys.onReturnPressed: manualDateSheet.submit()
+                        Keys.onEnterPressed: manualDateSheet.submit()
                         anchors.fill: parent
                         anchors.leftMargin: 12
                         anchors.rightMargin: 12
@@ -1682,19 +1779,20 @@ Flickable {
                    text: qsTr("Network time is turned off and the system clock is set to this time. Administrator approval may be asked.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.18 }
+            Text { visible: manualDateInput.text.length > 0
+                       && !manualDateSheet.valid
+                   width: parent.width; wrapMode: Text.WordWrap
+                   text: qsTr("Enter a real date and time as yyyy-MM-dd HH:mm.")
+                   color: Theme.dangerText; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
             BackendError { message: PersonalInput.error }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
                     onClicked: manualDateSheet.close() }
                 GlassButton { primary: true
                     label: qsTr("Set Date and Time")
-                    enabled: manualDateInput.text.length >= 16
-                    onClicked: {
-                        PersonalInput.setManualDateTime(
-                            manualDateInput.text)
-                        if (PersonalInput.error.length === 0) {
-                            manualDateSheet.close()
-                            Backend.refreshWired() } } } } } }
+                    enabled: manualDateSheet.valid
+                    onClicked: manualDateSheet.submit() } } } }
 
     // Sheet instead of subpage-push where video grammar is a
     // modal card (Hot Corners, Clock Options, Shortcuts): same
@@ -1732,6 +1830,11 @@ Flickable {
         sheetWidth: 640; sheetHeight: 520
         property string query: ""
         property string category: "All Controls"
+        // batch1022 F10: never reopen pre-filtered.
+        onShownChanged: if (shown) {
+            addControlsSheet.query = ""
+            addControlsSheet.category = "All Controls"
+            acSearch.text = "" }
         readonly property var controls: [
             { name: "Wi-Fi", cat: "Connectivity", icon: "wifi",
               key: "menu-bar-wi-fi", def: true },
@@ -1779,7 +1882,11 @@ Flickable {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "search"; width: 14; height: 14
                     color: Theme.muted }
-                TextInput { id: acSearch; anchors.fill: parent
+                TextInput { id: acSearch
+                    // batch1022 F1: placeholder is visual only.
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Search Controls")
+                    anchors.fill: parent
                     anchors.leftMargin: 30; anchors.rightMargin: 12
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true; color: Theme.text
@@ -1802,7 +1909,28 @@ Flickable {
                                        "Utilities", "Accessibility"]
                         delegate: Rectangle { id: catRow
                             required property string modelData
+                            // batch1022 F1: keyboard/AT reachable.
+                            function pick() {
+                                addControlsSheet.category =
+                                    catRow.modelData }
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: catRow.pick()
+                            Keys.onReturnPressed: catRow.pick()
+                            Keys.onEnterPressed: catRow.pick()
+                            Keys.onUpPressed:
+                                root.stepRadio(catRow, -1, true)
+                            Keys.onDownPressed:
+                                root.stepRadio(catRow, 1, true)
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: catRow.modelData
+                            Accessible.checkable: true
+                            Accessible.checked:
+                                addControlsSheet.category
+                                === catRow.modelData
+                            Accessible.onPressAction: catRow.pick()
                             width: 168; height: 30; radius: 8
+                            border.width: catRow.activeFocus ? 2 : 0
+                            border.color: Theme.focusRing
                             color: addControlsSheet.category
                                    === catRow.modelData
                                    ? Theme.selection
@@ -1818,8 +1946,7 @@ Flickable {
                             MouseArea { id: catArea
                                 anchors.fill: parent; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: addControlsSheet.category
-                                           = catRow.modelData } } } }
+                                onClicked: catRow.pick() } } } }
                 Flickable { width: parent.width - 184
                             height: parent.height; clip: true
                             boundsBehavior: Flickable.StopAtBounds
@@ -1841,15 +1968,49 @@ Flickable {
                                 readonly property bool on: {
                                     var rev = root.prefRev
                                     return Backend.sharedGet(
-                                        "customize/" + tile.modelData.key,
+                                        "customize/"
+                                        + root.menuSharedKey(
+                                            tile.modelData.key),
                                         tile.modelData.def) === true }
+                                // batch1022 F1: keyboard/AT toggle.
+                                function pick() {
+                                    Backend.sharedSet(
+                                        "customize/"
+                                        + root.menuSharedKey(
+                                            tile.modelData.key),
+                                        !tile.on)
+                                    root.prefRev++ }
+                                activeFocusOnTab: tile.visible
+                                Keys.onSpacePressed: tile.pick()
+                                Keys.onReturnPressed: tile.pick()
+                                Keys.onEnterPressed: tile.pick()
+                                Keys.onRightPressed: {
+                                    var n = tile.nextItemInFocusChain(true)
+                                    if (n) n.forceActiveFocus() }
+                                Keys.onLeftPressed: {
+                                    var n = tile.nextItemInFocusChain(false)
+                                    if (n) n.forceActiveFocus() }
+                                Keys.onDownPressed: {
+                                    var n = tile.nextItemInFocusChain(true)
+                                    if (n) n.forceActiveFocus() }
+                                Keys.onUpPressed: {
+                                    var n = tile.nextItemInFocusChain(false)
+                                    if (n) n.forceActiveFocus() }
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.name: tile.modelData.name
+                                Accessible.checkable: true
+                                Accessible.checked: tile.on
+                                Accessible.onPressAction: tile.pick()
                                 Rectangle { width: 118; height: 62
                                     radius: 31
                                     color: tile.on ? Theme.accent
                                                    : Theme.capsule
-                                    border.width: 1
-                                    border.color: tile.on
-                                        ? Theme.accent : Theme.hairline
+                                    border.width: tile.activeFocus
+                                        ? 3 : 1
+                                    border.color: tile.activeFocus
+                                        ? Theme.focusRing
+                                        : tile.on ? Theme.accent
+                                                  : Theme.hairline
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                                     Row { anchors.centerIn: parent
@@ -1873,12 +2034,7 @@ Flickable {
                                     MouseArea { anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            Backend.sharedSet(
-                                                "customize/"
-                                                + tile.modelData.key,
-                                                !tile.on)
-                                            root.prefRev++ } } }
+                                        onClicked: tile.pick() } }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
                                        text: tile.modelData.name
                                        color: Theme.text
@@ -2576,10 +2732,10 @@ Flickable {
                 Row { anchors.right: parent.right; anchors.rightMargin: 14
                       anchors.verticalCenter: parent.verticalCenter; spacing: 8
                     Text { anchors.verticalCenter: parent.verticalCenter
-                           text: { var rev = root.prefRev
-                               return Backend.prefGet("glass-settings-team1",
-                                   "update-check-for-updates-automatically", true)
-                                   ? qsTr("Vision OS updates") : qsTr("Off") }
+                           // batch1022 F7: same store as the
+                           // expander toggle (realToggle autoUpdate).
+                           text: Backend.autoUpdateCheck
+                               ? qsTr("Vision OS updates") : qsTr("Off")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     Rectangle { id: autoInfoBtn
@@ -2628,7 +2784,7 @@ Flickable {
                        wrapMode: Text.WordWrap
                        text: qsTr("Use of this software is subject to the licence that accompanied the software being updated. ")
                              + (updSection.licenceOpen
-                                ? Backend.snapshotStatus
+                                ? qsTr("Vision OS is built from open-source components, each under its own licence as shipped in /usr/share/licenses. Installing an update accepts the licences of the packages it installs.")
                                 : qsTr("Learn more…"))
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead
@@ -2692,11 +2848,17 @@ Flickable {
                 implicitHeight: appCol.implicitHeight
                 Column { id: appCol; width: parent.width
                     Item { width: parent.width; height: 118
-                        Column { anchors.left: parent.left
+                        Column { id: appearanceLabelCol
+                                 anchors.left: parent.left
                                  anchors.leftMargin: 14
                                  anchors.verticalCenter: parent.verticalCenter
-                                 spacing: 2; width: 150
+                                 spacing: 2
+                                 // batch1022 F10: never run under thumbs.
+                                 width: Math.max(90, Math.min(150,
+                                     parent.width - modeRow.width - 42))
                             Text { text: qsTr("Appearance")
+                                   width: parent.width
+                                   wrapMode: Text.WordWrap
                                    color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
@@ -2706,7 +2868,8 @@ Flickable {
                                    color: Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        Row { anchors.right: parent.right
+                        Row { id: modeRow
+                              anchors.right: parent.right
                               anchors.rightMargin: 14
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 14
@@ -2726,9 +2889,13 @@ Flickable {
                                         color: thumb.modelData.value
                                                === "dark" ? "#232323"
                                                : "#f4f4f7"
-                                        border.width: thumb.selected ? 2 : 1
-                                        border.color: thumb.selected
-                                            ? Theme.accent : Theme.hairline
+                                        border.width: thumb.activeFocus
+                                            ? 3 : thumb.selected ? 2 : 1
+                                        border.color: thumb.activeFocus
+                                            ? Theme.focusRing
+                                            : thumb.selected
+                                              ? Theme.accent
+                                              : Theme.hairline
                                         Rectangle { visible: thumb.modelData.value === "auto"
                                             anchors.right: parent.right
                                             width: parent.width / 2
@@ -2784,8 +2951,7 @@ Flickable {
                                         MouseArea { anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: appearanceCol
-                                                .setMode(thumb.modelData.value) } }
+                                            onClicked: thumb.pick() } }
                                     Text { anchors.horizontalCenter: parent.horizontalCenter
                                            text: thumb.modelData.label
                                            color: Theme.text
@@ -2798,27 +2964,38 @@ Flickable {
                                     // must switch, not just the image.
                                     MouseArea { anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: appearanceCol
-                                                    .setMode(thumb.modelData.value) }
-                                    activeFocusOnTab: true
-                                    Keys.onSpacePressed: appearanceCol
-                                        .setMode(thumb.modelData.value)
-                                    Keys.onReturnPressed: appearanceCol
-                                        .setMode(thumb.modelData.value)
+                                                onClicked: thumb.pick() }
+                                    // batch1022 F6: one Tab stop,
+                                    // arrows move in the group.
+                                    function pick() { appearanceCol
+                                        .setMode(thumb.modelData.value) }
+                                    activeFocusOnTab: thumb.selected
+                                    Keys.onSpacePressed: thumb.pick()
+                                    Keys.onReturnPressed: thumb.pick()
+                                    Keys.onEnterPressed: thumb.pick()
+                                    Keys.onLeftPressed:
+                                        root.stepRadio(thumb, -1, false)
+                                    Keys.onRightPressed:
+                                        root.stepRadio(thumb, 1, false)
                                     Accessible.role: Accessible.RadioButton
                                     Accessible.name: thumb.modelData.label
                                     Accessible.checkable: true
                                     Accessible.checked: thumb.selected
-                                    Accessible.onPressAction: appearanceCol
-                                        .setMode(thumb.modelData.value) } } } }
+                                    Accessible.onPressAction: thumb.pick()
+                                    } } } }
                     Rectangle { width: parent.width - 14; height: 1
                                 x: 14; color: Theme.separator }
                     Item { width: parent.width; height: 104
-                        Column { anchors.left: parent.left
+                        Column { id: glassLabelCol
+                                 anchors.left: parent.left
                                  anchors.leftMargin: 14
                                  anchors.verticalCenter: parent.verticalCenter
-                                 spacing: 2; width: 190
+                                 spacing: 2
+                                 width: Math.max(90, Math.min(190,
+                                     parent.width - glassRow.width - 42))
                             Text { text: qsTr("Liquid Glass")
+                                   width: parent.width
+                                   wrapMode: Text.WordWrap
                                    color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
@@ -2828,7 +3005,8 @@ Flickable {
                                    color: Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        Row { anchors.right: parent.right
+                        Row { id: glassRow
+                              anchors.right: parent.right
                               anchors.rightMargin: 14
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 14
@@ -2853,9 +3031,13 @@ Flickable {
                                                 color: "#a8d8a0" }
                                             GradientStop { position: 1
                                                 color: "#e8c8d8" } }
-                                        border.width: gthumb.selected ? 2 : 1
-                                        border.color: gthumb.selected
-                                            ? Theme.accent : Theme.hairline
+                                        border.width: gthumb.activeFocus
+                                            ? 3 : gthumb.selected ? 2 : 1
+                                        border.color: gthumb.activeFocus
+                                            ? Theme.focusRing
+                                            : gthumb.selected
+                                              ? Theme.accent
+                                              : Theme.hairline
                                         // Preview the milky rule
                                         // (Pratik Dec 19): Clear =
                                         // light whisper / dark
@@ -2889,12 +3071,7 @@ Flickable {
                                         MouseArea { anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: {
-                                                Prefs.glassAlpha =
-                                                    gthumb.modelData.value
-                                                    === "clear" ? 0.2 : 0.78
-                                                Theme.glassAlpha =
-                                                    Prefs.glassAlpha } } }
+                                            onClicked: gthumb.pick() } }
                                     Text { anchors.horizontalCenter: parent.horizontalCenter
                                            text: gthumb.modelData.label
                                            color: Theme.text
@@ -2904,22 +3081,28 @@ Flickable {
                                                ? Font.DemiBold : Font.Normal } }
                                     MouseArea { anchors.fill: parent
                                                 cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    Prefs.glassAlpha =
-                                                        gthumb.modelData.value
-                                                        === "clear" ? 0.2 : 0.78
-                                                    Theme.glassAlpha =
-                                                        Prefs.glassAlpha } }
-                                    activeFocusOnTab: true
-                                    Keys.onSpacePressed: {
+                                                onClicked: gthumb.pick() }
+                                    // batch1022 F6: Return/Enter/AT
+                                    // press + arrows, one Tab stop.
+                                    function pick() {
                                         Prefs.glassAlpha =
                                             gthumb.modelData.value
                                             === "clear" ? 0.2 : 0.78
                                         Theme.glassAlpha = Prefs.glassAlpha }
+                                    activeFocusOnTab: gthumb.selected
+                                    Keys.onSpacePressed: gthumb.pick()
+                                    Keys.onReturnPressed: gthumb.pick()
+                                    Keys.onEnterPressed: gthumb.pick()
+                                    Keys.onLeftPressed:
+                                        root.stepRadio(gthumb, -1, false)
+                                    Keys.onRightPressed:
+                                        root.stepRadio(gthumb, 1, false)
                                     Accessible.role: Accessible.RadioButton
                                     Accessible.name: gthumb.modelData.label
                                     Accessible.checkable: true
-                                    Accessible.checked: gthumb.selected } } } } } }
+                                    Accessible.checked: gthumb.selected
+                                    Accessible.onPressAction: gthumb.pick()
+                                    } } } } } }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: accentCol.implicitHeight
@@ -2927,9 +3110,13 @@ Flickable {
                     Item { width: parent.width; height: 64
                         Column { anchors.left: parent.left
                                  anchors.leftMargin: 14
+                                 anchors.right: accentRow.left
+                                 anchors.rightMargin: 12
                                  anchors.verticalCenter: parent.verticalCenter
                                  spacing: 2
                             Text { text: qsTr("Color"); color: Theme.text
+                                   width: parent.width
+                                   elide: Text.ElideRight
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             Text { text: { var rev = root.prefRev
@@ -2951,33 +3138,56 @@ Flickable {
                                    color: Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        Row { anchors.right: parent.right
+                        Row { id: accentRow
+                              anchors.right: parent.right
                               anchors.rightMargin: 14
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 8
-                            Rectangle { width: 20; height: 20; radius: 10
+                            Rectangle { id: multiSw
+                                // batch1022 F6: full radio, like
+                                // the accent swatches beside it.
+                                readonly property bool selected: {
+                                    var rev = root.prefRev
+                                    return Backend.prefGet(
+                                        "glass-settings-team1",
+                                        "accent-multicolor", false) }
+                                function pick() {
+                                    Backend.prefSet(
+                                        "glass-settings-team1",
+                                        "accent-multicolor", true)
+                                    Prefs.accent = "#0a84ff"
+                                    Theme.accent = "#0a84ff"
+                                    root.prefRev++ }
+                                activeFocusOnTab: multiSw.selected
+                                Keys.onSpacePressed: multiSw.pick()
+                                Keys.onReturnPressed: multiSw.pick()
+                                Keys.onEnterPressed: multiSw.pick()
+                                Keys.onLeftPressed:
+                                    root.stepRadio(multiSw, -1, false)
+                                Keys.onRightPressed:
+                                    root.stepRadio(multiSw, 1, false)
+                                Accessible.role: Accessible.RadioButton
+                                Accessible.name: qsTr("Accent colour Multicolor")
+                                Accessible.checkable: true
+                                Accessible.checked: multiSw.selected
+                                Accessible.onPressAction: multiSw.pick()
+                                width: 20; height: 20; radius: 10
                                 gradient: Gradient {
                                     orientation: Gradient.Horizontal
                                     GradientStop { position: 0; color: "#ff453a" }
                                     GradientStop { position: 0.35; color: "#ffd60a" }
                                     GradientStop { position: 0.65; color: "#30d158" }
                                     GradientStop { position: 1; color: "#0a84ff" } }
-                                border.width: { var rev = root.prefRev
-                                    return Backend.prefGet(
-                                        "glass-settings-team1",
-                                        "accent-multicolor", false) ? 2 : 1 }
-                                border.color: border.width === 2
-                                    ? Theme.text : Theme.hairline
+                                border.width: multiSw.activeFocus
+                                    ? 3 : multiSw.selected ? 2 : 1
+                                border.color: multiSw.activeFocus
+                                    ? Theme.focusRing
+                                    : border.width === 2
+                                      ? Theme.text : Theme.hairline
                                 MouseArea { anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        Backend.prefSet(
-                                            "glass-settings-team1",
-                                            "accent-multicolor", true)
-                                        Prefs.accent = "#0a84ff"
-                                        Theme.accent = "#0a84ff"
-                                        root.prefRev++ } } }
+                                    onClicked: multiSw.pick() } }
                             Repeater { model: ["#0a84ff", "#5e5ce6", "#bf5af2",
                                                "#ff375f", "#ff453a", "#ff9f0a",
                                                "#ffd60a", "#30d158", "#64d2ff",
@@ -2996,6 +3206,11 @@ Flickable {
                                            "#64d2ff": qsTr("Teal"),
                                            "#8e8e93": qsTr("Grey") })
                                         [sw.modelData] || sw.modelData
+                                    readonly property bool selected:
+                                        Theme.accent === sw.modelData
+                                        && !Backend.prefGet(
+                                            "glass-settings-team1",
+                                            "accent-multicolor", false)
                                     width: 20; height: 20; radius: 10
                                     color: sw.modelData
                                     // Focus ring wider than the
@@ -3010,10 +3225,14 @@ Flickable {
                                         ? Theme.focusRing
                                         : border.width === 2
                                         ? Theme.text : Theme.hairline
-                                    activeFocusOnTab: true
+                                    activeFocusOnTab: sw.selected
                                     Keys.onSpacePressed: sw.pick()
                                     Keys.onReturnPressed: sw.pick()
                                     Keys.onEnterPressed: sw.pick()
+                                    Keys.onLeftPressed:
+                                        root.stepRadio(sw, -1, false)
+                                    Keys.onRightPressed:
+                                        root.stepRadio(sw, 1, false)
                                     function pick() {
                                         Backend.prefSet(
                                             "glass-settings-team1",
@@ -3025,8 +3244,7 @@ Flickable {
                                     Accessible.name: qsTr("Accent colour %1")
                                         .arg(sw.colourName)
                                     Accessible.checkable: true
-                                    Accessible.checked:
-                                        Theme.accent === sw.modelData
+                                    Accessible.checked: sw.selected
                                     Accessible.onPressAction: sw.pick()
                                     GlassIcon { anchors.centerIn: parent
                                         name: "check"; width: 12; height: 12
@@ -3167,14 +3385,41 @@ Flickable {
                  visible: root.pane === "General" && root.sub === "storage"
                  width: parent.width; spacing: 16
             property bool volumesOpen: false
-            readonly property var nums: Backend.storageSummary.match(/[0-9.]+/g) || []
-            readonly property string freeText: storeSection.nums.length >= 2
-                ? storeSection.nums[0] + " GB" : ""
-            readonly property string usedText: storeSection.nums.length >= 2
-                ? (Math.round((parseFloat(storeSection.nums[1])
-                               - parseFloat(storeSection.nums[0])) * 10) / 10)
-                  + " GB of " + storeSection.nums[1] + " GB used"
+            // batch1022 F8: unit-aware parse (TB/MB, decimal
+            // comma, digits elsewhere never mislabel units).
+            function parseStorage() {
+                var m = /([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB|KB)\b[^0-9]*([0-9]+(?:[.,][0-9]+)?)\s*(TB|GB|MB|KB)\b/i
+                    .exec(Backend.storageSummary)
+                if (!m) return null
+                function toGB(v, u) {
+                    v = parseFloat(v.replace(",", "."))
+                    u = u.toUpperCase()
+                    return u === "TB" ? v * 1000
+                         : u === "GB" ? v
+                         : u === "MB" ? v / 1000 : v / 1000000 }
+                return { free: toGB(m[1], m[2]),
+                         total: toGB(m[3], m[4]) } }
+            function fmtStorage(gb) {
+                if (gb >= 1000)
+                    return (Math.round(gb / 100) / 10) + " TB"
+                if (gb >= 1)
+                    return (Math.round(gb * 10) / 10) + " GB"
+                return Math.round(gb * 1000) + " MB" }
+            readonly property var parsed: storeSection.parseStorage()
+            readonly property string freeText: storeSection.parsed
+                ? storeSection.fmtStorage(storeSection.parsed.free)
+                : ""
+            readonly property string usedText: storeSection.parsed
+                ? storeSection.fmtStorage(Math.max(0,
+                      storeSection.parsed.total
+                      - storeSection.parsed.free))
+                  + " of "
+                  + storeSection.fmtStorage(storeSection.parsed.total)
+                  + " used"
                 : Backend.storageSummary
+            readonly property bool emptyTrashEnabled:
+                !/^(Empty|0 MB|0\.0 GB)$/.test(
+                    Backend.trashSize.trim())
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: storeHead.implicitHeight + 28
@@ -3231,11 +3476,14 @@ Flickable {
                             Text { text: qsTr("Free"); color: Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        Text { visible: storeSection.volumesOpen
-                               text: Backend.storageSummary
-                                     + qsTr(" · other volumes: backend pending")
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: Theme.subhead } } } }
+                        }
+                    Text { visible: storeSection.volumesOpen
+                           width: parent.width
+                           wrapMode: Text.WordWrap
+                           text: Backend.storageSummary
+                                 + qsTr(" · other volumes: backend pending")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead } } } }
             Text { text: qsTr("Recommendations"); color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold; leftPadding: 14 }
@@ -3329,6 +3577,7 @@ Flickable {
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 8
                             GlassButton { label: qsTr("Empty Now…")
+                                enabled: storeSection.emptyTrashEnabled
                                 onClicked: emptyTrashDialog.open() }
                             GlassButton { id: recBtn3
                                 label: Backend.autoEmptyTrash
@@ -3367,17 +3616,13 @@ Flickable {
                                    text: cat.modelData.name
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
-                            Row { anchors.right: parent.right
-                                  anchors.rightMargin: 14
-                                  anchors.verticalCenter: parent.verticalCenter
-                                  spacing: 8
-                                Text { anchors.verticalCenter: parent.verticalCenter
-                                       text: cat.modelData.size
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.fontSize }
-                                GlassIcon { name: "info"; width: 15; height: 15
-                                            color: Theme.muted
-                                            anchors.verticalCenter: parent.verticalCenter } }
+                            // batch1022 F8: no dead info icon.
+                            Text { anchors.right: parent.right
+                                   anchors.rightMargin: 14
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: cat.modelData.size
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
                             Rectangle { visible: cat.index
                                                  < Backend.storageCategories.length - 1
                                 anchors.bottom: parent.bottom
@@ -3556,8 +3801,33 @@ Flickable {
                  active: visible || keep
                  onLoaded: keep = true
                  sourceComponent: Component {
-        Column { visible: root.pane === "Notifications" && root.sub.length === 0
+        Column { id: notifSection
+                 visible: root.pane === "Notifications" && root.sub.length === 0
                  width: parent.width; spacing: 6
+                 // batch1022 F9: only shipped apps (no
+                 // Health/Wallet/News in apps/), roving focus.
+                 property var notifApps: ["Files", "Calendar",
+                     "Reminders", "Music", "Photos", "Store",
+                     "Mail", "Messages", "Browser", "Notes",
+                     "Clock", "Weather", "Maps", "Terminal",
+                     "Passwords"]
+                 property int notifFocusIndex: 0
+                 function focusApp(i) {
+                     var n = notifSection.notifApps.length
+                     i = ((i % n) + n) % n
+                     notifSection.notifFocusIndex = i
+                     var kids = notifCol.children
+                     for (var k = 0; k < kids.length; ++k)
+                         if (kids[k].index === i
+                                 && kids[k].modelData !== undefined) {
+                             kids[k].forceActiveFocus(); return } }
+                 function typeAhead(ch, from) {
+                     var apps = notifSection.notifApps
+                     for (var s = 1; s <= apps.length; ++s) {
+                         var i = (from + s) % apps.length
+                         if (apps[i].charAt(0).toLowerCase()
+                                 === ch.toLowerCase()) {
+                             notifSection.focusApp(i); return } } }
             Text { text: qsTr("Application Notifications"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14 }
@@ -3565,21 +3835,30 @@ Flickable {
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: notifCol.implicitHeight
                 Column { id: notifCol; width: parent.width
-                    Repeater { model: ["Files", "Calendar", "Reminders",
-                                       "Music", "Photos", "Store", "Mail",
-                                       "Messages", "Browser", "Notes",
-                                       "Clock", "Weather", "Maps",
-                                       "Terminal", "Passwords", "Health",
-                                       "Wallet", "News"]
+                    Repeater { model: notifSection.notifApps
                         delegate: Item { id: appRow
                             required property string modelData
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 48
-                            activeFocusOnTab: true
+                            activeFocusOnTab: appRow.index
+                                === notifSection.notifFocusIndex
+                            onActiveFocusChanged: if (activeFocus)
+                                notifSection.notifFocusIndex =
+                                    appRow.index
                             Keys.onSpacePressed: appRow.activate()
                             Keys.onReturnPressed: appRow.activate()
                             Keys.onEnterPressed: appRow.activate()
+                            Keys.onDownPressed:
+                                notifSection.focusApp(appRow.index + 1)
+                            Keys.onUpPressed:
+                                notifSection.focusApp(appRow.index - 1)
+                            Keys.onPressed: event => {
+                                if (event.text.length === 1
+                                        && /[a-zA-Z]/.test(event.text)) {
+                                    notifSection.typeAhead(
+                                        event.text, appRow.index)
+                                    event.accepted = true } }
                             function activate() { root.goSub(
                                 appRow.modelData, "notif-app") }
                             Accessible.role: Accessible.Button
@@ -3626,8 +3905,11 @@ Flickable {
                                        elide: Text.ElideRight
                                        text: {
                                         var rev = root.prefRev
+                                        // Same slug as the subpage
+                                        // ctx keys (batch1022 F9).
                                         var slug = appRow.modelData
                                             .toLowerCase()
+                                            .replace(/[^a-z0-9]+/g, "-")
                                         var allow = Backend.sharedGet(
                                             "notifications/notif-app-allow-"
                                             + "notifications-" + slug, null)
@@ -3656,6 +3938,9 @@ Flickable {
                                        font.pixelSize: Theme.subhead } }
                             GlassIcon { name: "chevron-right"; width: 13
                                 height: 13; color: Theme.muted
+                                rotation: Qt.application
+                                    .layoutDirection
+                                    === Qt.RightToLeft ? 180 : 0
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter }
@@ -3664,7 +3949,8 @@ Flickable {
                                 anchors.leftMargin: 56
                                 anchors.right: parent.right; height: 1
                                 color: Theme.separator
-                                visible: appRow.index < 17 }
+                                visible: appRow.index
+                                    < notifSection.notifApps.length - 1 }
                             MouseArea { id: appArea; anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -3803,12 +4089,51 @@ Flickable {
                             width: parent ? parent.width : 520
                             spacing: 8; topPadding: 12; bottomPadding: 12
                             readonly property var out: ks.modelData
+                            // batch1022 F3: disconnected/off
+                            // outputs keep no live controls.
+                            readonly property bool usable:
+                                ks.out.connected && ks.out.enabled
+                            function mirrorTarget() {
+                                if (!ks.usable) return ""
+                                var all = Backend.kscreenOutputs
+                                for (var i = 0; i < all.length; i++)
+                                    if (all[i].name !== ks.out.name
+                                            && all[i].connected
+                                            && all[i].enabled
+                                            && all[i].posX === ks.out.posX
+                                            && all[i].posY === ks.out.posY)
+                                        return all[i].name
+                                return "" }
+                            function scaleOptions() {
+                                var o = ["100%", "125%", "150%",
+                                         "175%", "200%"]
+                                var cur = Math.round(
+                                    ks.out.scale * 100) + "%"
+                                if (o.indexOf(cur) < 0) {
+                                    o.push(cur)
+                                    o.sort(function(a, b) {
+                                        return parseInt(a)
+                                               - parseInt(b) }) }
+                                return o }
                             function modeLabel(m) {
                                 return m.width + "×" + m.height
                                        + " @ " + m.refresh + " Hz" }
                             function modeValue(m) {
                                 return m.width + "x" + m.height
                                        + "@" + m.refresh }
+                            // Duplicate WxH@Hz timings get their
+                            // mode id in the label + optionIds,
+                            // so a pick is never first-match.
+                            function modeLabelUnique(m) {
+                                var label = ks.modeLabel(m)
+                                var dup = 0
+                                for (var i = 0;
+                                     i < ks.out.modes.length; i++)
+                                    if (ks.modeLabel(
+                                            ks.out.modes[i]) === label)
+                                        dup++
+                                return dup > 1
+                                    ? label + " · " + m.id : label }
                             Item { anchors.left: parent.left
                                 anchors.leftMargin: 14
                                 anchors.right: parent.right
@@ -3842,6 +4167,8 @@ Flickable {
                                 GlassToggle { id: ksToggle
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
+                                    label: qsTr("%1 enabled").arg(ks.out.name)
+                                    enabled: ks.out.connected
                                     on: ks.out.enabled
                                     onToggled: v => Backend.setKScreen(
                                         ks.out.name, "enable",
@@ -3852,38 +4179,55 @@ Flickable {
                                 anchors.rightMargin: 14
                                 spacing: Theme.space8
                                 Picker { label: qsTr("%1 resolution").arg(ks.out.name)
+                                    enabled: ks.usable
                                     options: {
                                         var o = []
                                         for (var i = 0;
                                              i < ks.out.modes.length; i++)
-                                            o.push(ks.modeLabel(
+                                            o.push(ks.modeLabelUnique(
                                                 ks.out.modes[i]))
                                         return o }
+                                    optionIds: {
+                                        var o = []
+                                        for (var i = 0;
+                                             i < ks.out.modes.length; i++)
+                                            o.push(String(
+                                                ks.out.modes[i].id))
+                                        return o }
+                                    valueId: String(ks.out.currentMode)
                                     value: {
                                         for (var i = 0;
                                              i < ks.out.modes.length; i++)
                                             if (ks.out.modes[i].current)
-                                                return ks.modeLabel(
+                                                return ks.modeLabelUnique(
                                                     ks.out.modes[i])
                                         return "" }
                                     onPicked: v => {
                                         for (var i = 0;
                                              i < ks.out.modes.length; i++)
-                                            if (ks.modeLabel(
-                                                    ks.out.modes[i]) === v)
+                                            if (String(ks.out.modes[i].id)
+                                                    === v) {
+                                                var m = ks.out.modes[i]
+                                                // Unique label: proven
+                                                // WxH@Hz arg. Duplicate
+                                                // timing: mode id, the
+                                                // only unambiguous arg.
                                                 Backend.setKScreen(
                                                     ks.out.name, "mode",
-                                                    ks.modeValue(
-                                                        ks.out.modes[i])) } }
+                                                    ks.modeLabelUnique(m)
+                                                        === ks.modeLabel(m)
+                                                    ? ks.modeValue(m)
+                                                    : String(m.id)) } } }
                                 Picker { label: qsTr("%1 scale").arg(ks.out.name)
-                                    options: ["100%", "125%",
-                                                   "150%", "175%", "200%"]
+                                    enabled: ks.usable
+                                    options: ks.scaleOptions()
                                     value: Math.round(ks.out.scale * 100)
                                            + "%"
                                     onPicked: v => Backend.setKScreen(
                                         ks.out.name, "scale",
                                         String(parseInt(v) / 100)) }
                                 Picker { label: qsTr("%1 rotation").arg(ks.out.name)
+                                    enabled: ks.usable
                                     options: ["Standard", "90°",
                                                    "180°", "270°"]
                                     value: ks.out.rotation === 2 ? "90°"
@@ -3897,17 +4241,25 @@ Flickable {
                                         : v === "270°" ? "right"
                                         : "normal") }
                                 Picker { label: qsTr("%1 mirror").arg(ks.out.name)
+                                    enabled: ks.usable
                                     options: {
                                         var o = [qsTr("Mirror: Off")]
                                         for (var i = 0;
                                              i < Backend.kscreenOutputs.length;
                                              i++) {
-                                            var n = Backend.kscreenOutputs[i].name
-                                            if (n !== ks.out.name)
+                                            var t = Backend.kscreenOutputs[i]
+                                            if (t.name !== ks.out.name
+                                                    && t.connected
+                                                    && t.enabled)
                                                 o.push(qsTr("Mirror: %1")
-                                                           .arg(n)) }
+                                                           .arg(t.name)) }
                                         return o }
-                                    value: qsTr("Mirror: Off")
+                                    // Live mirror truth: same
+                                    // position as another output.
+                                    value: ks.mirrorTarget().length > 0
+                                        ? qsTr("Mirror: %1")
+                                              .arg(ks.mirrorTarget())
+                                        : qsTr("Mirror: Off")
                                     onPicked: v => Backend.setKScreen(
                                         ks.out.name, "mirror",
                                         v === qsTr("Mirror: Off") ? ""
@@ -3924,12 +4276,15 @@ Flickable {
                                            anchors.verticalCenter:
                                                parent.verticalCenter }
                                     GlassToggle { on: ks.out.hdr
+                                        label: qsTr("%1 HDR").arg(ks.out.name)
+                                        enabled: ks.usable
                                         onToggled: v => Backend.setKScreen(
                                             ks.out.name, "hdr",
                                             v ? "on" : "off") } }
                                 GlassButton {
                                     label: qsTr("Make Main Display")
                                     anchors.verticalCenter: parent.verticalCenter
+                                    enabled: ks.usable
                                     visible: !ks.out.primary
                                     onClicked: Backend.setKScreen(
                                         ks.out.name, "primary", "") } }

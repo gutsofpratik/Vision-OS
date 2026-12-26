@@ -139,17 +139,27 @@ inline EditResult capitaliseLines(const QString& text, int selStart,
 
 // ---- line ops -------------------------------------------------------
 // Sort by the first number on each line (stable; lines without a
-// number go last in both directions).
+// number go last in both directions). Backend batch1018: the
+// number grammar is the one people write -- optional sign,
+// thousands groups ("1,000"), leading/trailing-dot fractions
+// (".5", "-.5", "5.") and exponents ("1e3", "1e-2"). The old
+// -?\d+(\.\d+)? read ".5" as 5, "-.5" as +5, "1,000" as 1 and
+// "1e3" as 1. A comma only joins when it forms a thousands
+// group, so "1, 5" / "1,25" still read as 1.
 inline EditResult sortNumeric(const QString& text, int selStart,
                               int selEnd, bool descending) {
-    static const QRegularExpression numberRe(
-        QStringLiteral("-?\\d+(?:\\.\\d+)?"));
+    static const QRegularExpression numberRe(QStringLiteral(
+        "[-+]?(?:\\d{1,3}(?:,\\d{3})+(?!\\d)(?:\\.\\d*)?"
+        "|\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?"));
     return textdepth2::lineOp(
         text, selStart, selEnd, [&](QStringList& lines) {
             auto key = [](const QString& line, bool& has) {
                 const auto m = numberRe.match(line);
                 has = m.hasMatch();
-                return has ? m.captured().toDouble() : 0.0;
+                return has ? QString(m.captured())
+                                 .remove(QLatin1Char(','))
+                                 .toDouble()
+                           : 0.0;
             };
             std::stable_sort(
                 lines.begin(), lines.end(),

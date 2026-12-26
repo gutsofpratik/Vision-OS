@@ -628,6 +628,7 @@ private:
     void setDictation(const QString& state, const QString& status);
     void finishDictation();   // recorder stopped -> transcribe
     bool startRecording(bool voice); // dictation/voice shared
+    void cancelDictationForLock(); // batch1015: drop mic+audio
     void pollModifierKeys();  // pref/discovery check (1s stat)
     void drainModifierKeys(); // QSocketNotifier evdev drain
     void closeModifierKeys();

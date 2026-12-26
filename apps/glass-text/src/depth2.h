@@ -735,7 +735,14 @@ inline EditResult epochConvert(const QString& text, int selStart,
                      QString::number(dt.toSecsSinceEpoch()));
 }
 
-// #rgb / #rrggbb / #rrggbbaa <-> rgb() / rgba(), auto-detect.
+// #rgb / #rgba / #rrggbb / #rrggbbaa <-> rgb() / rgba(),
+// auto-detect. Channels and alpha may be CSS percentages.
+// Backend batch1013: the alpha pattern admitted any run
+// of digits and dots, so a malformed alpha ("1.2.3", "..")
+// matched and toDouble()
+// silently yielded 0 -- the colour became fully transparent
+// instead of being refused; percent forms and #rgba were
+// refused outright though the tokeniser admits '%'.
 inline EditResult colorConvert(const QString& text, int selStart,
                               int selEnd) {
     EditResult r;
@@ -765,13 +772,16 @@ inline EditResult colorConvert(const QString& text, int selStart,
         text.mid(r.rangeStart, r.rangeEnd - r.rangeStart).trimmed();
     r.affected = 1;
     static const QRegularExpression hexRe(
-        QStringLiteral("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}"
-                       "|[0-9a-fA-F]{8})$"));
+        QStringLiteral("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}"
+                       "|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"));
     const auto hm = hexRe.match(in);
     if (hm.hasMatch()) {
         QString h = hm.captured(1);
-        if (h.size() == 3)
-            h = QString() + h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        if (h.size() == 3 || h.size() == 4) {
+            QString expanded;
+            for (QChar c : h) expanded += QString() + c + c;
+            h = expanded;
+        }
         const int red = h.mid(0, 2).toInt(nullptr, 16);
         const int green = h.mid(2, 2).toInt(nullptr, 16);
         const int blue = h.mid(4, 2).toInt(nullptr, 16);
@@ -788,21 +798,33 @@ inline EditResult colorConvert(const QString& text, int selStart,
                          QStringLiteral("rgb(%1, %2, %3)")
                              .arg(red).arg(green).arg(blue));
     }
+    // A channel is an integer byte or a percentage; alpha is
+    // a strict number (never "1.2.3"/"..") or a percentage.
     static const QRegularExpression rgbRe(QStringLiteral(
-        "^rgba?\\(\\s*(\\d{1,3})\\s*,\\s*(\\d{1,3})\\s*,"
-        "\\s*(\\d{1,3})\\s*(?:,\\s*([0-9.]+)\\s*)?\\)$"));
+        "^rgba?\\(\\s*(\\d{1,3}|(?:\\d+(?:\\.\\d*)?|\\.\\d+)%)"
+        "\\s*,\\s*(\\d{1,3}|(?:\\d+(?:\\.\\d*)?|\\.\\d+)%)"
+        "\\s*,\\s*(\\d{1,3}|(?:\\d+(?:\\.\\d*)?|\\.\\d+)%)"
+        "\\s*(?:,\\s*((?:\\d+(?:\\.\\d*)?|\\.\\d+)%?)\\s*)?\\)$"));
     const auto rm = rgbRe.match(in);
     if (rm.hasMatch()) {
         auto byte = [](const QString& s) {
+            const double v = s.endsWith(QLatin1Char('%'))
+                ? std::lround(s.chopped(1).toDouble() * 255.0
+                              / 100.0)
+                : s.toInt();
             return QStringLiteral("%1").arg(
-                std::clamp(s.toInt(), 0, 255), 2, 16,
+                int(std::clamp(v, 0.0, 255.0)), 2, 16,
                 QLatin1Char('0'));
         };
         QString out = QLatin1Char('#') + byte(rm.captured(1))
             + byte(rm.captured(2)) + byte(rm.captured(3));
         if (!rm.captured(4).isEmpty()) {
-            const double alpha =
-                std::clamp(rm.captured(4).toDouble(), 0.0, 1.0);
+            const QString a = rm.captured(4);
+            const double alpha = std::clamp(
+                a.endsWith(QLatin1Char('%'))
+                    ? a.chopped(1).toDouble() / 100.0
+                    : a.toDouble(),
+                0.0, 1.0);
             out += QStringLiteral("%1").arg(
                 int(std::lround(alpha * 255.0)), 2, 16,
                 QLatin1Char('0'));

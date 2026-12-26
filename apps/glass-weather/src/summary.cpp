@@ -18,6 +18,27 @@ bool hasNum(const QVariantMap& m, const char* key) {
     double d = v.toDouble(&ok);
     return ok && std::isfinite(d);
 }
+// Backend batch1028: finite is not the same as possible. A
+// restored snapshot field of 1e30 reached summary's own qRound
+// formatting and printed "-2147483648°C" / "-2147483648%"
+// (the units formatters already reject these, batch448, but
+// temp/percent/count lines here did not). Every number the
+// summary formats itself is therefore range-checked against a
+// generous physical bound; an impossible optional field is
+// omitted like an unreported one, never printed as a fact.
+bool hasNumIn(const QVariantMap& m, const char* key, double lo,
+              double hi) {
+    if (!hasNum(m, key)) return false;
+    const double d = m.value(QString::fromLatin1(key)).toDouble();
+    return d >= lo && d <= hi;
+}
+bool hasTemp(const QVariantMap& m, const char* key) {
+    // Far past any recorded surface extreme or heat index.
+    return hasNumIn(m, key, -150.0, 150.0);
+}
+bool hasPct(const QVariantMap& m, const char* key) {
+    return hasNumIn(m, key, 0.0, 100.0);
+}
 double num(const QVariantMap& m, const char* key) {
     return m.value(QString::fromLatin1(key)).toDouble();
 }
@@ -62,7 +83,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                     weatherunits::DistanceUnit distanceUnit,
                     qint64 nowEpoch) {
     if (!place.value(QStringLiteral("hasData")).toBool()
-        || !hasNum(place, "temp"))
+        || !hasTemp(place, "temp"))
         return QString();
 
     QStringList lines;
@@ -87,43 +108,43 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
     QString condition = str(place, "condition");
     if (!condition.isEmpty()) now += condition + QStringLiteral(", ");
     now += temp(num(place, "temp"), fahrenheit);
-    if (hasNum(place, "feels"))
+    if (hasTemp(place, "feels"))
         now += QStringLiteral(" (feels like ")
             + temp(num(place, "feels"), fahrenheit) + QLatin1Char(')');
-    if (hasNum(place, "hi") && hasNum(place, "lo"))
+    if (hasTemp(place, "hi") && hasTemp(place, "lo"))
         now += QStringLiteral(" · H ") + temp(num(place, "hi"), fahrenheit)
             + QStringLiteral(" / L ") + temp(num(place, "lo"), fahrenheit);
     lines << now;
 
     // Detail line: only fields the API actually reported.
     QStringList detail;
-    if (hasNum(place, "wind") && num(place, "wind") >= 0) {
+    if (hasNumIn(place, "wind", 0, 2000)) {
         QString w = QStringLiteral("Wind ")
             + weatherunits::formatWind(num(place, "wind"), windUnit);
         QString compass = str(place, "windCompass");
         if (!compass.isEmpty()) w += QStringLiteral(" from ") + compass;
-        if (hasNum(place, "gusts") && num(place, "gusts") >= 0)
+        if (hasNumIn(place, "gusts", 0, 2000))
             w += QStringLiteral(", gusts ")
                 + weatherunits::formatWind(num(place, "gusts"),
                                            windUnit);
         QString beaufort = str(place, "beaufortLabel");
-        if (!beaufort.isEmpty() && hasNum(place, "beaufort"))
+        if (!beaufort.isEmpty() && hasNumIn(place, "beaufort", 0, 12))
             w += QStringLiteral(" (Beaufort ")
                 + QString::number(qRound(num(place, "beaufort")))
                 + QStringLiteral(", ") + beaufort.toLower()
                 + QLatin1Char(')');
         detail << w;
     }
-    if (hasNum(place, "heatIndex"))
+    if (hasTemp(place, "heatIndex"))
         detail << QStringLiteral("Heat index ")
             + temp(num(place, "heatIndex"), fahrenheit);
-    if (hasNum(place, "windChill"))
+    if (hasTemp(place, "windChill"))
         detail << QStringLiteral("Wind chill ")
             + temp(num(place, "windChill"), fahrenheit);
-    if (hasNum(place, "wetBulb"))
+    if (hasTemp(place, "wetBulb"))
         detail << QStringLiteral("Wet-bulb ")
             + temp(num(place, "wetBulb"), fahrenheit);
-    if (hasNum(place, "humidex")) {
+    if (hasTemp(place, "humidex")) {
         QString h = QStringLiteral("Humidex ")
             + QString::number(qRound(num(place, "humidex")));
         QString cat = str(place, "humidexCategory");
@@ -131,19 +152,19 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             h += QStringLiteral(" (") + cat.toLower() + QLatin1Char(')');
         detail << h;
     }
-    if (hasNum(place, "frostPoint"))
+    if (hasTemp(place, "frostPoint"))
         detail << QStringLiteral("Frost point ")
             + temp(num(place, "frostPoint"), fahrenheit);
-    if (hasNum(place, "vpdKpa"))
+    if (hasNumIn(place, "vpdKpa", 0, 100))
         detail << QStringLiteral("Vapour-pressure deficit ")
             + QString::number(num(place, "vpdKpa"), 'f', 2)
             + QStringLiteral(" kPa");
-    if (hasNum(place, "diurnalRange"))
+    if (hasNumIn(place, "diurnalRange", 0, 100))
         detail << QStringLiteral("Day–night swing ")
             + weatherderived::formatTempDelta(
                   num(place, "diurnalRange"), fahrenheit)
                   .remove(QLatin1Char('+'));
-    if (hasNum(place, "pressure") && num(place, "pressure") > 0) {
+    if (hasNumIn(place, "pressure", 100, 2000)) {
         QString pr = QStringLiteral("Pressure ")
             + weatherunits::formatPressure(num(place, "pressure"),
                                            pressureUnit);
@@ -151,7 +172,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         if (!trend.isEmpty())
             pr += QStringLiteral(" (") + trend.toLower()
                 + QStringLiteral(", 3 h)");
-        if (hasNum(place, "pressureRate"))
+        if (hasNumIn(place, "pressureRate", -100, 100))
             pr += QStringLiteral(" · ")
                 + (num(place, "pressureRate") >= 0
                        ? QStringLiteral("+") : QString())
@@ -159,7 +180,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                 + QStringLiteral(" hPa/h");
         detail << pr;
     }
-    if (hasNum(place, "humidity")) {
+    if (hasPct(place, "humidity")) {
         QString hum = QStringLiteral("Humidity ")
             + QString::number(qRound(num(place, "humidity")))
             + QLatin1Char('%');
@@ -169,30 +190,30 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                 + QLatin1Char(')');
         detail << hum;
     }
-    if (hasNum(place, "precip") && num(place, "precip") >= 0)
+    if (hasNumIn(place, "precip", 0, 10000))
         detail << QStringLiteral("Precipitation ")
             + weatherunits::formatPrecip(num(place, "precip"),
                                          precipUnit)
             + QStringLiteral(" last hour");
-    if (hasNum(place, "visibility") && num(place, "visibility") >= 0)
+    if (hasNumIn(place, "visibility", 0, 1000))
         detail << QStringLiteral("Visibility ")
             + weatherunits::formatVisibility(
                   num(place, "visibility"), distanceUnit);
-    if (hasNum(place, "uvMax")) {
+    if (hasNumIn(place, "uvMax", 0, 50)) {
         QString uv = QStringLiteral("UV max ")
             + QString::number(num(place, "uvMax"), 'f', 1);
         QString cat = weatherderived::uvCategory(num(place, "uvMax"));
         if (!cat.isEmpty()) uv += QStringLiteral(" (") + cat + QLatin1Char(')');
         detail << uv;
     }
-    if (hasNum(place, "aqi")) {
+    if (hasNumIn(place, "aqi", 0, 1000)) {
         QString aqi = QStringLiteral("US AQI ")
             + QString::number(qRound(num(place, "aqi")));
         QString cat = weatherderived::aqiCategory(num(place, "aqi"));
         if (!cat.isEmpty()) aqi += QStringLiteral(" (") + cat + QLatin1Char(')');
         detail << aqi;
     }
-    if (hasNum(place, "aqiEu")) {
+    if (hasNumIn(place, "aqiEu", 0, 1000)) {
         QString eu = QStringLiteral("European AQI ")
             + QString::number(qRound(num(place, "aqiEu")));
         QString cat = str(place, "europeanAqiCategory");
@@ -202,13 +223,13 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
     }
     {
         QString dom = str(place, "dominantPollutant");
-        if (!dom.isEmpty() && hasNum(place, "dominantPollutantValue")) {
+        if (!dom.isEmpty() && hasNumIn(place, "dominantPollutantValue", 0, 100000)) {
             QString line = QStringLiteral("Main pollutant ") + dom
                 + QStringLiteral(" ")
                 + QString::number(
                       num(place, "dominantPollutantValue"), 'f', 0)
                 + QStringLiteral(" µg/m³");
-            if (hasNum(place, "dominantPollutantRatio"))
+            if (hasNumIn(place, "dominantPollutantRatio", 0, 1000))
                 line += QStringLiteral(" (")
                     + QString::number(
                           num(place, "dominantPollutantRatio"), 'f', 1)
@@ -222,14 +243,14 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString sun = QStringLiteral("Sunrise ") + sunrise
             + QStringLiteral(", sunset ") + sunset
             + QStringLiteral(" (place local)");
-        if (hasNum(place, "daylightMinutes"))
+        if (hasNumIn(place, "daylightMinutes", 0, 1440))
             sun += QStringLiteral(", daylight ")
                 + weatherderived::formatDurationMinutes(
                       qRound(num(place, "daylightMinutes")));
         QString noon = str(place, "solarNoon");
         if (!noon.isEmpty())
             sun += QStringLiteral(", solar noon ") + noon;
-        if (hasNum(place, "daylightChangeMinutes")) {
+        if (hasNumIn(place, "daylightChangeMinutes", -1440, 1440)) {
             int change = qRound(num(place, "daylightChangeMinutes"));
             if (change != 0)
                 sun += QStringLiteral(", daylight ")
@@ -250,10 +271,10 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
     for (int i = 0; i < hourly.size() && hours.size() < 6; ++i) {
         QVariantMap h = hourly.at(i).toMap();
         QString label = str(h, "label");
-        if (label.isEmpty() || !hasNum(h, "temp")) continue;
+        if (label.isEmpty() || !hasTemp(h, "temp")) continue;
         QString entry = label + QLatin1Char(' ')
             + temp(num(h, "temp"), fahrenheit);
-        if (hasNum(h, "precipProb") && num(h, "precipProb") > 0)
+        if (hasPct(h, "precipProb") && num(h, "precipProb") > 0)
             entry += QLatin1Char(' ')
                 + QString::number(qRound(num(h, "precipProb")))
                 + QStringLiteral("% precip");
@@ -274,23 +295,23 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                                      + QLatin1Char(')'));
         QString dCondition = str(d, "condition");
         if (!dCondition.isEmpty()) bits << dCondition;
-        if (hasNum(d, "hi") && hasNum(d, "lo"))
+        if (hasTemp(d, "hi") && hasTemp(d, "lo"))
             bits << QStringLiteral("H ")
                 + temp(num(d, "hi"), fahrenheit)
                 + QStringLiteral(" / L ")
                 + temp(num(d, "lo"), fahrenheit);
-        if (hasNum(d, "precipProb") && num(d, "precipProb") > 0)
+        if (hasPct(d, "precipProb") && num(d, "precipProb") > 0)
             bits << QString::number(qRound(num(d, "precipProb")))
                 + QStringLiteral("% precip");
-        if (hasNum(place, "tomorrowHiDelta"))
+        if (hasNumIn(place, "tomorrowHiDelta", -100, 100))
             bits << QStringLiteral("high ")
                 + weatherderived::formatTempDelta(
                       num(place, "tomorrowHiDelta"), fahrenheit)
                 + QStringLiteral(" vs today");
-        if (hasNum(d, "sunshineHours"))
+        if (hasNumIn(d, "sunshineHours", 0, 24))
             bits << QString::number(num(d, "sunshineHours"), 'f', 1)
                 + QStringLiteral(" h sunshine expected");
-        if (hasNum(d, "snowSum") && num(d, "snowSum") > 0)
+        if (hasNumIn(d, "snowSum", 0, 10000) && num(d, "snowSum") > 0)
             bits << weatherunits::formatSnow(num(d, "snowSum"),
                                              precipUnit)
                 + QStringLiteral(" snow expected");
@@ -302,11 +323,11 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
     // absent fields stay absent).
     {
         QStringList bits;
-        if (hasNum(place, "precipNext24Mm"))
+        if (hasNumIn(place, "precipNext24Mm", 0, 10000))
             bits << weatherunits::formatPrecip(
                         num(place, "precipNext24Mm"), precipUnit)
                     + QStringLiteral(" expected in 24 h");
-        if (hasNum(place, "precipPeakProb")
+        if (hasPct(place, "precipPeakProb")
             && num(place, "precipPeakProb") > 0) {
             QString peak = QStringLiteral("peak chance ")
                 + QString::number(qRound(num(place, "precipPeakProb")))
@@ -322,7 +343,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString domType = str(place, "precipDominantType");
         if (!domType.isEmpty())
             bits << QStringLiteral("mostly ") + domType.toLower();
-        if (hasNum(place, "snowNext24Cm")
+        if (hasNumIn(place, "snowNext24Cm", 0, 10000)
             && num(place, "snowNext24Cm") > 0)
             bits << weatherunits::formatSnow(
                         num(place, "snowNext24Cm"), precipUnit)
@@ -359,7 +380,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString blueMorning = str(place, "blueMorning");
         if (!blueMorning.isEmpty())
             bits << QStringLiteral("blue hour ") + blueMorning;
-        if (hasNum(place, "sunshineFraction"))
+        if (hasNumIn(place, "sunshineFraction", 0, 1))
             bits << QString::number(
                         qRound(num(place, "sunshineFraction") * 100))
                 + QStringLiteral("% of daylight sunny (forecast)");
@@ -372,7 +393,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString moonName = str(place, "moonName");
         if (!moonName.isEmpty()) {
             QString moon = moonName;
-            if (hasNum(place, "moonIllum"))
+            if (hasPct(place, "moonIllum"))
                 moon += QStringLiteral(", ")
                     + QString::number(qRound(num(place, "moonIllum")))
                     + QStringLiteral("% illuminated");
@@ -386,7 +407,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             bits << QStringLiteral("moonset ") + moonset;
         QString moonNote = str(place, "moonNote");
         if (!moonNote.isEmpty()) bits << moonNote.toLower();
-        if (hasNum(place, "moonDistanceKm"))
+        if (hasNumIn(place, "moonDistanceKm", 200000, 600000))
             bits << QString::number(
                         qRound(num(place, "moonDistanceKm") / 1000.0)
                         * 1000)
@@ -420,7 +441,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             bits << fog.toLower()
                 + QStringLiteral(" (derived, not official)");
         QString pollenType = str(place, "pollenType");
-        if (!pollenType.isEmpty() && hasNum(place, "pollenValue")) {
+        if (!pollenType.isEmpty() && hasNumIn(place, "pollenValue", 0, 100000)) {
             QString pollen = pollenType + QStringLiteral(" pollen ")
                 + QString::number(qRound(num(place, "pollenValue")))
                 + QStringLiteral(" grains/m³");
@@ -432,7 +453,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         {
             QString peakType = str(place, "pollenPeakType");
             if (!peakType.isEmpty()
-                && hasNum(place, "pollenPeakValue")) {
+                && hasNumIn(place, "pollenPeakValue", 0, 100000)) {
                 QString peak = peakType
                     + QStringLiteral(" pollen peaks at ")
                     + QString::number(
@@ -445,7 +466,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             }
         }
         QString trend = str(place, "tempTrendWord");
-        if (!trend.isEmpty() && hasNum(place, "tempDelta6h"))
+        if (!trend.isEmpty() && hasNumIn(place, "tempDelta6h", -100, 100))
             bits << trend.toLower() + QStringLiteral(" (")
                 + weatherderived::formatTempDelta(
                       num(place, "tempDelta6h"), fahrenheit)
@@ -465,8 +486,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         if (!clothing.isEmpty())
             bits << QStringLiteral("wear: ") + clothing.toLower()
                 + QStringLiteral(" (derived)");
-        if (hasNum(place, "capePeak")
-            && num(place, "capePeak") >= 1000.0) {
+        if (hasNumIn(place, "capePeak", 1000, 20000)) {
             QString cape = QStringLiteral("CAPE peaks at ")
                 + QString::number(qRound(num(place, "capePeak")))
                 + QStringLiteral(" J/kg");
@@ -480,7 +500,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         if (!freezing.isEmpty()
             && freezing.contains(QStringLiteral("at/below")))
             bits << freezing.toLower();
-        if (hasNum(place, "radiationPeak")
+        if (hasNumIn(place, "radiationPeak", 0, 2000)
             && num(place, "radiationPeak") > 0)
             bits << QStringLiteral("solar radiation peaks at ")
                 + QString::number(qRound(num(place, "radiationPeak")))
@@ -498,7 +518,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QStringList bits;
         auto scoreBit = [&](const char* label, const char* scoreKey,
                             const char* wordKey) {
-            if (!hasNum(place, scoreKey)) return;
+            if (!hasNumIn(place, scoreKey, 0, 100)) return;
             QString bit = QString::fromLatin1(label)
                 + QStringLiteral(" ")
                 + QString::number(qRound(num(place, scoreKey)))
@@ -544,7 +564,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                     + QStringLiteral(" wind chill)");
             bits << bit;
         }
-        if (hasNum(place, "uvBurnMinutes"))
+        if (hasNumIn(place, "uvBurnMinutes", 0, 10000))
             bits << QStringLiteral("unprotected fair skin could "
                                    "burn in ~")
                 + QString::number(
@@ -558,7 +578,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
     {
         QStringList bits;
         if (place.value(QStringLiteral("rainNow")).toBool()) {
-            if (hasNum(place, "rainStopInHours")
+            if (hasNumIn(place, "rainStopInHours", 0, 48)
                 && num(place, "rainStopInHours") > 0) {
                 QString bit = QStringLiteral("rain easing by ");
                 QString label = str(place, "rainStopLabel");
@@ -573,7 +593,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                     "rain through the next 24 h (no dry hour)");
             }
         }
-        if (hasNum(place, "dryWindowHours")
+        if (hasNumIn(place, "dryWindowHours", 0, 24)
             && num(place, "dryWindowHours") >= 3) {
             QString bit = QStringLiteral("longest dry window ")
                 + QString::number(qRound(num(place, "dryWindowHours")))
@@ -599,17 +619,17 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         if (!weekendLabel.isEmpty()) {
             bits << QStringLiteral("Weekend (") + weekendLabel
                 + QLatin1Char(')');
-            if (hasNum(place, "weekendAvgHi")
-                && hasNum(place, "weekendAvgLo"))
+            if (hasTemp(place, "weekendAvgHi")
+                && hasTemp(place, "weekendAvgLo"))
                 bits << QStringLiteral("H ")
                     + temp(num(place, "weekendAvgHi"), fahrenheit)
                     + QStringLiteral(" / L ")
                     + temp(num(place, "weekendAvgLo"), fahrenheit);
-            if (hasNum(place, "weekendMaxProb"))
+            if (hasPct(place, "weekendMaxProb"))
                 bits << QString::number(
                             qRound(num(place, "weekendMaxProb")))
                     + QStringLiteral("% peak precip chance");
-            if (hasNum(place, "weekendPrecipMm"))
+            if (hasNumIn(place, "weekendPrecipMm", 0, 10000))
                 bits << weatherunits::formatPrecip(
                             num(place, "weekendPrecipMm"), precipUnit)
                     + QStringLiteral(" total");
@@ -618,8 +638,8 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             if (bits.size() > 1)
                 lines << bits.join(QStringLiteral(" · "));
         }
-        if (hasNum(place, "warmRank")
-            && hasNum(place, "warmRankTotal"))
+        if (hasNumIn(place, "warmRank", 1, 366)
+            && hasNumIn(place, "warmRankTotal", 1, 366))
             lines << QStringLiteral("Today is the #")
                 + QString::number(qRound(num(place, "warmRank")))
                 + QStringLiteral(" warmest of the next ")
@@ -633,7 +653,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QStringList bits;
         if (!str(place,"feelsExplain").isEmpty()) {
             QString b=str(place,"feelsExplain").toLower();
-            if (hasNum(place,"feelsDelta"))
+            if (hasNumIn(place,"feelsDelta",-100,100))
                 b+=QStringLiteral(" (")+weatherderived::formatTempDelta(num(place,"feelsDelta"),fahrenheit)+QStringLiteral(" vs actual)");
             bits<<b;
         }
@@ -645,19 +665,19 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         if (!str(place,"precipTimeline").isEmpty()) bits<<QStringLiteral("precip timeline: ")+str(place,"precipTimeline");
         if (!str(place,"stormWord").isEmpty()) bits<<str(place,"stormWord").toLower();
         if (!str(place,"snowIceWord").isEmpty()) bits<<str(place,"snowIceWord").toLower();
-        if (hasNum(place,"snowDepthMaxCm") && num(place,"snowDepthMaxCm")>0)
+        if (hasNumIn(place,"snowDepthMaxCm",0,10000) && num(place,"snowDepthMaxCm")>0)
             bits<<QStringLiteral("snow depth up to ")+QString::number(num(place,"snowDepthMaxCm"),'f',1)+QStringLiteral(" cm");
         if (!str(place,"fogAdvice").isEmpty()) bits<<str(place,"fogAdvice").toLower();
         if (!bits.isEmpty()) lines<<QStringLiteral("Next 24 h detail (derived): ")+bits.join(QStringLiteral(" · "));
         bits.clear();
-        if (hasNum(place,"aqi")) {
+        if (hasNumIn(place,"aqi",0,1000)) {
             QString adv=weatherderived::aqiHealthAdvice(num(place,"aqi"));
             if (!adv.isEmpty()) bits<<QStringLiteral("air: ")+adv.toLower();
         }
         if (!str(place,"uvAdviceRefined").isEmpty()) bits<<str(place,"uvAdviceRefined").toLower();
         if (!bits.isEmpty()) lines<<QStringLiteral("Health advice (derived): ")+bits.join(QStringLiteral(" · "));
         bits.clear();
-        if (!str(place,"tempAnomalyWord").isEmpty() && hasNum(place,"tempAnomaly"))
+        if (!str(place,"tempAnomalyWord").isEmpty() && hasNumIn(place,"tempAnomaly",-100,100))
             bits<<str(place,"tempAnomalyWord").toLower()+QStringLiteral(" (")+weatherderived::formatTempDelta(num(place,"tempAnomaly"),fahrenheit)+QStringLiteral(" vs forecast mean high)");
         if (!str(place,"forecastExtremes").isEmpty()) bits<<str(place,"forecastExtremes");
         if (!bits.isEmpty()) lines<<QStringLiteral("Forecast context (derived): ")+bits.join(QStringLiteral(" · "));
@@ -668,7 +688,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         bits.clear();
         if (!str(place,"petHint").isEmpty()) bits<<str(place,"petHint");
         if (!str(place,"plantHint").isEmpty()) bits<<str(place,"plantHint");
-        if (hasNum(place,"solarKwhPerKwp"))
+        if (hasNumIn(place,"solarKwhPerKwp",0,20))
             bits<<QStringLiteral("solar estimate ~")+QString::number(num(place,"solarKwhPerKwp"),'f',2)+QStringLiteral(" kWh per kWp next 24 h (rough, derived)");
         if (!bits.isEmpty()) lines<<QStringLiteral("Home & pets (derived heuristic): ")+bits.join(QStringLiteral(" · "));
         QString note=str(place,"note");
@@ -700,7 +720,7 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         ? QStringLiteral("Stale — last fetched")
         : QStringLiteral("Updated");
     if (!updated.isEmpty()) footer += QLatin1Char(' ') + updated;
-    if (nowEpoch > 0 && hasNum(place, "fetchedAt")) {
+    if (nowEpoch > 0 && hasNumIn(place, "fetchedAt", 0, 4102444800.0)) {
         QString age = weatherderived::cacheAgeLabel(
             qint64(num(place, "fetchedAt")), nowEpoch);
         if (!age.isEmpty())
@@ -756,16 +776,19 @@ QString csvEscape(QString v) {
 }
 QStringList hourlyRow(const QVariantMap& h, bool fahrenheit) {
     auto t=[&](const char* k)->QString{
-        if (!hasNum(h,k)) return QString();
+        if (!hasTemp(h,k)) return QString();
         double v=num(h,k); if (fahrenheit) v=v*9.0/5.0+32.0;
         return QString::number(v,'f',1);
     };
-    QString prob = hasNum(h,"precipProb") && num(h,"precipProb")>=0
+    QString prob = hasPct(h,"precipProb")
         ? QString::number(qRound(num(h,"precipProb"))) : QString();
-    QString uv = hasNum(h,"uv") && num(h,"uv")>=0 ? cellNum(h,"uv") : QString();
+    QString uv = hasNumIn(h,"uv",0,50) ? cellNum(h,"uv") : QString();
     return {str(h,"label"), t("temp"), t("feels"), prob,
-            cellNum(h,"precip",2), cellNum(h,"wind",0), cellNum(h,"gust",0),
-            uv, cellNum(h,"humidity",0), str(h,"condition")};
+            hasNumIn(h,"precip",0,10000) ? cellNum(h,"precip",2) : QString(),
+            hasNumIn(h,"wind",0,2000) ? cellNum(h,"wind",0) : QString(),
+            hasNumIn(h,"gust",0,2000) ? cellNum(h,"gust",0) : QString(),
+            uv, hasPct(h,"humidity") ? cellNum(h,"humidity",0) : QString(),
+            str(h,"condition")};
 }
 QStringList hourlyHeader(bool fahrenheit) {
     QString u=fahrenheit?QStringLiteral("temp_f"):QStringLiteral("temp_c");

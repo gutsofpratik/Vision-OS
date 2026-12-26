@@ -218,6 +218,19 @@ bool MessagesBackend::save() {
                             c.value(QStringLiteral("updated")).toString()},
                            {QStringLiteral("messages"), msgs}};
     }
+    // Security batch1025: conversations.json is private message
+    // text. QSaveFile commit follows a planted symlink at the
+    // store path, writing the store over its target outside
+    // AppData (batch463 pattern) -- drop the link first so the
+    // save lands as a regular file here. And the store must be
+    // owner-only: a bare QSaveFile lands default-umask (0644),
+    // readable by other local accounts wherever the home
+    // directory is traversable; Passwords/Notes already save
+    // 0600. setPermissions on the open QSaveFile sets the temp
+    // file's mode, so the renamed store is 0600 from birth and
+    // a pre-existing loose store tightens on this save.
+    if (QFileInfo(storagePath()).isSymLink())
+        QFile::remove(storagePath());
     QSaveFile f(storagePath());
     if (!f.open(QIODevice::WriteOnly)) {
         m_error = QStringLiteral("Could not write ") + storagePath(); emit changed(); return false;
@@ -236,9 +249,12 @@ bool MessagesBackend::save() {
                              " -- the previous conversations were left unchanged");
         emit changed(); return false;
     }
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     if (!f.commit()) {
         m_error = QStringLiteral("Could not save ") + storagePath(); emit changed(); return false;
     }
+    QFile::setPermissions(storagePath(),
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     m_error.clear(); return true;
 }
 QVariantList MessagesBackend::search(const QString& query) const {

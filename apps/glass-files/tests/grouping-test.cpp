@@ -208,6 +208,68 @@ int main(int argc, char** argv) {
                  false, 0, now),
            "#");
 
+    // batch1023: an accented Latin first letter groups under its
+    // base letter (the A-Z ladder the header promises), and the
+    // composed and decomposed spellings of the same visible name
+    // land in ONE group -- before, composed Émile grouped under
+    // "É" (sorting after Z) while decomposed E+combining-acute
+    // grouped under "E". Letters with no ASCII base (Ø, Æ, ß,
+    // Greek, Cyrillic, Hangul) keep their own group unchanged.
+    expect("batch1023 name composed E-acute",
+           label("name", QStringLiteral("\u00C9mile.txt"), "",
+                 false, 0, now),
+           "E");
+    expect("batch1023 name decomposed E-acute",
+           label("name", QStringLiteral("E\u0301mile.txt"), "",
+                 false, 0, now),
+           "E");
+    expect("batch1023 name lower a-acute",
+           label("name", QStringLiteral("\u00E1lvarez.txt"), "",
+                 false, 0, now),
+           "A");
+    expect("batch1023 name A-ring",
+           label("name", QStringLiteral("\u00C5sa.txt"), "",
+                 false, 0, now),
+           "A");
+    expect("batch1023 name N-tilde",
+           label("name", QStringLiteral("\u00D1o\u00F1o.txt"), "",
+                 false, 0, now),
+           "N");
+    expect("batch1023 name U-umlaut",
+           label("name", QStringLiteral("\u00DCbel.txt"), "",
+                 false, 0, now),
+           "U");
+    expect("batch1023 name C-cedilla",
+           label("name", QStringLiteral("\u00C7anakkale.txt"), "",
+                 false, 0, now),
+           "C");
+    expect("batch1023 name dotted capital I",
+           label("name", QStringLiteral("\u0130stanbul.txt"), "",
+                 false, 0, now),
+           "I");
+    expect("batch1023 name O-slash keeps own group",
+           label("name", QStringLiteral("\u00D8yvind.txt"), "",
+                 false, 0, now),
+           QStringLiteral("\u00D8"));
+    expect("batch1023 name AE keeps own group",
+           label("name", QStringLiteral("\u00C6sop.txt"), "",
+                 false, 0, now),
+           QStringLiteral("\u00C6"));
+    expect("batch1023 name Greek tonos keeps own group",
+           label("name", QStringLiteral("\u0386\u03BB\u03C6\u03B1.txt"),
+                 "", false, 0, now),
+           QStringLiteral("\u0386"));
+    expect("batch1023 name Cyrillic short I keeps own group",
+           label("name", QStringLiteral("\u0419\u043E\u0433\u0430.txt"),
+                 "", false, 0, now),
+           QStringLiteral("\u0419"));
+    expect("batch1023 name Hangul keeps own group",
+           label("name", QStringLiteral("\uAC00\uB098\uB2E4.txt"),
+                 "", false, 0, now),
+           QStringLiteral("\uAC00"));
+    expectRank("name", "E", "F");
+    expectRank("name", "A", "B");
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

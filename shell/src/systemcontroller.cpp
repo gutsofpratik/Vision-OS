@@ -364,6 +364,19 @@ void SystemController::noteLockState(bool locked){
     // lock (or the unlock fade) must never carry over.
     m_locked = locked;
     m_lockPresented.clear();
+    if(locked){
+        // Security batch1015: dictation/voice must not run
+        // pre-auth. The fn/Control evdev watcher bypasses the
+        // compositor lock grab, so without this a double-fn/
+        // Control at the lock screen opened the mic and the
+        // transcript was typed/copied, and a recording started
+        // unlocked executed its voice command after locking
+        // (Main.qml already gates the fn emoji/accessibility
+        // actions on !locked; this path had no gate at all).
+        m_fnSingleTimer.stop();
+        m_lastFnMs = -1; m_lastCtrlMs = -1;
+        cancelDictationForLock();
+    }
     if(locked)
         GlassLock::writeMarker(false,
             QCoreApplication::applicationPid(),
@@ -675,6 +688,25 @@ static bool sharedPrefOn(const char* key,bool fallback){
     if(!v.isValid() || v.toString().isEmpty()) return fallback;
     return v.toBool() || v.toString()==QLatin1String("true")
         || v.toString()==QLatin1String("1");
+}
+// Settings Privacy master switch (batch1050): mirrors Settings
+// privacyMasterOn() -- shared store first, legacy
+// glass-settings-team1 copy second, default on. Batch935/940
+// gated the Contacts/Calendar apps, but shell Search/AutoFill
+// read contacts.json/events.json directly, so the masters OFF
+// still exposed address-book and event rows in Spotlight.
+static bool privacyMasterOn(const char* slug){
+    const QString key=QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-")
+        +QLatin1String(slug);
+    const QVariant v=sharedPrefRaw(key);
+    if(v.isValid() && !v.toString().isEmpty())
+        return v.toBool() || v.toString()==QLatin1String("true")
+            || v.toString()==QLatin1String("1");
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       +key.mid(10),true).toBool();
 }
 // Panel-open refresh probes run ASYNC. They used to be
 // synchronous run() calls (3 s timeout each) on the UI thread
@@ -2775,6 +2807,9 @@ QVariantList SystemController::calendarEvents(const QString& term,
     QVariantList out;
     const QString needle = term.trimmed().toLower();
     if (needle.size() < 2 || limit <= 0) return out;
+    // Batch1050: Calendars master OFF means no event rows in
+    // Search/widgets either, cache or no cache.
+    if (!privacyMasterOn("calendars")) return out;
     // glass-calendar: org GlassOS, app glass-calendar, AppDataLocation
     // = <GenericData>/GlassOS/glass-calendar/events.json.
     if (m_glassDataBase.isEmpty())
@@ -2905,6 +2940,9 @@ QVariantList SystemController::contactResults(const QString& term,
     QVariantList out;
     const QString needle = term.trimmed().toLower();
     if (needle.size() < 2 || limit <= 0) return out;
+    // Batch1050: Contacts master OFF means no address-book rows
+    // in Search or contact AutoFill either.
+    if (!privacyMasterOn("contacts")) return out;
     for (const QVariant& v : glassAppList(
              QStringLiteral("glass-contacts"),
              QStringLiteral("contacts.json"))) {
@@ -3920,7 +3958,32 @@ bool SystemController::voiceControlToggle(){
 // One recorder for dictation and voice control: the gate and
 // the missing-piece wording name the feature that asked, the
 // transcript handling in finishDictation branches on m_voiceMode.
+void SystemController::cancelDictationForLock(){
+    if(m_dictState!=QLatin1String("recording")
+       && m_dictState!=QLatin1String("transcribing"))
+        return;
+    // Detach first: the finished lambdas key on m_dictProc, so
+    // the killed recorder/whisper can never transcribe, type,
+    // copy or run a voice command after the lock.
+    QProcess* proc=m_dictProc;
+    m_dictProc=nullptr;
+    m_voiceMode=false;
+    m_dictStopRequested=false;
+    if(proc){ proc->kill(); proc->deleteLater(); }
+    if(!m_dictWav.isEmpty()) QFile::remove(m_dictWav);
+    setDictation(QStringLiteral("unavailable"),
+        QStringLiteral("Dictation cancelled: screen locked"));
+}
 bool SystemController::startRecording(bool voice){
+    if(m_locked){
+        cancelDictationForLock();
+        setDictation(QStringLiteral("unavailable"),
+            voice ? QStringLiteral("Voice control is unavailable "
+                                   "while the screen is locked")
+                  : QStringLiteral("Dictation is unavailable "
+                                   "while the screen is locked"));
+        return false;
+    }
     if(m_dictState==QLatin1String("recording")){
         // User stop: terminate() may end pw-record by signal;
         // that is the requested stop, not a recorder failure.
@@ -4102,6 +4165,16 @@ void SystemController::finishDictation(){
                 wh->readAllStandardOutput()).trimmed();
             wh->deleteLater(); m_dictProc=nullptr;
             QFile::remove(m_dictWav);
+            if(m_locked){
+                // Belt (batch1015): locked during transcription
+                // by a path that missed the cancel -- drop the
+                // transcript untyped, uncopied, unrun.
+                m_voiceMode=false;
+                setDictation(QStringLiteral("unavailable"),
+                    QStringLiteral("Dictation cancelled: "
+                                   "screen locked"));
+                return;
+            }
             if(status!=QProcess::NormalExit || code!=0){
                 // Failed transcription is not empty speech:
                 // name it, drop any partial stdout untyped.
@@ -4244,6 +4317,12 @@ QString SystemController::voiceCommandFor(
             return QStringLiteral("open:")+apps.value(name);
     }
     return QString();
+    if(m_locked){
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Voice control is unavailable "
+                           "while the screen is locked"));
+        return false;
+    }
 }
 bool SystemController::runVoiceCommand(const QString& transcript){
     // Security batch995: re-check at execution, so a transcript
@@ -4344,6 +4423,14 @@ QString SystemController::runFnAction(){
 }
 QString SystemController::noteModifierKey(const QString& key,
                                           qint64 atMs){
+    // Batch1015: evdev presses arrive while locked (the lock
+    // grab does not stop this watcher); every fn/Control action
+    // is a desktop action, so all are inert pre-auth and no
+    // half of a double-press carries across the unlock.
+    if(m_locked){
+        m_lastFnMs = -1; m_lastCtrlMs = -1;
+        return QStringLiteral("none");
+    }
     const QString shortcut=GlassWallpaper::sharedGet(
         QStringLiteral("customize/keyboard-shortcut"),
         QStringLiteral("Press fn Twice")).toString();

@@ -7,9 +7,11 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -26,9 +28,34 @@ QVariantList loadList(const QString& name) {
     return doc.array().toVariantList();
 }
 bool saveList(const QString& name, const QVariantList& list) {
-    QFile f(dataFile(name));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
+    // Security batch1040: drafts.json (draft recipients,
+    // subjects, bodies) and account.json (name, email,
+    // IMAP/SMTP hosts) are private. A bare QFile
+    // WriteOnly|Truncate follows a planted symlink at the
+    // store path, overwriting its target outside AppData, and
+    // lands default-umask (0644), readable by other local
+    // accounts wherever the home directory is traversable;
+    // Passwords, Notes, Messages (batch1025), Contacts
+    // (batch1030) and Calendar (batch1035) already save 0600.
+    // Drop the link first, save atomically via QSaveFile, and
+    // set owner-only permissions on the open temp file so the
+    // renamed store is 0600 from birth (a pre-existing loose
+    // store tightens on this save).
+    const QString path = dataFile(name);
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
+        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
     return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }

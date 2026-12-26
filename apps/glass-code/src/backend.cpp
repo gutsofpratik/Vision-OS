@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringDecoder>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QTemporaryFile>
@@ -100,7 +101,58 @@ QVariant CodeBackend::readFile(const QString& path) {
     if (!f.open(QIODevice::ReadOnly))
         return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), p},
                 {QStringLiteral("error"), QStringLiteral("Could not open ") + p}};
-    QString text = QString::fromUtf8(f.readAll());
+    // Backend batch1038: this decoded every file as UTF-8, so a
+    // BOM-marked UTF-16 source file (Windows Notepad / PowerShell
+    // default) opened as NUL-separated garble and a Latin-1 file
+    // with U+FFFD replacements -- and Save then overwrote the
+    // original with that garble. Sniff the BOM like Writer/Books:
+    // UTF-16LE/BE only with one (without it NUL bytes are binary),
+    // UTF-8 BOM stripped. Undecodable/binary files are refused
+    // honestly, left byte-exact and out of Recents, instead of
+    // being handed back as replacement characters a Save would
+    // persist. Bounded read: a file growing past the limit after
+    // the size check must not be silently truncated either.
+    constexpr qint64 kMaxEditorBytes = 2 * 1024 * 1024;
+    const QByteArray bytes = f.read(kMaxEditorBytes + 1);
+    auto refuse = [&p](const QString& error) {
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), p},
+                {QStringLiteral("error"), error}};
+    };
+    if (bytes.size() > kMaxEditorBytes)
+        return refuse(QStringLiteral("File is over the 2 MB editor limit."));
+    auto startsWith = [&bytes](std::initializer_list<unsigned char> bom) {
+        if (bytes.size() < int(bom.size())) return false;
+        int i = 0;
+        for (unsigned char b : bom)
+            if (uchar(bytes.at(i++)) != b) return false;
+        return true;
+    };
+    if (startsWith({0xFF, 0xFE, 0x00, 0x00})
+        || startsWith({0x00, 0x00, 0xFE, 0xFF}))
+        return refuse(QStringLiteral(
+            "UTF-32 text is not supported — refusing to open it so "
+            "it cannot be damaged by saving."));
+    QStringConverter::Encoding encoding = QStringConverter::Utf8;
+    int bomBytes = 0;
+    if (startsWith({0xFF, 0xFE})) {
+        encoding = QStringConverter::Utf16LE; bomBytes = 2;
+    } else if (startsWith({0xFE, 0xFF})) {
+        encoding = QStringConverter::Utf16BE; bomBytes = 2;
+    } else if (startsWith({0xEF, 0xBB, 0xBF})) {
+        bomBytes = 3;
+    }
+    const QByteArray body = bytes.mid(bomBytes);
+    if (encoding != QStringConverter::Utf8 && body.size() % 2 != 0)
+        return refuse(QStringLiteral(
+            "Truncated UTF-16 file (odd byte count) — refusing to "
+            "open it so it cannot be damaged by saving."));
+    QStringDecoder decoder(encoding);
+    const QString text = decoder.decode(body);
+    if (text.contains(QChar('\0')) || decoder.hasError())
+        return refuse(QStringLiteral(
+            "Not a UTF-8 or UTF-16 text file — refusing to open it "
+            "so it cannot be damaged by saving."));
     remember(p);
     return QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), p},
             {QStringLiteral("text"), text}, {QStringLiteral("error"), QString()}};

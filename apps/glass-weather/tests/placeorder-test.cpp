@@ -186,6 +186,83 @@ int main(int argc, char** argv) {
               "clearing an absent nickname is a no-op");
     }
 
+    // Nickname cleaning (backend batch1043): the 40-unit cap must
+    // never split a surrogate pair or a base+combining-mark
+    // grapheme, and control/bidi/invisible characters must not
+    // reach the sidebar (or hide the geocoded name entirely).
+    {
+        QVariantList p = places({"Pune", "Mumbai"});
+        const QString emoji = QString::fromUcs4(U"\U0001F600");
+        check(renamePlace(p, 0, QString(39, QLatin1Char('a'))
+                                    + emoji + QStringLiteral("tail")),
+              "batch1043 emoji-at-cap rename accepted");
+        check(p.at(0).toMap().value(QStringLiteral("nickname"))
+                      .toString()
+                  == QString(39, QLatin1Char('a')),
+              "batch1043 cap drops emoji whole, no lone surrogate");
+        check(renamePlace(p, 0, QString(38, QLatin1Char('a')) + emoji),
+              "batch1043 emoji fitting exactly accepted");
+        check(displayName(p.at(0).toMap())
+                  == QString(38, QLatin1Char('a')) + emoji,
+              "batch1043 emoji fitting exactly kept whole");
+        check(renamePlace(p, 0, QString(39, QLatin1Char('a'))
+                                    + QStringLiteral("e\u0301x")),
+              "batch1043 combining-at-cap rename accepted");
+        check(p.at(0).toMap().value(QStringLiteral("nickname"))
+                      .toString()
+                  == QString(39, QLatin1Char('a')),
+              "batch1043 cap does not orphan combining mark");
+        check(renamePlace(p, 0, QString(38, QLatin1Char('a'))
+                                    + QStringLiteral("e\u0301")),
+              "batch1043 combining fitting exactly accepted");
+        check(displayName(p.at(0).toMap()).size() == 40,
+              "batch1043 combining fitting exactly kept");
+        check(renamePlace(p, 0, QString(39, QLatin1Char('a'))
+                                    + QStringLiteral(" b")),
+              "batch1043 space-at-cap rename accepted");
+        check(p.at(0).toMap().value(QStringLiteral("nickname"))
+                      .toString()
+                  == QString(39, QLatin1Char('a')),
+              "batch1043 cap leaves no trailing space");
+        const QString family = QString::fromUcs4(U"\U0001F468\u200D\U0001F469");
+        check(renamePlace(p, 0, QString(37, QLatin1Char('a')) + family),
+              "batch1043 ZWJ-at-cap rename accepted");
+        check(p.at(0).toMap().value(QStringLiteral("nickname"))
+                      .toString()
+                  == QString(37, QLatin1Char('a'))
+                         + QString::fromUcs4(U"\U0001F468"),
+              "batch1043 cap leaves no orphan ZWJ");
+        check(renamePlace(p, 0,
+                          QStringLiteral("Home\n\u202EEvil\u0007\u001B[31m")),
+              "batch1043 control/bidi rename accepted");
+        check(displayName(p.at(0).toMap())
+                  == QStringLiteral("Home Evil[31m"),
+              "batch1043 newline/control/bidi stripped");
+        check(!renamePlace(p, 0,
+                           QStringLiteral("Home\n\u202EEvil\u0007\u001B[31m")),
+              "batch1043 cleaning idempotent, re-rename no-op");
+        check(!renamePlace(p, 1, QStringLiteral("\u202E\u200B")),
+              "batch1043 invisible-only rename is a clear no-op");
+        check(!p.at(1).toMap().contains(QStringLiteral("nickname"))
+                  && displayName(p.at(1).toMap())
+                         == QStringLiteral("Mumbai"),
+              "batch1043 invisible-only nickname does not hide name");
+        QVariantMap stored = p.at(1).toMap();
+        stored[QStringLiteral("nickname")]
+            = QStringLiteral("\u202E\u200B");
+        check(displayName(stored) == QStringLiteral("Mumbai"),
+              "batch1043 stored invisible nickname falls back");
+        stored[QStringLiteral("nickname")]
+            = QStringLiteral("  Home\nTown  ");
+        check(displayName(stored) == QStringLiteral("Home Town"),
+              "batch1043 stored dirty nickname shown cleaned");
+        check(renamePlace(p, 0, QString::fromUtf8("\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7\xE0\xA4\xA4\xE0\xA5\x8D\xE0\xA4\xB0\xE0\xA4\xBF\xE0\xA4\xAF")),
+              "batch1043 Indic nickname accepted");
+        check(displayName(p.at(0).toMap())
+                  == QString::fromUtf8("\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7\xE0\xA4\xA4\xE0\xA5\x8D\xE0\xA4\xB0\xE0\xA4\xBF\xE0\xA4\xAF"),
+              "batch1043 Indic combining marks preserved");
+    }
+
     // Pinning: pinned places float to the top (stable), selection
     // follows, reorder cannot cross the pin boundary.
     {

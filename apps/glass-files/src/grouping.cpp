@@ -29,6 +29,29 @@ static QString nameLabel(const QString& name) {
         return QString::fromUcs4(&up, 1);
     }
     if (!c.isLetter()) return QStringLiteral("#");
+    // Backend batch1023: an accented Latin letter groups under
+    // its ASCII base letter, on the A-Z ladder rankFor promises.
+    // Before, composed "Émile" grouped under "É" (sorting after
+    // Z) while the decomposed spelling E + combining acute
+    // grouped under "E" -- one visible name, two groups, split
+    // by byte encoding. Only a canonical decomposition whose
+    // base is an ASCII letter and whose remainder is combining
+    // marks folds (É/Á/Å/Ñ/Ü/Ç/İ -> E/A/A/N/U/C/I); letters
+    // with no ASCII base (Ø, Æ, ß, Greek, Cyrillic Й, Hangul
+    // syllables) keep their own group, never a transliteration.
+    const QString decomposed =
+        QString(c).normalized(QString::NormalizationForm_D);
+    if (decomposed.size() > 1) {
+        const QChar base = decomposed.at(0);
+        bool marksOnly = base.unicode() < 0x80 && base.isLetter();
+        for (int i = 1; marksOnly && i < decomposed.size(); ++i) {
+            const QChar::Category cat = decomposed.at(i).category();
+            marksOnly = cat == QChar::Mark_NonSpacing
+                || cat == QChar::Mark_SpacingCombining
+                || cat == QChar::Mark_Enclosing;
+        }
+        if (marksOnly) return QString(base.toUpper());
+    }
     return QString(c.toUpper());
 }
 

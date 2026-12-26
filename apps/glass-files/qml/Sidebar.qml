@@ -23,6 +23,113 @@ GlassSidebar {
     signal editSavedSearch(string name)
     signal openInNewTab(string path) // batch962 middle-click
     signal deleteSavedSearch(string name)
+    // Middle-click / "Open in New Tab" (existing New Tab action
+    // in Main; kind: path|tag|saved). No other new options.
+    signal openInNewTab(string kind, string value)
+    LayoutMirroring.enabled:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    LayoutMirroring.childrenInherit: true
+    // Roving focus (batch1037 F2/F3): the sidebar is ONE list --
+    // one Tab stop, Up/Down/Home/End + type-ahead move, focus
+    // scrolls the row into view. _roving is the current stop.
+    property var _roving: null
+    property string _typeBuffer: ""
+    property double _typeStamp: 0
+    property string _lastKey: ""
+    property double _lastStamp: 0
+    property bool _hideFavorites: false
+    property bool _hideLocations: false
+    property bool _hideTags: false
+    property bool _hideSaved: false
+    function _rows() {
+        const out = []
+        function walk(item) {
+            for (let i = 0; i < item.children.length; ++i) {
+                const c = item.children[i]
+                if (c.sidebarRow === true && c.visible && c.height > 0)
+                    out.push(c)
+                walk(c)
+            }
+        }
+        walk(col)
+        return out
+    }
+    function _tabStop(item) {
+        const r = root._rows()
+        if (r.length === 0) return false
+        return r.indexOf(root._roving) >= 0
+               ? root._roving === item : r[0] === item
+    }
+    function _ensureVisible(item) {
+        if (!item) return
+        const top = col.y + item.mapToItem(col, 0, 0).y
+        const bottom = top + item.height
+        if (top < sideFlick.contentY)
+            sideFlick.contentY = Math.max(0, top - 8)
+        else if (bottom > sideFlick.contentY + sideFlick.height)
+            sideFlick.contentY = Math.min(
+                Math.max(0, sideFlick.contentHeight - sideFlick.height),
+                bottom - sideFlick.height + 8)
+    }
+    function _focusRow(item) {
+        if (!item) return
+        root._roving = item
+        Theme.noteKeyboard()
+        item.forceActiveFocus()
+        root._ensureVisible(item)
+    }
+    function _move(from, delta) {
+        const r = root._rows()
+        const i = r.indexOf(from)
+        if (i < 0 || r.length === 0) return
+        root._focusRow(r[Math.max(0, Math.min(r.length - 1, i + delta))])
+    }
+    function _typeAhead(from, text) {
+        const now = Date.now()
+        root._typeBuffer = now - root._typeStamp > 800
+                           ? text : root._typeBuffer + text
+        root._typeStamp = now
+        const r = root._rows()
+        const start = r.indexOf(from)
+        for (let k = 1; k <= r.length; ++k) {
+            const c = r[(start + k) % r.length]
+            if ((c.rowLabel || "").toLowerCase()
+                    .startsWith(root._typeBuffer.toLowerCase())) {
+                root._focusRow(c); return
+            }
+        }
+    }
+    function _rowKeys(event, item) {
+        if (event.key === Qt.Key_Up) { root._move(item, -1); return true }
+        if (event.key === Qt.Key_Down) { root._move(item, 1); return true }
+        if (event.key === Qt.Key_Home) {
+            const r = root._rows(); if (r.length) root._focusRow(r[0])
+            return true }
+        if (event.key === Qt.Key_End) {
+            const r = root._rows()
+            if (r.length) root._focusRow(r[r.length - 1])
+            return true }
+        if (event.text.length === 1 && event.text !== " "
+                && (event.modifiers & ~Qt.ShiftModifier) === 0) {
+            root._typeAhead(item, event.text); return true }
+        return false
+    }
+    // Double-click / held-key repeat guard (F5): the same row
+    // action inside 400ms fires once (double-eject included).
+    function _once(key) {
+        const now = Date.now()
+        if (root._lastKey === key && now - root._lastStamp < 400)
+            return false
+        root._lastKey = key; root._lastStamp = now; return true
+    }
+    function _openRowMenu(item, x, y, openAction, kind, value,
+                          ejectAction) {
+        rowMenu.openAction = openAction
+        rowMenu.newTabKind = kind; rowMenu.newTabValue = value
+        rowMenu.ejectAction = ejectAction || null
+        const pt = item.mapToItem(null, x, y)
+        rowMenu.openAt(pt.x, pt.y)
+    }
     function dropPaths(event) {
         if (event.formats.indexOf("application/x-vision-files") >= 0) {
             const lines = event.getDataAsString(
@@ -49,7 +156,40 @@ GlassSidebar {
         }
         return entry.startsWith("/") ? entry : ""
     }
-    component Section: GlassSidebarSection { }
+    component Section: Item {
+        id: section
+        property string text: ""
+        property bool collapsed: false
+        signal toggled()
+        width: parent ? parent.width : 200
+        height: header.implicitHeight
+        GlassSidebarSection { id: header; text: section.text
+            width: parent.width }
+        Text { id: toggle
+            anchors.right: parent.right; anchors.rightMargin: 2
+            anchors.verticalCenter: parent.verticalCenter
+            text: section.collapsed ? qsTr("Show") : qsTr("Hide")
+            visible: secArea.containsMouse || toggle.activeFocus
+                     || section.collapsed
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead
+            activeFocusOnTab: toggle.visible
+            Keys.onSpacePressed: event => {
+                if (!event.isAutoRepeat) section.toggled() }
+            Keys.onReturnPressed: event => {
+                if (!event.isAutoRepeat) section.toggled() }
+            Keys.onEnterPressed: event => {
+                if (!event.isAutoRepeat) section.toggled() }
+            Accessible.role: Accessible.Button
+            Accessible.focusable: toggle.visible
+            Accessible.name: section.collapsed
+                ? qsTr("Show %1").arg(section.text)
+                : qsTr("Hide %1").arg(section.text)
+            Accessible.onPressAction: section.toggled()
+            MouseArea { anchors.fill: parent; anchors.margins: -6
+                onClicked: section.toggled() } }
+        MouseArea { id: secArea; anchors.fill: parent; z: -1
+            hoverEnabled: true; acceptedButtons: Qt.NoButton } }
     // Sidebar row that also accepts file drops (empty dest = no drop,
     // e.g. Recents). Highlight is an accent ring, Finder-style.
     component DropRow: Item {
@@ -60,7 +200,26 @@ GlassSidebar {
         property string dest: ""
         property var destModel: null
         property var handler: null
+        readonly property bool sidebarRow: true
+        readonly property string rowLabel: dropRow.label
         signal clicked()
+        activeFocusOnTab: root._tabStop(dropRow)
+        Keys.onPressed: event => {
+            if (root._rowKeys(event, dropRow)) event.accepted = true }
+        Keys.onSpacePressed: event => {
+            if (!event.isAutoRepeat
+                    && root._once("drop:" + dropRow.label))
+                dropRow.clicked() }
+        Keys.onReturnPressed: event => {
+            if (!event.isAutoRepeat
+                    && root._once("drop:" + dropRow.label))
+                dropRow.clicked() }
+        Keys.onEnterPressed: event => {
+            if (!event.isAutoRepeat
+                    && root._once("drop:" + dropRow.label))
+                dropRow.clicked() }
+        onActiveFocusChanged: if (activeFocus) {
+            root._roving = dropRow; root._ensureVisible(dropRow) }
         readonly property bool isDropRow: true
         // An empty label (e.g. a standardPath-derived name gone
         // batch962 F1: main rows were mouse/AT-only; Tab+Space/
@@ -356,7 +515,8 @@ GlassSidebar {
             DropRow { label: qsTr("Recents"); icon: "recents"
                 selected: root.model.specialMode === "recents"
                 onClicked: root.model.showRecents() }
-            Section { text: qsTr("Favorites") }
+            Section { text: qsTr("Favorites"); collapsed: root._hideFavorites
+                onToggled: root._hideFavorites = !root._hideFavorites }
             Repeater {
                 model: [
                     { kind: "applications", label: qsTr("Applications"), icon: "grid" },
@@ -364,6 +524,7 @@ GlassSidebar {
                     { kind: "documents", label: qsTr("Documents"), icon: "file" },
                     { kind: "downloads", label: qsTr("Downloads"), icon: "download" } ]
                 delegate: DropRow { required property var modelData
+                    visible: !root._hideFavorites
                     label: modelData.label; icon: modelData.icon
                     dest: root.model.standardPath(modelData.kind)
                     destModel: root.model; handler: root.dropHandler
@@ -371,8 +532,10 @@ GlassSidebar {
                               && root.model.specialMode.length === 0
                               && root.model.path === dest
                     onClicked: root.model.navigateStandard(modelData.kind) } }
-            Section { text: qsTr("Locations") }
-            DropRow { label: { const p = root.model.standardPath("home")
+            Section { text: qsTr("Locations"); collapsed: root._hideLocations
+                onToggled: root._hideLocations = !root._hideLocations }
+            DropRow { visible: !root._hideLocations
+                label: { const p = root.model.standardPath("home")
                                 const b = p.split("/").filter(
                                     function(x) { return x.length > 0 }).pop()
                                 return b && b !== "root" ? b : qsTr("Home") }
@@ -383,7 +546,8 @@ GlassSidebar {
                           && root.model.specialMode.length === 0
                           && root.model.path === dest
                 onClicked: root.model.navigateStandard("home") }
-            DropRow { label: qsTr("Computer"); icon: "disk"
+            DropRow { id: computerRow; visible: !root._hideLocations
+                label: qsTr("Computer"); icon: "disk"
                 dest: "/"; destModel: root.model; handler: root.dropHandler
                 selected: root.model.tagFilter.length === 0
                           && root.model.specialMode.length === 0
@@ -407,18 +571,64 @@ GlassSidebar {
                             : qsTr("Volume") }
                     readonly property bool removable:
                         modelData.ejectable === true
-                    visible: !pseudo
+                    readonly property bool sidebarRow: true
+                    readonly property string rowLabel: volItem.humanName
+                    // Same guard as Favorites/Home/Trash (F4): a
+                    // tag/Recents/saved view never double-selects.
+                    readonly property bool selected:
+                        root.model.tagFilter.length === 0
+                        && root.model.specialMode.length === 0
+                        && root.model.path === volItem.modelData.mount
+                    property bool ejecting: false
+                    function eject() {
+                        if (volItem.ejecting
+                                || !root._once("eject:"
+                                    + volItem.modelData.device)) return
+                        volItem.ejecting = true
+                        // Let the busy state paint before the
+                        // blocking unmount; hand focus to the
+                        // Computer row when this row vanishes (F6).
+                        Qt.callLater(() => {
+                            const ok = root.model.ejectVolume(
+                                volItem.modelData.device)
+                            volItem.ejecting = false
+                            if (ok) root._focusRow(computerRow)
+                            else ejectBtn.forceActiveFocus()
+                        })
+                    }
+                    visible: !pseudo && !root._hideLocations
                     width: parent ? parent.width : 200
                     height: pseudo ? 0 : Theme.sidebarRow
                     radius: Theme.sidebarRowRadius
-                    activeFocusOnTab: true
-                    Keys.onSpacePressed:
-                        root.model.navigate(volItem.modelData.mount)
-                    Keys.onReturnPressed:
-                        root.model.navigate(volItem.modelData.mount)
-                    Keys.onEnterPressed:
-                        root.model.navigate(volItem.modelData.mount)
-                    color: root.model.path === volItem.modelData.mount
+                    // Pseudo "/" row is the Computer row above:
+                    // never a Tab/AT stop (F1).
+                    activeFocusOnTab: !volItem.pseudo
+                                      && root._tabStop(volItem)
+                    Keys.onPressed: event => {
+                        if (root._rowKeys(event, volItem))
+                            event.accepted = true }
+                    Keys.onSpacePressed: event => {
+                        if (!volItem.pseudo && !event.isAutoRepeat
+                                && root._once("vol:"
+                                    + volItem.modelData.mount))
+                            root.model.navigate(
+                                volItem.modelData.mount) }
+                    Keys.onReturnPressed: event => {
+                        if (!volItem.pseudo && !event.isAutoRepeat
+                                && root._once("vol:"
+                                    + volItem.modelData.mount))
+                            root.model.navigate(
+                                volItem.modelData.mount) }
+                    Keys.onEnterPressed: event => {
+                        if (!volItem.pseudo && !event.isAutoRepeat
+                                && root._once("vol:"
+                                    + volItem.modelData.mount))
+                            root.model.navigate(
+                                volItem.modelData.mount) }
+                    onActiveFocusChanged: if (activeFocus) {
+                        root._roving = volItem
+                        root._ensureVisible(volItem) }
+                    color: volItem.selected
                            ? (volArea.containsMouse || volArea.pressed
                               ? Theme.sidebarSelectionHover
                               : Theme.sidebarSelection)
@@ -526,11 +736,20 @@ GlassSidebar {
                                                           : Qt.CopyAction)
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
+                    Accessible.focusable: !volItem.pseudo
                     Accessible.name: volItem.humanName
-                    Accessible.selected:
-                        root.model.path === volItem.modelData.mount
-                    Accessible.onPressAction:
-                        root.model.navigate(volItem.modelData.mount) } }
+                    // Free space + mount + ejectable spoken, not
+                    // hover-only (F6/F7 same-named volumes).
+                    Accessible.description: qsTr("%1, %2 free%3")
+                        .arg(volItem.modelData.mount)
+                        .arg(volItem.modelData.avail)
+                        .arg(volItem.removable
+                             ? qsTr(", ejectable") : "")
+                    Accessible.selected: volItem.selected
+                    Accessible.onPressAction: {
+                        if (!volItem.pseudo)
+                            root.model.navigate(
+                                volItem.modelData.mount) } } }
             DropRow { label: qsTr("Trash"); icon: "trash"
                 dest: root.model.standardPath("trash")
                 destModel: root.model; handler: root.dropHandler
@@ -571,7 +790,9 @@ GlassSidebar {
                            : (tagArea.containsMouse ? Theme.hover
                                                     : "transparent")
                     border.width: tagDrop.containsDrag
-                                  || tagItem.activeFocus ? 1 : 0
+                                  || (tagItem.activeFocus
+                                      && Theme.keyboardNavigation)
+                                  ? Theme.focusRingWidth : 0
                     border.color: Theme.focusRing // focus + drop ring
                     Behavior on color { ColorAnimation {
                         duration: Theme.sidebarFadeMs } }
@@ -583,7 +804,8 @@ GlassSidebar {
                         selected: root.model.tagFilter
                                   === tagItem.modelData
                         tags: [tagItem.modelData] }
-                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
+                    Text { id: tagLabel
+                        anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
@@ -594,7 +816,29 @@ GlassSidebar {
                         font.weight: root.model.tagFilter === tagItem.modelData
                                      ? Font.DemiBold : Font.Medium }
                     MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true
-                        onClicked: root.model.showTag(tagItem.modelData) }
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                         | Qt.MiddleButton
+                        onClicked: mouse => {
+                            Theme.noteMouseFocus()
+                            root._roving = tagItem
+                            tagItem.forceActiveFocus()
+                            if (mouse.button === Qt.RightButton)
+                                root._openRowMenu(tagItem, mouse.x,
+                                    mouse.y,
+                                    () => root.model.showTag(
+                                        tagItem.modelData),
+                                    "tag", tagItem.modelData, null)
+                            else if (mouse.button === Qt.MiddleButton)
+                                root.openInNewTab("tag",
+                                                  tagItem.modelData)
+                            else if (root._once("tag:"
+                                         + tagItem.modelData))
+                                root.model.showTag(tagItem.modelData) }
+                        onDoubleClicked: mouse => {
+                            mouse.accepted = true } }
+                    GlassTooltip { text: tagItem.modelData
+                        shown: tagArea.containsMouse
+                               && tagLabel.truncated }
                     // Dropping files on a tag tags them (no move).
                     // The probe only accepts when at least one local
                     // item would actually gain the tag, so the
@@ -688,7 +932,8 @@ GlassSidebar {
                         height: Theme.sidebarGlyph
                         color: savedItem.isActive ? Theme.accentText
                                                   : Theme.muted }
-                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
+                    Text { id: savedLabel
+                        anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
@@ -702,30 +947,40 @@ GlassSidebar {
                     MouseArea { id: savedArea; anchors.fill: parent
                         hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                         | Qt.MiddleButton
                         onClicked: mouse => {
+                            Theme.noteMouseFocus()
+                            root._roving = savedItem
+                            savedItem.forceActiveFocus()
                             if (mouse.button === Qt.RightButton) {
                                 savedMenu.pendingName =
                                     savedItem.modelData.name
+                                savedMenu.pendingIndex = savedItem.index
                                 const pt = savedItem.mapToItem(
                                     null, mouse.x, mouse.y)
                                 savedMenu.openAt(pt.x, pt.y)
-                            } else {
+                            } else if (mouse.button
+                                       === Qt.MiddleButton) {
+                                root.openInNewTab("saved",
+                                    savedItem.modelData.name)
+                            } else if (root._once("saved:"
+                                         + savedItem.modelData.name)) {
                                 root.model.showSavedSearch(
                                     savedItem.modelData.name)
-                            } } }
+                            } }
+                        onDoubleClicked: mouse => {
+                            mouse.accepted = true } }
+                    GlassTooltip { text: savedItem.modelData.name
+                        shown: savedArea.containsMouse
+                               && savedLabel.truncated }
                     Accessible.role: Accessible.ListItem
+                    Accessible.focusable: true
                     Accessible.name: savedItem.modelData.name
                     Accessible.description: savedItem.modelData.summary
                     Accessible.selected: savedItem.isActive
                     Accessible.onPressAction: root.model.showSavedSearch(
                                                   savedItem.modelData.name)
                     } }
-            Text { visible: false
-                text: qsTr("None yet — save one from the More menu.")
-                color: Theme.muted; font.family: Theme.font
-                font.pixelSize: Theme.subhead
-                wrapMode: Text.WordWrap; width: parent.width - 8
-                leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
         }
     }
     // Finder-style overlay scrollbar: thick pill thumb at the
@@ -735,15 +990,51 @@ GlassSidebar {
         anchors.right: parent.right; anchors.rightMargin: 2
         anchors.top: parent.top; anchors.topMargin: 44
         anchors.bottom: parent.bottom; anchors.bottomMargin: 6 }
+    GlassContextMenu { id: rowMenu
+        property var openAction: null
+        property string newTabKind: ""
+        property string newTabValue: ""
+        property var ejectAction: null
+        model: {
+            const m = [{ label: qsTr("Open"), id: "open" }]
+            if (rowMenu.newTabKind.length > 0)
+                m.push({ label: qsTr("Open in New Tab"), id: "newtab" })
+            if (rowMenu.ejectAction) {
+                m.push({ separator: true })
+                m.push({ label: qsTr("Eject"), id: "eject" }) }
+            return m }
+        onTriggered: (index, id) => {
+            if (id === "open" && rowMenu.openAction)
+                rowMenu.openAction()
+            else if (id === "newtab")
+                root.openInNewTab(rowMenu.newTabKind,
+                                  rowMenu.newTabValue)
+            else if (id === "eject" && rowMenu.ejectAction)
+                rowMenu.ejectAction() } }
     GlassContextMenu { id: savedMenu
         property string pendingName: ""
+        property int pendingIndex: -1
         model: [
+            { label: qsTr("Open"), id: "open" },
+            { label: qsTr("Open in New Tab"), id: "newtab" },
+            { separator: true },
             { label: qsTr("Edit Saved Search…"), id: "edit" },
             { separator: true },
             { label: qsTr("Delete Saved Search…"), id: "delete",
               danger: true } ]
         onTriggered: (index, id) => {
-            if (id === "edit")
+            // Act only if the row at pendingIndex is still the
+            // search that was right-clicked (F7 stale-menu guard).
+            const list = root.model.savedSearches
+            if (savedMenu.pendingIndex < 0
+                    || savedMenu.pendingIndex >= list.length
+                    || list[savedMenu.pendingIndex].name
+                       !== savedMenu.pendingName) return
+            if (id === "open")
+                root.model.showSavedSearch(savedMenu.pendingName)
+            else if (id === "newtab")
+                root.openInNewTab("saved", savedMenu.pendingName)
+            else if (id === "edit")
                 root.editSavedSearch(savedMenu.pendingName)
             else if (id === "delete")
                 root.deleteSavedSearch(savedMenu.pendingName) } }

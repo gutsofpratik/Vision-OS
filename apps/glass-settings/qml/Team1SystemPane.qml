@@ -276,10 +276,14 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         // Row-label context for AT: the value alone ("On",
         // "100%") does not say which setting this is.
         property string label: ""
-        // No options = nothing to pick: read as
+        // Why this picker is disabled (blocked/busy), spoken
+        // by AT instead of presenting a live combo box.
+        property string disabledReason: ""
+        // No options / disabled = nothing to pick: read as
         // disabled, not as a live capsule that
-        // swallows clicks and Tab stops.
-        readonly property bool _usable: pk.options.length > 0
+        // swallows clicks and Tab stops (batch1032 F10).
+        readonly property bool _usable: pk.enabled
+                                        && pk.options.length > 0
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 38, 264,
             pk.Window ? pk.Window.width * 0.45 : 264)
@@ -320,7 +324,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 color: pk._usable ? Theme.muted
                                                   : Theme.disabledText } }
         function openMenu() {
-            if (pk.options.length === 0) return
+            if (!pk._usable) return
             menu.model = pk.options.map(o => ({
                 label: String(o), id: String(o),
                 checked: String(o) === pk.value }))
@@ -348,16 +352,18 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
-        Keys.onDownPressed: if (pk.options.length > 0)
+        Keys.onDownPressed: if (pk._usable)
             pk.picked(pk.options[
                 (pk.options.indexOf(pk.value) + 1) % pk.options.length])
-        Keys.onUpPressed: if (pk.options.length > 0)
+        Keys.onUpPressed: if (pk._usable)
             pk.picked(pk.options[
                 (pk.options.indexOf(pk.value) - 1 + pk.options.length)
                 % pk.options.length])
         Accessible.role: Accessible.ComboBox
-        Accessible.name: pk.label.length > 0
-            ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
+        Accessible.name: (pk.label.length > 0
+            ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value)
+            + (!pk.enabled && pk.disabledReason.length > 0
+               ? ", " + pk.disabledReason : "")
         Accessible.onPressAction: pk.openMenu()
     }
 
@@ -1132,7 +1138,35 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                     required property int index
                                     width: parent ? parent.width : 520
                                     implicitHeight: 48
-                                    activeFocusOnTab: true
+                                    // Radio group = one Tab stop
+                                    // (the default device, else the
+                                    // first); arrows move+select
+                                    // (batch1032 F8, macOS grammar).
+                                    readonly property var _group:
+                                        sndSec.modelData.out
+                                        ? Backend.soundSinks
+                                        : Backend.soundSources
+                                    readonly property bool isTabStop:
+                                        dev.modelData.isDefault
+                                        || (!dev._group.some(
+                                                d => d.isDefault)
+                                            && dev.index === 0)
+                                    activeFocusOnTab: dev.isTabStop
+                                    Keys.onDownPressed: dev.moveSelection(1)
+                                    Keys.onUpPressed: dev.moveSelection(-1)
+                                    function moveSelection(dir) {
+                                        var kids = []
+                                        for (var i = 0;
+                                             i < dev.parent.children.length;
+                                             i++) {
+                                            var c = dev.parent.children[i]
+                                            if (c.moveSelection !== undefined)
+                                                kids.push(c) }
+                                        if (kids.length === 0) return
+                                        var t = kids[(dev.index + dir
+                                            + kids.length) % kids.length]
+                                        t.forceActiveFocus()
+                                        t.activate() }
                                     Keys.onSpacePressed: dev.activate()
                                     Keys.onReturnPressed: dev.activate()
                                     Keys.onEnterPressed: dev.activate()
@@ -1263,6 +1297,24 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 48
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: qsTr("%1, account %2, %3%4")
+                                .arg(acct.modelData.fullName.length > 0
+                                     ? acct.modelData.fullName
+                                     : acct.modelData.name)
+                                .arg(acct.modelData.name)
+                                .arg(acct.modelData.admin
+                                     ? qsTr("Administrator")
+                                     : qsTr("Standard"))
+                                .arg(acct.modelData.current
+                                     ? ", " + qsTr("Signed in") : "")
+                            Rectangle { z: -1; anchors.fill: parent
+                                anchors.margins: 3
+                                radius: Theme.radiusRow
+                                color: "transparent"
+                                border.width: acct.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing }
                             Column { anchors.left: parent.left
                                 anchors.leftMargin: 14
                                 anchors.right: parent.right
@@ -1346,10 +1398,13 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 fm.modelData.name, "focus-mode") }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr(
-                                "Open %1 focus mode settings, %2")
+                                "Open %1 focus mode settings, %2%3")
                                 .arg(fm.modelData.name)
                                 .arg(fm.modelData.active
                                      ? qsTr("on") : qsTr("off"))
+                                .arg(fm.modelData.custom
+                                     ? ", " + qsTr("custom, right-click to delete")
+                                     : "")
                             Accessible.onPressAction: fm.activate()
                             Rectangle { z: -1; anchors.fill: parent
                                 anchors.margins: 3; radius: Theme.radiusRow
@@ -1391,8 +1446,28 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                     fm.modelData.id, v) }
                             MouseArea { id: fmArea; anchors.fill: parent
                                 anchors.rightMargin: 64; hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton
+                                                 | Qt.RightButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: fm.activate() }
+                                onClicked: mouse => {
+                                    // Custom modes only: built-in
+                                    // modes have no Delete entry
+                                    // at all (removed, never
+                                    // faded; batch1032 F5).
+                                    if (mouse.button === Qt.RightButton) {
+                                        if (fm.modelData.custom) {
+                                            var p = fm.mapToItem(
+                                                fm.Window.contentItem,
+                                                mouse.x, mouse.y)
+                                            fmMenu.openAt(p.x, p.y) }
+                                    } else fm.activate() } }
+                            GlassContextMenu { id: fmMenu
+                                model: [{ label: qsTr("Delete Focus"),
+                                          id: "delete", danger: true }]
+                                onTriggered: Backend.removeFocusMode(fm.modelData.id)
+                                Component.onCompleted: {
+                                    fmMenu.parent = fm.Window.contentItem
+                                    fmMenu.anchors.fill = fmMenu.parent } }
                             Rectangle { anchors.bottom: parent.bottom
                                 anchors.left: parent.left
                                 anchors.leftMargin: 14
@@ -1412,6 +1487,11 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     TextInput { id: newFocusName; anchors.fill: parent
                         anchors.leftMargin: 12; anchors.rightMargin: 12
                         verticalAlignment: TextInput.AlignVCenter
+                        // Backend truncates at 40; cap visibly
+                        // here, Return commits (batch1032 F6).
+                        maximumLength: 40
+                        Keys.onReturnPressed: if (Backend.addFocusMode(newFocusName.text)) newFocusName.text = ""
+                        Keys.onEnterPressed: if (Backend.addFocusMode(newFocusName.text)) newFocusName.text = ""
                         clip: true; color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
@@ -1443,6 +1523,20 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                  sourceComponent: Component {
         Column { visible: root.sub === "focus-mode"
                  width: parent.width; spacing: 6
+            // Kept Loader + typing breaks text bindings, so
+            // re-seed every editor from THIS mode on entry;
+            // otherwise Save writes one mode's list into
+            // another (batch1032 F1).
+            function reseedFocusEditors() {
+                allowedInput.text = Backend.focusAllowedApps(
+                    root.focusId(root.subTitle)).join(", ")
+                peopleInput.text = root.focusListText("allowedPeople")
+                filterInput.text = root.focusListText("filteredApps") }
+            onVisibleChanged: if (visible) reseedFocusEditors()
+            Connections { target: root
+                function onSubTitleChanged() {
+                    if (root.sub === "focus-mode")
+                        reseedFocusEditors() } }
             Text { text: qsTr("Allowed Apps"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14 }
@@ -1578,6 +1672,17 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         Column { visible: root.sub === "st-comms"
                           || root.sub === "st-always"
                  width: parent.width; spacing: 6
+            // One kept Loader serves both buckets; re-seed on
+            // bucket entry so Save never writes the Specific
+            // list into Always Allowed (batch1032 F2).
+            function reseedCommEditor() {
+                commAppsInput.text = root.commAppsText() }
+            onVisibleChanged: if (visible) reseedCommEditor()
+            Connections { target: root
+                function onSubChanged() {
+                    if (root.sub === "st-comms"
+                            || root.sub === "st-always")
+                        reseedCommEditor() } }
             Text { text: root.sub === "st-always"
                              ? qsTr("Always Allowed Apps")
                              : qsTr("Specific Contact Apps")
@@ -1719,6 +1824,10 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 // whatever the saved choice is.
                                 value: pe.modelData.effective
                                 enabled: !pe.blocked && !Backend.privacyBusy
+                                disabledReason: pe.blocked
+                                    ? qsTr("blocked by master switch")
+                                    : Backend.privacyBusy
+                                      ? qsTr("working") : ""
                                 opacity: pe.blocked ? 0.45 : 1
                                 onPicked: v => Backend.setPrivacyPermission(
                                     pe.modelData.table, pe.modelData.object,
@@ -1811,8 +1920,13 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 GlassToggle {
                                     on: fwApp.modelData.allowed
                                     enabled: !Backend.firewallBusy
-                                    label: qsTr("Allow %1")
+                                    label: qsTr("Allow %1 port %2/%3, currently %4")
                                         .arg(fwApp.modelData.app)
+                                        .arg(fwApp.modelData.port)
+                                        .arg(fwApp.modelData.proto)
+                                        .arg(fwApp.modelData.allowed
+                                             ? qsTr("Allowed")
+                                             : qsTr("Blocked"))
                                     anchors.verticalCenter: parent.verticalCenter
                                     onToggled: v =>
                                         Backend.setFirewallAppAllowed(
@@ -2055,7 +2169,23 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
     // chpasswd from a 0600 file); the secret is cleared from the
     // fields on submit and never stored by Settings.
     GlassSheet { id: addUserSheet; title: qsTr("Add User")
-        sheetWidth: 460; sheetHeight: 316
+        sheetWidth: 460; sheetHeight: 356
+        // Stay open until the backend settles: success closes,
+        // failure keeps the sheet + error in-sheet (F3);
+        // Cancel/Esc discards the typed password (F4).
+        property bool _submitted: false
+        function clearPasswords() {
+            auPw.text = ""; auPw2.text = "" }
+        onCancelled: { addUserSheet._submitted = false
+                       addUserSheet.clearPasswords() }
+        Connections { target: Backend
+            function onUsersChanged() {
+                if (addUserSheet._submitted
+                        && !Backend.usersBusy) {
+                    addUserSheet._submitted = false
+                    if (Backend.usersError.length === 0) {
+                        addUserSheet.clearPasswords()
+                        addUserSheet.close() } } } }
         Component.onCompleted: {
             addUserSheet.parent = root.Window.contentItem
             addUserSheet.anchors.fill = addUserSheet.parent }
@@ -2168,22 +2298,42 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                    text: qsTr("Administrator approval may be asked. The password is passed to chpasswd in a private file and is not saved by Settings.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.18 }
+            BackendError { message: Backend.usersError }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
-                              onClicked: addUserSheet.close() }
-                GlassButton { label: qsTr("Create User"); primary: true
+                              onClicked: {
+                                  addUserSheet._submitted = false
+                                  auPw.text = ""; auPw2.text = ""
+                                  addUserSheet.close() } }
+                GlassButton { label: Backend.usersBusy
+                                     && addUserSheet._submitted
+                                     ? qsTr("Working…")
+                                     : qsTr("Create User")
+                              primary: true
                               enabled: auAcct.text.length > 0
                                        && auPw.text.length > 0
                                        && auPw.text === auPw2.text
                                        && !Backend.usersBusy
                               onClicked: {
+                                  addUserSheet._submitted = true
                                   Backend.addUser(auName.text.trim(),
                                                   auAcct.text.trim(),
-                                                  auPw.text)
-                                  auPw.text = ""; auPw2.text = ""
-                                  addUserSheet.close() } } } } }
+                                                  auPw.text) } } } } }
     GlassSheet { id: changePwSheet; title: qsTr("Change Password")
-        sheetWidth: 460; sheetHeight: 276
+        sheetWidth: 460; sheetHeight: 316
+        property bool _submitted: false
+        function clearPasswords() {
+            cpNew.text = ""; cpNew2.text = "" }
+        onCancelled: { changePwSheet._submitted = false
+                       changePwSheet.clearPasswords() }
+        Connections { target: Backend
+            function onUsersChanged() {
+                if (changePwSheet._submitted
+                        && !Backend.usersBusy) {
+                    changePwSheet._submitted = false
+                    if (Backend.usersError.length === 0) {
+                        changePwSheet.clearPasswords()
+                        changePwSheet.close() } } } }
         Component.onCompleted: {
             changePwSheet.parent = root.Window.contentItem
             changePwSheet.anchors.fill = changePwSheet.parent }
@@ -2244,16 +2394,22 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                    text: qsTr("Administrator approval replaces the current-password check. The new password is passed to chpasswd in a private file and is not saved by Settings.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.18 }
+            BackendError { message: Backend.usersError }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
-                              onClicked: changePwSheet.close() }
-                GlassButton { label: qsTr("Change Password")
+                              onClicked: {
+                                  changePwSheet._submitted = false
+                                  cpNew.text = ""; cpNew2.text = ""
+                                  changePwSheet.close() } }
+                GlassButton { label: Backend.usersBusy
+                                     && changePwSheet._submitted
+                                     ? qsTr("Working…")
+                                     : qsTr("Change Password")
                               primary: true
                               enabled: cpNew.text.length > 0
                                        && cpNew.text === cpNew2.text
                                        && !Backend.usersBusy
                               onClicked: {
-                                  Backend.changePassword(cpNew.text)
-                                  cpNew.text = ""; cpNew2.text = ""
-                                  changePwSheet.close() } } } } }
+                                  changePwSheet._submitted = true
+                                  Backend.changePassword(cpNew.text) } } } } }
 }

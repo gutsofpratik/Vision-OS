@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "permedit.h"
+#include "fulldiskprivacy.h"
 #include "compatroute.h"
 #include "trustedexe.h"
 #include "storeqa.h"
@@ -3826,6 +3827,18 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
         && source != QStringLiteral("Arch")
         && source != QStringLiteral("AUR")) {
         m_permNote = QStringLiteral("The install source for this listing is "
+    // Security batch1010: Privacy > Full Disk Access master
+    // OFF = no app is granted whole-host / home-folder
+    // filesystem access. Revoking stays allowed.
+    if (fulldiskprivacy::isFullDiskGrant(key, on)
+        && !fulldiskprivacy::fullDiskAccessMasterOn()) {
+        m_status = QStringLiteral(
+            "Full Disk Access is off in Settings > Privacy > "
+            "Full Disk Access, so this app cannot be given "
+            "access to every file. Nothing changed.");
+        emit changed();
+        return;
+    }
             "unknown (local metadata only), so there is no package whose "
             "permissions could be shown — and no source is guessed.");
         m_permissions = QVariantMap{

@@ -110,6 +110,12 @@ public:
     Q_INVOKABLE QVariantList pidsForApp(const QString& exec);
     Q_INVOKABLE bool setDockPinned(const QString& exec, bool keep);
     Q_INVOKABLE bool showInFiles(const QString& exec) const;
+    // Dock Options > Open at Login (batch1017 F9): same
+    // ~/.config/autostart/<desktopId>.desktop file Settings
+    // > Startup lists; Hidden/X-GNOME-Autostart-enabled
+    // honoured both ways, verified by re-read.
+    Q_INVOKABLE bool opensAtLogin(const QString& exec) const;
+    Q_INVOKABLE bool setOpensAtLogin(const QString& exec, bool on);
     // Downloads stack popover: newest items [{name,path,isDir}].
     Q_INVOKABLE QVariantList downloadsItems(int limit=12) const;
     Q_INVOKABLE bool openTrash() const;

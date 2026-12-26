@@ -37,10 +37,105 @@ bool movePlace(QVariantList& places, int& selected, int from, int to) {
     return true;
 }
 
+namespace {
+// Backend batch1043: the old trim+left(40) cut UTF-16 units,
+// so a nickname with an emoji at the cap stored a lone high
+// surrogate (persisted to places.json, corrupted on reload),
+// a base letter whose combining mark fell past the cap changed
+// letter, and newline/control/bidi characters reached the
+// sidebar verbatim -- an invisible-only nickname (U+202E)
+// even hid the geocoded name behind a blank row. Clean like a
+// label: whitespace (incl. newlines) collapses to one space,
+// controls and format characters (bidi overrides/isolates,
+// ZWSP, BOM) drop -- ZWJ/ZWNJ stay, Indic/Persian names need
+// them -- lone surrogates drop, and the 40-unit cap never
+// splits a surrogate pair, a base+marks grapheme, a ZWJ
+// sequence, or a flag pair.
+QString cleanNickname(const QString& raw) {
+    QString out;
+    bool pendingSpace = false;
+    for (int i = 0; i < raw.size(); ++i) {
+        const QChar c = raw.at(i);
+        if (c.isHighSurrogate()) {
+            if (i + 1 >= raw.size()
+                    || !raw.at(i + 1).isLowSurrogate())
+                continue; // lone surrogate: not text
+            if (pendingSpace) { out += QLatin1Char(' '); pendingSpace = false; }
+            out += c;
+            out += raw.at(++i);
+            continue;
+        }
+        if (c.isLowSurrogate()) continue;
+        if (c.isSpace()) {
+            pendingSpace = !out.isEmpty();
+            continue;
+        }
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Other_Control) continue;
+        if (cat == QChar::Other_Format
+                && c != QChar(0x200C) && c != QChar(0x200D))
+            continue;
+        if (pendingSpace) { out += QLatin1Char(' '); pendingSpace = false; }
+        out += c;
+    }
+    if (out.size() > 40) {
+        int cut = 40;
+        // A dropped combining mark / emoji modifier orphans the
+        // grapheme before the cut: drop that grapheme whole.
+        const QChar dropped = out.at(cut);
+        const QChar::Category dcat = dropped.category();
+        bool orphan = dcat == QChar::Mark_NonSpacing
+            || dcat == QChar::Mark_SpacingCombining
+            || dcat == QChar::Mark_Enclosing;
+        if (!orphan && dropped.isHighSurrogate()
+                && cut + 1 < out.size()) {
+            const char32_t cp = QChar::surrogateToUcs4(
+                dropped, out.at(cut + 1));
+            orphan = QChar::category(cp) == QChar::Symbol_Modifier
+                || (cp >= 0x1F1E6 && cp <= 0x1F1FF
+                    && cut >= 2
+                    && out.at(cut - 2).isHighSurrogate()
+                    && QChar::surrogateToUcs4(out.at(cut - 2),
+                                              out.at(cut - 1))
+                           >= 0x1F1E6
+                    && QChar::surrogateToUcs4(out.at(cut - 2),
+                                              out.at(cut - 1))
+                           <= 0x1F1FF);
+        }
+        if (orphan) {
+            while (cut > 0) {
+                const QChar::Category kcat =
+                    out.at(cut - 1).category();
+                if (kcat == QChar::Mark_NonSpacing
+                        || kcat == QChar::Mark_SpacingCombining
+                        || kcat == QChar::Mark_Enclosing) {
+                    --cut;
+                    continue;
+                }
+                // Drop the base code point (1 or 2 units).
+                cut -= (cut >= 2
+                            && out.at(cut - 1).isLowSurrogate()
+                            && out.at(cut - 2).isHighSurrogate())
+                           ? 2 : 1;
+                break;
+            }
+        }
+        out = out.left(cut);
+        while (!out.isEmpty()
+               && (out.back().isHighSurrogate()
+                   || out.back() == QChar(0x200C)
+                   || out.back() == QChar(0x200D)))
+            out.chop(1);
+        out = out.trimmed();
+    }
+    return out;
+}
+} // namespace
+
 bool renamePlace(QVariantList& places, int index,
                  const QString& nickname) {
     if (index < 0 || index >= places.size()) return false;
-    const QString clean = nickname.trimmed().left(40);
+    const QString clean = cleanNickname(nickname);
     QVariantMap place = places.at(index).toMap();
     const QString current =
         place.value(QStringLiteral("nickname")).toString();
@@ -54,8 +149,10 @@ bool renamePlace(QVariantList& places, int index,
 }
 
 QString displayName(const QVariantMap& place) {
-    const QString nick =
-        place.value(QStringLiteral("nickname")).toString().trimmed();
+    // Clean on read too (batch1043): a stored invisible/dirty
+    // nickname must fall back / show cleaned, not blank/spoof.
+    const QString nick = cleanNickname(
+        place.value(QStringLiteral("nickname")).toString());
     return nick.isEmpty()
         ? place.value(QStringLiteral("name")).toString() : nick;
 }

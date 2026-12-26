@@ -243,6 +243,46 @@ int main(int argc, char** argv) {
            QStringLiteral("url-query-build"));
     check(!r.ok && r.error.contains(QStringLiteral("line 2")),
           "url query build bad line named");
+    // Backend batch1048: a decoded newline/CR, an '=' inside a
+    // key, edge spaces, or a value that itself looks quoted
+    // cannot survive the plain "key = value" line shape: parse
+    // used to emit extra lines / a split key, and build then
+    // invented or corrupted parameters. Such keys/values are
+    // JSON-quoted on parse and unquoted on build, so the pair
+    // round-trips exactly; plain values stay plain.
+    t = QStringLiteral("a=hello%0Ab%3Devil&c=2");
+    r = op(t, QStringLiteral("url-query-parse"));
+    check(applied(t, r)
+              == QStringLiteral("a = \"hello\\nb=evil\"\nc = 2"),
+          "url query parse newline value quoted one line");
+    check(applied(applied(t, r),
+                  op(applied(t, r), QStringLiteral("url-query-build")))
+              == t,
+          "url query newline value round trip");
+    t = QStringLiteral("a%3Db=v");
+    r = op(t, QStringLiteral("url-query-parse"));
+    check(applied(t, r) == QStringLiteral("\"a=b\" = v"),
+          "url query parse equals key quoted");
+    check(applied(applied(t, r),
+                  op(applied(t, r), QStringLiteral("url-query-build")))
+              == t,
+          "url query equals key round trip");
+    t = QStringLiteral("a=%20x%20&b=%22hi%22&c=x%0Dy");
+    r = op(t, QStringLiteral("url-query-parse"));
+    check(applied(t, r)
+              == QStringLiteral("a = \" x \"\nb = \"\\\"hi\\\"\"\n"
+                                "c = \"x\\ry\""),
+          "url query parse edge-space/quoted/CR values quoted");
+    check(applied(applied(t, r),
+                  op(applied(t, r), QStringLiteral("url-query-build")))
+              == t,
+          "url query edge-space/quoted/CR round trip");
+    t = QStringLiteral("a%0Ab=v");
+    r = op(t, QStringLiteral("url-query-parse"));
+    check(applied(applied(t, r),
+                  op(applied(t, r), QStringLiteral("url-query-build")))
+              == t,
+          "url query newline key round trip");
 
     // Flatten JSON.
     t = QStringLiteral(

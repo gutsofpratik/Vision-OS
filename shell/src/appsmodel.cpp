@@ -1591,6 +1591,105 @@ bool AppsModel::showInFiles(const QString& exec) const {
         return true;
     return openPath(dir);
 }
+
+// --- Open at Login (batch1017 F9) ---
+static QString autostartDir1017(){
+    const QString cfg=qEnvironmentVariable("XDG_CONFIG_HOME");
+    return (cfg.isEmpty()?QDir::homePath()+QStringLiteral("/.config"):cfg)
+        +QStringLiteral("/autostart");
+}
+static bool desktopKey1017(const QString& content,const QString& key,
+                           QString* value){
+    bool inEntry=false;
+    for(const QString& line:content.split(QLatin1Char('\n'))){
+        const QString t=line.trimmed();
+        if(t.startsWith(QLatin1Char('['))){
+            inEntry=t==QStringLiteral("[Desktop Entry]"); continue; }
+        if(!inEntry) continue;
+        const int eq=t.indexOf(QLatin1Char('='));
+        if(eq>0&&t.left(eq).trimmed()==key){
+            if(value)*value=t.mid(eq+1).trimmed();
+            return true; }
+    }
+    return false;
+}
+static QString setDesktopKeys1017(QString content,bool on){
+    // Replace/append Hidden + X-GNOME-Autostart-enabled inside
+    // [Desktop Entry] only (Settings backend grammar).
+    QStringList lines=content.split(QLatin1Char('\n'));
+    const QPair<QString,QString> keys[2]={
+        {QStringLiteral("Hidden"),on?QStringLiteral("false"):QStringLiteral("true")},
+        {QStringLiteral("X-GNOME-Autostart-enabled"),
+         on?QStringLiteral("true"):QStringLiteral("false")}};
+    for(const auto& kv:keys){
+        bool inEntry=false,done=false; int entryEnd=-1;
+        for(int i=0;i<lines.size();++i){
+            const QString t=lines[i].trimmed();
+            if(t.startsWith(QLatin1Char('['))){
+                if(inEntry&&entryEnd<0)entryEnd=i;
+                inEntry=t==QStringLiteral("[Desktop Entry]"); continue; }
+            if(!inEntry)continue;
+            const int eq=t.indexOf(QLatin1Char('='));
+            if(eq>0&&t.left(eq).trimmed()==kv.first){
+                lines[i]=kv.first+QLatin1Char('=')+kv.second; done=true; }
+        }
+        if(!done){
+            const QString add=kv.first+QLatin1Char('=')+kv.second;
+            if(entryEnd>=0)lines.insert(entryEnd,add);
+            else lines.append(add);
+        }
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+static bool autostartEnabled1017(const QString& path){
+    QFile f(path); if(!f.open(QIODevice::ReadOnly))return false;
+    const QString c=QString::fromUtf8(f.read(262144));
+    QString v;
+    if(desktopKey1017(c,QStringLiteral("Hidden"),&v)
+            &&v.compare(QStringLiteral("true"),Qt::CaseInsensitive)==0)
+        return false;
+    if(desktopKey1017(c,QStringLiteral("X-GNOME-Autostart-enabled"),&v)
+            &&v.compare(QStringLiteral("false"),Qt::CaseInsensitive)==0)
+        return false;
+    return true;
+}
+bool AppsModel::opensAtLogin(const QString& exec) const {
+    const int i=appIndexForExec(exec); if(i<0)return false;
+    const QString id=QFileInfo(m_apps[i].desktopPath).fileName();
+    if(id.isEmpty()||id.contains(QLatin1Char('/')))return false;
+    const QString user=autostartDir1017()+QLatin1Char('/')+id;
+    if(QFileInfo::exists(user))return autostartEnabled1017(user);
+    // System autostart counts until a user override hides it.
+    for(const QString& d:QStandardPaths::standardLocations(
+            QStandardPaths::GenericConfigLocation)){
+        const QString sys=d+QStringLiteral("/autostart/")+id;
+        if(sys!=user&&QFileInfo::exists(sys))
+            return autostartEnabled1017(sys);
+    }
+    return false;
+}
+bool AppsModel::setOpensAtLogin(const QString& exec,bool on){
+    const int i=appIndexForExec(exec); if(i<0)return false;
+    const QString src=m_apps[i].desktopPath;
+    const QString id=QFileInfo(src).fileName();
+    if(id.isEmpty()||id.contains(QLatin1Char('/'))
+            ||!id.endsWith(QStringLiteral(".desktop")))return false;
+    const QString dir=autostartDir1017();
+    const QString dest=dir+QLatin1Char('/')+id;
+    QString content;
+    QFile in(QFileInfo::exists(dest)?dest:src);
+    if(!in.open(QIODevice::ReadOnly))return false;
+    content=QString::fromUtf8(in.read(262144)); in.close();
+    if(!content.contains(QStringLiteral("[Desktop Entry]")))return false;
+    if(!QDir().mkpath(dir))return false;
+    QFile out(dest);
+    if(!out.open(QIODevice::WriteOnly|QIODevice::Truncate))return false;
+    const QByteArray bytes=setDesktopKeys1017(content,on).toUtf8();
+    if(out.write(bytes)!=bytes.size())return false;
+    out.close();
+    return opensAtLogin(exec)==on; // re-read confirm, never claim
+}
+
 QVariantList AppsModel::downloadsItems(int limit) const {
     QVariantList out;
     const QString dir=QStandardPaths::writableLocation(
@@ -1753,6 +1852,8 @@ QVariantList AppsModel::dock() const {
         out.push_back(QVariantMap{{QStringLiteral("name"),p.app->name},
             {QStringLiteral("exec"),p.app->exec},{QStringLiteral("icon"),p.app->icon},
             {QStringLiteral("running"),running.contains(p.bin)},
+            {QStringLiteral("desktopId"),
+             QFileInfo(p.app->desktopPath).completeBaseName()},
             {QStringLiteral("recent"),p.recent}});
     m_dockCache = out; m_dockDirty = false;
     return out;

@@ -3,6 +3,7 @@
 #include "ocr.h"
 #include "languages.h"
 #include "speech.h"
+#include "glasswallpaper.h"
 #include <QClipboard>
 #include <QMimeData>
 #include <QDateTime>
@@ -5250,9 +5251,30 @@ QString dictationLangName(const QString& lang) {
     if (code == QStringLiteral("mr")) return QStringLiteral("Marathi");
     return QStringLiteral("English");
 }
+// Security batch1020: Settings Privacy > Microphone master OFF
+// must stop Translate dictation too. Settings enforces the
+// master switch only against the flatpak permission ledger
+// (devices/microphone); native Translate never read it, so a
+// mic tap spawned pw-record and captured the microphone
+// directly, bypassing the portal (batch915 gated Voice Memos
+// only). Mirror Settings' privacyMasterOn() exactly: shared
+// store first, legacy Settings-local copy second, default on.
+bool microphoneMasterOn() {
+    const QString key = QStringLiteral(
+        "customize/privacy-cap-allow-apps-to-request-app-microphone");
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v.toBool();
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                       + key.mid(10),
+                   true)
+        .toBool();
+}
 } // namespace
 bool TranslateBackend::dictationAvailable() const {
-    return !trustedTranslateTool(
+    return microphoneMasterOn()
+        && !trustedTranslateTool(
                 GlassDictation::recorderCandidate()).isEmpty()
         && !trustedTranslateTool(
                 GlassDictation::recogniserCandidate()).isEmpty()
@@ -5290,6 +5312,11 @@ bool TranslateBackend::startDictation(const QString& lang) {
         emit dictationChanged();
         return false;
     };
+    if (!microphoneMasterOn())
+        // Master OFF: no tool lookup, no wav, no capture.
+        return refuse(tr("Microphone is off in Settings, so "
+                         "Translate can't dictate. Turn it on in "
+                         "Settings, under Privacy, then try again."));
     const QString recorder = trustedTranslateTool(
         GlassDictation::recorderCandidate());
     const QString recogniser = trustedTranslateTool(

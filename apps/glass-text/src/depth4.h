@@ -515,6 +515,39 @@ inline EditResult reverseWords(const QString& text, int selStart,
 }
 
 // ---- converters -------------------------------------------------------
+// Backend batch1048: a decoded field that cannot survive the
+// plain "key = value" line shape -- a newline/CR (it would
+// become extra lines build reads as invented parameters), an
+// '=' inside a key (build would split the key there), edge
+// whitespace (build trims it away), or a field that itself
+// looks JSON-quoted (build would unquote it) -- is shown
+// JSON-quoted, the same one-leaf-per-line device jsonScalar
+// uses below, and urlQueryBuild unquotes it. Plain fields
+// stay plain, so ordinary queries read exactly as before and
+// parse -> build round-trips every parameter faithfully.
+inline QString quoteQueryField(const QString& s, bool isKey) {
+    const bool needs = s.contains(QLatin1Char('\n'))
+        || s.contains(QLatin1Char('\r')) || s != s.trimmed()
+        || (isKey && s.contains(QLatin1Char('=')))
+        || (s.size() >= 2 && s.startsWith(QLatin1Char('"'))
+            && s.endsWith(QLatin1Char('"')));
+    if (!needs) return s;
+    const QString quoted = QString::fromUtf8(
+        QJsonDocument(QJsonArray{s}).toJson(QJsonDocument::Compact));
+    return quoted.mid(1, quoted.size() - 2);
+}
+inline QString unquoteQueryField(const QString& s) {
+    if (s.size() < 2 || !s.startsWith(QLatin1Char('"'))
+        || !s.endsWith(QLatin1Char('"')))
+        return s;
+    const QJsonDocument doc = QJsonDocument::fromJson(
+        (QLatin1Char('[') + s + QLatin1Char(']')).toUtf8());
+    if (!doc.isArray() || doc.array().size() != 1
+        || !doc.array().first().isString())
+        return s; // quoted-looking but not JSON: keep verbatim
+    return doc.array().first().toString();
+}
+
 // URL or bare query string -> one "key = value" line per
 // parameter, percent- and +-decoded, duplicates kept in order.
 inline EditResult urlQueryParse(const QString& text, int selStart,
@@ -546,7 +579,9 @@ inline EditResult urlQueryParse(const QString& text, int selStart,
         const QString value =
             eq < 0 ? QString() : decode(pair.mid(eq + 1));
         if (key.isEmpty()) continue;
-        lines.append(key + QStringLiteral(" = ") + value);
+        lines.append(quoteQueryField(key, true)
+                     + QStringLiteral(" = ")
+                     + quoteQueryField(value, false));
     }
     if (lines.isEmpty()) {
         r.ok = false;
@@ -571,7 +606,21 @@ inline EditResult urlQueryBuild(const QString& text, int selStart,
     for (int i = 0; i < lines.size(); i++) {
         const QString line = lines[i].trimmed();
         if (line.isEmpty()) continue;
-        int at = int(line.indexOf(QLatin1Char('=')));
+        // A JSON-quoted key may itself contain '=' (batch1048):
+        // its closing quote, not the first '=', ends the key.
+        int at = -1;
+        if (line.startsWith(QLatin1Char('"'))) {
+            for (int j = 1; j < line.size(); j++) {
+                if (line[j] == QLatin1Char('\\')) { j++; continue; }
+                if (line[j] != QLatin1Char('"')) continue;
+                const QString rest = line.mid(j + 1).trimmed();
+                if (rest.startsWith(QLatin1Char('='))
+                    || rest.startsWith(QLatin1Char('\t')))
+                    at = int(line.size() - rest.size());
+                break;
+            }
+        }
+        if (at < 0) at = int(line.indexOf(QLatin1Char('=')));
         if (at < 0) at = int(line.indexOf(QLatin1Char('\t')));
         if (at < 0) {
             r.ok = false;
@@ -580,8 +629,10 @@ inline EditResult urlQueryBuild(const QString& text, int selStart,
                           .arg(i + 1);
             return r;
         }
-        const QString key = line.left(at).trimmed();
-        const QString value = line.mid(at + 1).trimmed();
+        const QString key =
+            unquoteQueryField(line.left(at).trimmed());
+        const QString value =
+            unquoteQueryField(line.mid(at + 1).trimmed());
         if (key.isEmpty()) {
             r.ok = false;
             r.error = QStringLiteral("line %1 has an empty key")

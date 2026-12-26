@@ -542,6 +542,12 @@ GlassWindow {
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
     // Resident reopen deep link (Dock Trash/Downloads while
+        onOpenInNewTab: (kind, value) => {
+            win.newTab()
+            if (kind === "path") win.activeModel.navigate(value)
+            else if (kind === "tag") win.activeModel.showTag(value)
+            else if (kind === "saved")
+                win.activeModel.showSavedSearch(value) }
     // Files is resident-hidden): navigate the existing
     // window instead of spawning a second Files process.
     function openResidentLocation(loc) {

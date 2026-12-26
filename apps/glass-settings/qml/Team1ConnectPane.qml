@@ -160,12 +160,22 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
     property string forgetWifiUuid: ""
     property string btDeviceAddress: ""
     property string btDeviceName: ""
+    // Batch1027 F2: net-iface rows/actions read the PRIMARY
+    // connection (networkInfo.device); remember which interface
+    // was tapped so a secondary page can never act on it silently.
+    property string selectedIface: ""
+    readonly property bool ifaceIsPrimary:
+        root.selectedIface.length > 0
+        && root.selectedIface
+           === root.mapVal(Backend.networkInfo, "device")
     function goSub(title, target) {
         if (target === "help") { Backend.openHelp(); return }
         if (target === "renew-dhcp") { Backend.renewDhcpLease(); return }
         if (target === "service-inactive") {
+            if (root.sub === "net-iface" && !root.ifaceIsPrimary) return
             Backend.deactivatePrimaryService(); return }
         if (target === "service-delete") {
+            if (root.sub === "net-iface" && !root.ifaceIsPrimary) return
             serviceDeleteDialog.open(); return }
         if (target === "forget-joined") {
             root.forgetWifiName =
@@ -250,6 +260,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     && root.contentHeight > 200) {
                 root._firstPaintDone = true
                 root.refreshReal() } } }
+    // Batch1027 F5: a refresh dropped by the 120 ms throttle is
+    // retried once the window passes, for the then-current pane/sub.
+    Timer { id: refreshTrailing; interval: 130; repeat: false
+            onTriggered: root.refreshReal() }
     function refreshReal() {
         if (!root.visible) return
         if (!root._firstPaintDone && root.contentHeight <= 200)
@@ -261,7 +275,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // select lag). One refresh per 120 ms is plenty: the
         // pane/sub it reads cannot legitimately change faster.
         var nowMs = Date.now()
-        if (nowMs - root._lastRefreshMs < 120) return
+        if (nowMs - root._lastRefreshMs < 120) {
+            refreshTrailing.restart(); return }
         root._lastRefreshMs = nowMs
         if (root.sub === "wifi-known"
                 || root.sub === "wifi-advanced")
@@ -378,13 +393,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
-        Keys.onDownPressed: if (pk.options.length > 0)
-            pk.picked(pk.options[
-                (pk.options.indexOf(pk.value) + 1) % pk.options.length])
-        Keys.onUpPressed: if (pk.options.length > 0)
-            pk.picked(pk.options[
-                (pk.options.indexOf(pk.value) - 1 + pk.options.length)
-                % pk.options.length])
+        // Batch1027 F4: arrows open the popup (mac grammar); they
+        // never commit a settings change sight-unseen.
+        Keys.onDownPressed: pk.openMenu()
+        Keys.onUpPressed: pk.openMenu()
         Accessible.role: Accessible.ComboBox
         Accessible.name: pk.label.length > 0
             ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
@@ -1600,7 +1612,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         signal navClicked(string title, string target)
         width: parent ? parent.width : 520
         spacing: Theme.sectionHeaderGap
-        Text { visible: sec.title.length > 0
+        Text { textFormat: Text.PlainText; visible: sec.title.length > 0
                // split/join: replace() substitutes only the
                // first {app} and expands $-patterns in ctx
                // (batch507 F3).
@@ -1683,10 +1695,20 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // Subpage title (mac grammar: no in-content back button;
         // top chevron / sidebar re-click pop the subpage)
         Row { visible: root.sub.length > 0; spacing: 10
-            Text { text: root.subTitle; color: Theme.text
+            Text { textFormat: Text.PlainText; text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
                    anchors.verticalCenter: parent.verticalCenter } }
+        // Batch1027 F2 honest labelling: secondary interface page.
+        Text { textFormat: Text.PlainText; visible: root.sub === "net-iface" && !root.ifaceIsPrimary
+               width: parent.width; wrapMode: Text.WordWrap
+               leftPadding: 14; rightPadding: 14
+               text: qsTr("The rows below show the primary connection (%1 on %2), not %3, so they are disabled here. Open %2 to change or delete that service.")
+                   .arg(root.mapVal(Backend.networkInfo, "connection") || qsTr("unknown"))
+                   .arg(root.mapVal(Backend.networkInfo, "device") || qsTr("unknown"))
+                   .arg(root.selectedIface)
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead }
         // Hero control card (video 19:03): description + toggle
         // top-right in the FIRST card; status dot underneath.
         // Other panes get no hero — header title appears once.
@@ -1715,13 +1737,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
-                        Text { text: root.pane; color: Theme.text
+                        Text { textFormat: Text.PlainText; text: root.pane; color: Theme.text
                                width: parent.width
                                elide: Text.ElideRight
                                font.family: Theme.font
                                font.pixelSize: Theme.title3
                                font.weight: Font.DemiBold }
-                        Text { width: parent.width
+                        Text { textFormat: Text.PlainText; width: parent.width
                                wrapMode: Text.WordWrap
                                text: root.pane === "Wi-Fi"
                                    ? qsTr("Set up Wi-Fi to wirelessly connect this computer to the internet. Turn on Wi-Fi, then choose a network to join.")
@@ -1751,7 +1773,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     ? Backend.wifiEnabled
                                     : Backend.bluetoothPowered)
                                ? "#30d158" : Theme.danger }
-                    Text { text: root.pane === "Wi-Fi"
+                    Text { textFormat: Text.PlainText; text: root.pane === "Wi-Fi"
                                ? (!Backend.wifiStateKnown
                                   ? qsTr("Wi-Fi is unavailable")
                                   : Backend.wifiEnabled
@@ -1780,14 +1802,14 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Column { visible: root.pane === "Wi-Fi" && root.sub.length === 0
                  width: parent.width; spacing: 6
             id: wifiLive
-            Text { text: qsTr("Nearby Networks"); color: Theme.muted
+            Text { textFormat: Text.PlainText; text: qsTr("Nearby Networks"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14 }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: wifiCol.implicitHeight
                 Column { id: wifiCol; width: parent.width
-                    Text { visible: Backend.wifiNetworks.length === 0
+                    Text { textFormat: Text.PlainText; visible: Backend.wifiNetworks.length === 0
                         width: parent.width; leftPadding: 14
                         rightPadding: 14; wrapMode: Text.WordWrap
                         topPadding: 14; bottomPadding: 14
@@ -1812,7 +1834,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     spacing: 1
                                     // SSID is radio-untrusted
                                     // (batch706): PlainText.
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                         textFormat: Text.PlainText
                                         elide: Text.ElideRight
                                         text: net.modelData.ssid.length > 0
@@ -1823,7 +1845,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                         font.pixelSize: Theme.fontSize
                                         font.weight: net.modelData.inUse
                                             ? Font.DemiBold : Font.Normal }
-                                    Text { width: parent.width
+                                    Text { textFormat: Text.PlainText; width: parent.width
                                         elide: Text.ElideRight
                                         text: qsTr("Signal %1%").arg(net.modelData.signal)
                                             + (net.modelData.secured
@@ -1854,6 +1876,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                               ? Theme.muted : Theme.dangerText }
                                     GlassButton {
                                         visible: net.modelData.ssid.length > 0
+                                        accessibleName: qsTr("%1 %2")
+                                            .arg(net.modelData.inUse ? qsTr("Disconnect from") : qsTr("Join"))
+                                            .arg(net.modelData.ssid)
                                         label: net.modelData.inUse
                                             ? qsTr("Disconnect") : qsTr("Join…")
                                         enabled: !Backend.wifiBusy
@@ -1867,6 +1892,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                                     net.modelData.secured
                                                 joinSheet.open() } } }
                                     GlassButton { label: qsTr("Details…")
+                                        // F1: wifi-details acts on the
+                                        // joined network only.
+                                        visible: net.modelData.inUse
+                                        accessibleName: qsTr("Details for %1").arg(net.modelData.ssid)
                                         onClicked: root.goSub(
                                             net.modelData.ssid.length > 0
                                                 ? net.modelData.ssid
@@ -1899,37 +1928,42 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                  sourceComponent: Component {
         Column { visible: root.sub === "join-other"
                  width: parent.width; spacing: 10
-            Row { spacing: 8
-                Rectangle { width: 240; height: 32; radius: 16
+            function joinOther() { otherJoin.clicked() }
+            Flow { width: parent.width; spacing: 8
+                Rectangle { width: Math.min(240, parent.width); height: 32; radius: 16
                     color: Theme.capsule; border.width: 1
                     border.color: ssidInput.activeFocus ? Theme.focusRing
                                                          : Theme.hairline
                     TextInput { id: ssidInput; anchors.fill: parent
                         anchors.leftMargin: 10; anchors.rightMargin: 10
                         verticalAlignment: TextInput.AlignVCenter; clip: true
+                        Accessible.name: qsTr("Network name")
+                        onAccepted: joinOther()
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    Text { visible: ssidInput.text.length === 0
+                    Text { textFormat: Text.PlainText; visible: ssidInput.text.length === 0
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Network name"); color: Theme.muted
                         font.family: Theme.font; font.pixelSize: Theme.fontSize } }
-                Rectangle { width: 200; height: 32; radius: 16
+                Rectangle { width: Math.min(200, parent.width); height: 32; radius: 16
                     color: Theme.capsule; border.width: 1
                     border.color: otherPw.activeFocus ? Theme.focusRing
                                                        : Theme.hairline
                     TextInput { id: otherPw; anchors.fill: parent
                         anchors.leftMargin: 10; anchors.rightMargin: 10
                         verticalAlignment: TextInput.AlignVCenter; clip: true
+                        Accessible.name: qsTr("Password")
+                        onAccepted: joinOther()
                         echoMode: TextInput.Password
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    Text { visible: otherPw.text.length === 0
+                    Text { textFormat: Text.PlainText; visible: otherPw.text.length === 0
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Password"); color: Theme.muted
                         font.family: Theme.font; font.pixelSize: Theme.fontSize } }
-                GlassButton { label: qsTr("Join"); primary: true
+                GlassButton { id: otherJoin; label: qsTr("Join"); primary: true
                     enabled: !Backend.wifiBusy && ssidInput.text.length > 0
                     onClicked: {
                         Backend.connectWifiOptions(ssidInput.text,
@@ -1967,7 +2001,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     readonly property var devices:
                         Array.from(Backend.bluetoothDevices)
                             .filter(d => d.paired === btSec.modelData.paired)
-                    Text { text: btSec.modelData.title; color: Theme.muted
+                    Text { textFormat: Text.PlainText; text: btSec.modelData.title; color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold; leftPadding: 14 }
@@ -1975,7 +2009,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         color: Theme.grouped; border.color: Theme.separator
                         border.width: 1; implicitHeight: btCol.implicitHeight
                         Column { id: btCol; width: parent.width
-                            Text { visible: btSec.devices.length === 0
+                            Text { textFormat: Text.PlainText; visible: btSec.devices.length === 0
                                 width: parent.width; leftPadding: 14
                                 rightPadding: 14; wrapMode: Text.WordWrap
                                 topPadding: 14; bottomPadding: 14
@@ -2026,6 +2060,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                         GlassButton {
                                             visible: dev.modelData.connected
                                             label: qsTr("Disconnect")
+                                            accessibleName: qsTr("Disconnect %1").arg(dev.modelData.name)
                                             enabled: !Backend.bluetoothBusy
                                             onClicked: Backend.bluetoothDeviceAction(
                                                 "disconnect", dev.modelData.address) }
@@ -2033,18 +2068,21 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                             visible: !dev.modelData.connected
                                                      && dev.modelData.paired
                                             label: qsTr("Connect")
+                                            accessibleName: qsTr("Connect %1").arg(dev.modelData.name)
                                             enabled: !Backend.bluetoothBusy
                                             onClicked: Backend.bluetoothDeviceAction(
                                                 "connect", dev.modelData.address) }
                                         GlassButton {
                                             visible: !dev.modelData.paired
                                             label: qsTr("Pair")
+                                            accessibleName: qsTr("Pair %1").arg(dev.modelData.name)
                                             enabled: !Backend.bluetoothBusy
                                             onClicked: Backend.bluetoothDeviceAction(
                                                 "pair", dev.modelData.address) }
                                         GlassButton {
                                             visible: dev.modelData.paired
                                             label: qsTr("Forget…")
+                                            accessibleName: qsTr("Forget %1").arg(dev.modelData.name)
                                             enabled: !Backend.bluetoothBusy
                                             onClicked: {
                                                 root.forgetName =
@@ -2053,6 +2091,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                                     dev.modelData.address
                                                 forgetDialog.open() } }
                                         GlassButton { label: qsTr("Details…")
+                                            accessibleName: qsTr("Details for %1").arg(dev.modelData.name)
                                             onClicked: {
                                                 root.btDeviceAddress =
                                                     dev.modelData.address
@@ -2088,14 +2127,14 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                  sourceComponent: Component {
         Column { visible: root.pane === "Network" && root.sub.length === 0
                  width: parent.width; spacing: 6
-            Text { text: qsTr("Interfaces"); color: Theme.muted
+            Text { textFormat: Text.PlainText; text: qsTr("Interfaces"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14 }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: ifaceCol.implicitHeight
                 Column { id: ifaceCol; width: parent.width
-                    Text { visible: root.visibleInterfaces.length === 0
+                    Text { textFormat: Text.PlainText; visible: root.visibleInterfaces.length === 0
                         width: parent.width; leftPadding: 14
                         rightPadding: 14; topPadding: 14
                         bottomPadding: 14; wrapMode: Text.WordWrap
@@ -2112,7 +2151,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                             Keys.onSpacePressed: iface.activate()
                             Keys.onReturnPressed: iface.activate()
                             Keys.onEnterPressed: iface.activate()
-                            function activate() { root.goSub(
+                            function activate() {
+                                root.selectedIface = iface.modelData.name
+                                root.goSub(
                                 iface.modelData.kind + " · "
                                     + iface.modelData.name,
                                 "net-iface") }
@@ -2147,12 +2188,12 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.rightMargin: 40
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
-                                Text { text: iface.modelData.kind
+                                Text { textFormat: Text.PlainText; text: iface.modelData.kind
                                        width: parent.width
                                        elide: Text.ElideRight
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                        elide: Text.ElideRight
                                        text: iface.modelData.name + " · "
                                            + (iface.modelData.state.length > 0
@@ -2193,7 +2234,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         Column { visible: root.sub === "wifi-known"
                  width: parent.width; spacing: 6
             Row { width: parent.width
-                Text { text: qsTr("Known Networks"); color: Theme.muted
+                Text { textFormat: Text.PlainText; text: qsTr("Known Networks"); color: Theme.muted
                        width: parent.width - knownRefresh.width
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead
@@ -2208,7 +2249,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: knownCol.implicitHeight
                 Column { id: knownCol; width: parent.width
-                    Text { visible: Backend.knownWifiNetworks.length === 0
+                    Text { textFormat: Text.PlainText; visible: Backend.knownWifiNetworks.length === 0
                         width: parent.width; leftPadding: 14
                         rightPadding: 14; topPadding: 14; bottomPadding: 14
                         wrapMode: Text.WordWrap
@@ -2541,13 +2582,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                        elide: Text.ElideRight
                                        text: fwApp.modelData.app
                                        color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
-                                Text { width: parent.width
+                                Text { textFormat: Text.PlainText; width: parent.width
                                        elide: Text.ElideRight
                                        text: qsTr("Port %1/%2 · %3")
                                            .arg(fwApp.modelData.port)
@@ -2587,6 +2628,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             BackendError { message: Backend.firewallError } }
                  } }
         // Manual DNS editor: prefilled from the active profile's
+                                    accessibleName: qsTr("Copy password for %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
         // ipv4.dns each time the subpage opens; Apply writes the
         // profile + reapplies the device (Backend.setDnsServers).
         // Lazy section (Dec 23 open-lag round 2): created
@@ -2595,6 +2637,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                  visible: root.sub === "dns"
                  asynchronous: true
                  property bool keep: false
+                                    accessibleName: qsTr("Forget %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
                  active: visible || keep
                  onLoaded: keep = true
                  sourceComponent: Component {
@@ -2888,6 +2931,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
     // Destructive + live: confirm before deleting a saved profile.
     // Destructive + live: confirm before deleting the profile.
     GlassDialog { id: serviceDeleteDialog; destructive: true
+        Repeater { model: root.sections
+            delegate: T1Section { id: s
+                enabled: !(root.sub === "net-iface" && !root.ifaceIsPrimary)
+                required property var modelData
+                title: s.modelData[0]; rows: s.modelData[1]
+                ctx: root.subTitle
+                onNavClicked: (t, tg) => root.goSub(t, tg) } }
         title: qsTr("Delete “%1”?").arg(
             root.mapVal(Backend.networkInfo, "connection") || "")
         message: qsTr("This saved NetworkManager profile is removed and the connection drops. You can add the service again later.")

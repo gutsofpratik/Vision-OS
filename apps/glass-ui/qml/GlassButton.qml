@@ -10,6 +10,8 @@ import QtQuick
 Rectangle {
     id: root
     property string label: ""
+    // AT name when the visible label repeats per row (batch1027 F9).
+    property string accessibleName: label
     // AT name when the visible label alone is ambiguous
     // (e.g. one Remove per ACL principal, batch772).
     property string accessibleName: ""
@@ -118,7 +120,7 @@ Rectangle {
                 x: Theme.specularInset; y: root.height - 2
                 width: root._rimW
                 height: 1; radius: 0.5; color: Theme.rimBottom }
-    Text { id: text; anchors.centerIn: parent; text: root.label
+    Text { textFormat: Text.PlainText; id: text; anchors.centerIn: parent; text: root.label
            width: Math.max(0, Math.min(implicitWidth, root.width - 16))
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            color: root.labelColor.a > 0 ? root.labelColor

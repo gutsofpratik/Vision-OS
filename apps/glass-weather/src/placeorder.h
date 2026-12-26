@@ -25,7 +25,9 @@ bool movePlace(QVariantList& places, int& selected, int from, int to);
 // Place nickname ("Home", "Office"): stored beside the geocoded
 // name, never replacing it, so forecasts/alerts keyed by
 // coordinates and the original name survive a rename. Empty
-// nickname clears it. Trimmed, capped at 40 characters. Returns
+// nickname clears it. Cleaned (whitespace collapsed, control/
+// bidi/invisible dropped) and capped at 40 units without
+// splitting a grapheme (batch1043). Returns
 // false for an out-of-range index or an unchanged nickname.
 bool renamePlace(QVariantList& places, int index,
                  const QString& nickname);

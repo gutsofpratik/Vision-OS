@@ -1150,7 +1150,9 @@ Window {
                                 win.launchEntry(cell.modelData) } } }
                 }
                 GlassScrollBar { target: grid
-                    anchors.right: parent.right
+                    surfaceName: qsTr("Launcher scroll bar")
+                    anchors.right: Qt.application.layoutDirection === Qt.RightToLeft ? undefined : parent.right
+                    anchors.left: Qt.application.layoutDirection === Qt.RightToLeft ? parent.left : undefined
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
                 Text { textFormat: Text.PlainText; anchors.centerIn: parent

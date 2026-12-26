@@ -1080,6 +1080,7 @@ GlassWindow {
                     onEntered: win.pokeChrome()
                     onPositionChanged: win.pokeChrome() }
         Row { id: capsuleRow; spacing: 4
+              LayoutMirroring.enabled: win.rtl
               anchors.right: parent.right; anchors.rightMargin: 6
               anchors.verticalCenter: parent.verticalCenter
             Text { textFormat: Text.PlainText; visible: win.statusText.length > 0
@@ -1245,10 +1246,12 @@ GlassWindow {
             ToolBtn { fg: win.capsuleText; icon: "plus"; label: qsTr("New tab (Ctrl+T)")
                       onClicked: win.newTab() }
             ToolBtn { fg: win.capsuleText; glyph: "split-right"; label: qsTr("Split right (Ctrl+Shift+D)")
-                      enabled: !!win.tab && win.tab.panes.length < 4
+                      disabledReason: qsTr("Maximum of 4 panes")
+                      live: !!win.tab && win.tab.panes.length < 4
                       onClicked: win.splitPane("right") }
             ToolBtn { fg: win.capsuleText; glyph: "split-below"; label: qsTr("Split below (Ctrl+Shift+E)")
-                      enabled: !!win.tab && win.tab.panes.length < 4
+                      disabledReason: qsTr("Maximum of 4 panes")
+                      live: !!win.tab && win.tab.panes.length < 4
                       onClicked: win.splitPane("below") }
             ToolBtn { visible: win.tab && win.tab.panes.length > 1
                       fg: win.capsuleText
@@ -1265,7 +1268,8 @@ GlassWindow {
                                        findField.forceActiveFocus()
                                    else win.focusActive() } }
             ToolBtn { fg: win.capsuleText; icon: "users"; label: qsTr("Broadcast input to all panes")
-                      enabled: !!win.tab && win.tab.panes.length > 1
+                      disabledReason: qsTr("Split a pane first")
+                      live: !!win.tab && win.tab.panes.length > 1
                       checkable: true; selected: win.broadcast
                       onClicked: win.broadcast = !win.broadcast }
             ToolBtn { fg: win.capsuleText; icon: "save"; label: qsTr("Save transcript (Ctrl+Shift+S)")
@@ -1419,7 +1423,9 @@ GlassWindow {
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
-                          enabled: win.fontSize > 11
+                          disabledReason: qsTr("Minimum text size")
+                          focusFallback: "sibling"
+                          live: win.fontSize > 11
                           onClicked: win.setFontSize(win.fontSize - 1) }
                 Text { textFormat: Text.PlainText; text: win.fontSize; width: 28
                        horizontalAlignment: Text.AlignHCenter
@@ -1427,7 +1433,9 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "plus"; label: qsTr("Larger text (Ctrl++)")
-                          enabled: win.fontSize < 18
+                          disabledReason: qsTr("Maximum text size")
+                          focusFallback: "sibling"
+                          live: win.fontSize < 18
                           onClicked: win.setFontSize(win.fontSize + 1) } }
             Row { spacing: 8
                 Text { textFormat: Text.PlainText; text: qsTr("Font"); width: 76
@@ -1577,6 +1585,7 @@ GlassWindow {
                 color: win.panelBg
                 border.color: win.panelHairline; border.width: 1
         Row { id: findRow; anchors.centerIn: parent; spacing: 6
+            LayoutMirroring.enabled: win.rtl
             GlassTextField { id: findField; width: 240
                              placeholder: qsTr("Find in transcript")
                              anchors.verticalCenter: parent.verticalCenter
@@ -1587,9 +1596,9 @@ GlassWindow {
                    text: win.findStatus; color: win.panelMuted
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    anchors.verticalCenter: parent.verticalCenter }
-            ToolBtn { fg: win.panelText; icon: "chevron-left"; label: qsTr("Previous match")
+            ToolBtn { fg: win.panelText; icon: win.rtl ? "chevron-right" : "chevron-left"; label: qsTr("Previous match")
                       onClicked: win.findStep(-1) }
-            ToolBtn { fg: win.panelText; icon: "chevron-right"; label: qsTr("Next match")
+            ToolBtn { fg: win.panelText; icon: win.rtl ? "chevron-left" : "chevron-right"; label: qsTr("Next match")
                       onClicked: win.findStep(1) }
             ToolBtn { fg: win.panelText; icon: "x"; label: qsTr("Close find")
                       onClicked: { win.findOpen = false
@@ -1603,7 +1612,8 @@ GlassWindow {
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.fadeMs } }
                 width: Math.min(tipLabel.implicitWidth + 20, 280)
-                height: 24; radius: 12
+                height: Math.max(24, tipLabel.implicitHeight + 10)
+                radius: Math.min(12, height / 2)
                 x: Math.max(8, Math.min(win.width - width - 8,
                                         win.tipX - width / 2))
                 y: Math.max(8, Math.min(win.height - height - 8,
@@ -1615,7 +1625,9 @@ GlassWindow {
                       function onHeightChanged() { win.tipShown = false } }
         Text { textFormat: Text.PlainText; id: tipLabel; anchors.centerIn: parent
                width: Math.min(implicitWidth, 260)
-               elide: Text.ElideRight
+               textFormat: Text.PlainText
+               wrapMode: Text.Wrap
+               horizontalAlignment: Text.AlignHCenter
                text: toolTip.opacity > 0.01 ? win.tipText : ""
                color: win.panelText; font.family: Theme.font
                font.pixelSize: Theme.callout } }
