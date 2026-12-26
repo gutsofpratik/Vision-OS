@@ -56,9 +56,7 @@ Item {
             textFormat: Text.PlainText
             id: label
             anchors.centerIn: parent
-            textFormat: Text.PlainText
-            textFormat: Text.PlainText
-            text: root.text; textFormat: Text.PlainText
+            text: root.text
             color: Theme.text
             font.family: Theme.font
             font.pixelSize: 11

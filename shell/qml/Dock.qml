@@ -2853,7 +2853,6 @@ Window {
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxItem.modelData.label
-                           textFormat: Text.PlainText
                            color: ctxItem.modelData.enabled !== false
                                   && (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
@@ -2972,7 +2971,6 @@ Window {
                                elide: Text.ElideRight
                                maximumLineCount: 2
                                wrapMode: Text.Wrap
-                               textFormat: Text.PlainText
                                text: card.modelData.caption
                                      || win.previewName
                                color: cardHover.hovered
@@ -3126,7 +3124,6 @@ Window {
                                elide: Text.ElideMiddle
                                maximumLineCount: 2
                                wrapMode: Text.WrapAnywhere
-                               textFormat: Text.PlainText
                                text: stackItem.modelData.name
                                color: stackItemHover.hovered
                                       ? "white" : Theme.text

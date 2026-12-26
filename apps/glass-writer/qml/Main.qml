@@ -250,7 +250,7 @@ GlassWindow {
                 clipHelper.text = win.menuRecent
                 clipHelper.selectAll(); clipHelper.copy()
             } } }
-    TextEdit { id: clipHelper; visible: false }
+    TextEdit { id: clipHelper; visible: false; font.family: Theme.font }
 
     GlassPanel {
         anchors.top: parent.top; anchors.left: parent.left

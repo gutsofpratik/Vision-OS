@@ -1199,7 +1199,8 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 color: win.panelGlass
                 border.color: Theme.focusRing; border.width: 2
                 visible: moreStop.activeFocus
-                Text { anchors.right: parent.left; anchors.rightMargin: 8
+                Text { textFormat: Text.PlainText
+                       anchors.right: parent.left; anchors.rightMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: "Power and accessibility"; color: win.ink
                        font.family: Theme.font; font.pixelSize: Theme.callout } } }

@@ -1195,7 +1195,7 @@ GlassWindow {
     Rectangle { anchors.fill: parent; z: -2
                 radius: win.chromeActive ? Theme.windowRadius : 0
                 color: Theme.contentGlass }
-    Text { id: liveRegion; visible: false; text: win.liveMessage
+    Text { id: liveRegion; visible: false; text: win.liveMessage; font.family: Theme.font
            Accessible.role: Accessible.StaticText
            Accessible.name: win.liveMessage }
 

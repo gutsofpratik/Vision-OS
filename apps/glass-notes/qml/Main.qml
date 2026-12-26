@@ -1491,7 +1491,6 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: mrow.label
-               textFormat: Text.PlainText
                color: mrow.danger && mrow.enabledRow
                     ? Theme.dangerText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -2858,7 +2857,6 @@ GlassWindow {
                     width: Math.min(implicitWidth, editorPane.width - 80)
                     elide: Text.ElideRight
                     text: win.selectedNote(win.rev).title || qsTr("Untitled")
-                    textFormat: Text.PlainText
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                 Text { textFormat: Text.PlainText; anchors.horizontalCenter: parent.horizontalCenter

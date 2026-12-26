@@ -867,7 +867,7 @@ GlassWindow {
                     // VT grid is the display. Keys handler below
                     // accepts ordinary keys before insertion;
                     // composed text lands in onTextChanged.
-                    TextInput { id: cmd
+                    TextInput { id: cmd; font.family: Theme.font
                         anchors.fill: parent; z: 4
                         focus: true; color: "transparent"
                         selectionColor: "transparent"
@@ -1752,7 +1752,6 @@ GlassWindow {
                       function onHeightChanged() { win.tipShown = false } }
         Text { textFormat: Text.PlainText; id: tipLabel; anchors.centerIn: parent
                width: Math.min(implicitWidth, 260)
-               textFormat: Text.PlainText
                wrapMode: Text.Wrap
                horizontalAlignment: Text.AlignHCenter
                text: toolTip.opacity > 0.01 ? win.tipText : ""

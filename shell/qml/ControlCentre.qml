@@ -1533,7 +1533,7 @@ Window {
 
         Item { id: viewport; anchors.fill: parent; clip: true
             LayoutMirroring.enabled: win.rtl; LayoutMirroring.childrenInherit: true // batch892 F10
-            Text { textFormat: Text.PlainText; id: liveRegion; visible: false; text: win.announceText // batch892 F8 live region
+            Text { textFormat: Text.PlainText; id: liveRegion; visible: false; text: win.announceText; font.family: Theme.font // batch892 F8 live region
                 Accessible.role: Accessible.AlertMessage; Accessible.name: win.announceText }
             Keys.onPressed: event => { // batch892 F2 spatial + type-ahead (focused control handles first)
                 if (event.key === Qt.Key_Down) event.accepted = win.moveFocusSpatial(0, 1)

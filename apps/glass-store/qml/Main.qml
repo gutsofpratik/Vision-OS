@@ -2680,5 +2680,5 @@ GlassWindow {
                 win.askRemoveSource(app.name, app.url || "")
             else if (id === "remove") win.askRemoveApp(app)
         } }
-    TextEdit { id: clipHelper; visible: false; width: 1; height: 1 }
+    TextEdit { id: clipHelper; visible: false; width: 1; height: 1; font.family: Theme.font }
 }

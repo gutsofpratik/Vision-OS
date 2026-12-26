@@ -72,11 +72,9 @@ GlassWindow {
     Timer { id: typeTimer; interval: 800
             onTriggered: win.typeBuffer = "" }
     onSelectedKeyChanged: if (!win.reconciling) win.selectionNote = ""
-    // batch987 F9: usage colours from Theme tokens (Dark/Light/
-    // Tinted-dark-charcoal/Clear/ReduceTransparency/IncreaseContrast
-    // all flow through muted/off), never hardcoded greys.
-    readonly property color reservedColor: Theme.muted
-    readonly property color freeColor: Theme.off
+    // batch987 F9 + batch482: usage bar and legend share the
+    // Theme usage tokens (usageUsed/usageOther/usageFree), never
+    // hardcoded greys or divergent muted/off substitutes.
     Connections { target: Disks
         function onChanged() { win.reconcileSelection() } }
     // batch987 F8: never silently retarget to root/first volume.
@@ -1129,7 +1127,7 @@ GlassWindow {
                                     easing.type: Easing.BezierSpline
                                     easing.bezierCurve: [0.32, 0.72, 0, 1, 1, 1] } } }
                             Rectangle { height: parent.height
-                                color: win.reservedColor
+                                color: Theme.usageOther
                                 x: parent.width * (win.selected()
                                    ? Math.min(1, win.selected().usedFraction) : 0)
                                 width: win.selected()
@@ -1162,18 +1160,18 @@ GlassWindow {
                             Legend { width: parent.width < 480
                                             ? parent.width
                                             : parent.width / 3
-                                     dot: win.reservedColor
+                                     dot: Theme.usageOther
                                      label: qsTr("Reserved")
                                      value: win.selected()
                                             ? win.selected().otherText : "" }
                             Legend { width: parent.width < 480
                                             ? parent.width
                                             : parent.width / 3
-                                     dot: win.freeColor; label: qsTr("Free")
+                                     dot: Theme.usageFree; label: qsTr("Free")
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
-                        Text { visible: win.selected() !== null
-                               textFormat: Text.PlainText
+                        Text { textFormat: Text.PlainText
+                               visible: win.selected() !== null
                                         && !win.selected().mounted
                                width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font

@@ -550,7 +550,7 @@ GlassWindow {
         }
     }
 
-    Text { width: 1; height: 1; opacity: 0
+    Text { width: 1; height: 1; opacity: 0; font.family: Theme.font
            Accessible.role: Accessible.AlertMessage
            Accessible.name: win.announceText }
     // ---- full-bleed stage --------------------------------------------

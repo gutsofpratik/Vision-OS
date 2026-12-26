@@ -621,7 +621,6 @@ Window {
             width: stageFlick.width
             spacing: 10
             Text { textFormat: Text.PlainText; width: parent.width; text: qsTr("Stage")
-                   textFormat: Text.PlainText
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    color: win.stageMuted
@@ -634,7 +633,6 @@ Window {
                    visible: !win.stageRecent && !win.stageItems
                             && !win.stageWidgets
                    text: qsTr("Nothing shown — turn on recent apps, items or widgets in Settings.")
-                   textFormat: Text.PlainText
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    wrapMode: Text.WordWrap
@@ -650,7 +648,6 @@ Window {
                 Text { textFormat: Text.PlainText; width: parent.width
                        visible: win.stageRecents.length === 0
                        text: qsTr("No recent apps yet")
-                       textFormat: Text.PlainText
                        Accessible.role: Accessible.StaticText
                        Accessible.name: text
                        wrapMode: Text.WordWrap
@@ -681,7 +678,6 @@ Window {
                                     visible: stageIcon.status
                                              !== Image.Ready
                                     Text { textFormat: Text.PlainText; anchors.centerIn: parent
-                                        textFormat: Text.PlainText
                                         // F10: codePointAt, not
                                         // charAt (surrogate pairs).
                                         text: stageApp.modelData.name
@@ -713,7 +709,6 @@ Window {
                                 visible: stageApp.modelData.running === true }
                             Text { textFormat: Text.PlainText; width: parent.width
                                    Accessible.ignored: true
-                                   textFormat: Text.PlainText
                                    text: stageApp.modelData.name
                                    elide: Text.ElideRight
                                    color: Theme.text
@@ -798,7 +793,6 @@ Window {
                                          && !Apps.trashEmpty }
                             Text { textFormat: Text.PlainText; width: parent.width
                                    Accessible.ignored: true
-                                   textFormat: Text.PlainText
                                    text: stageItem.modelData
                                          === "Trash"
                                          && !Apps.trashEmpty
@@ -882,7 +876,6 @@ Window {
                     anchors.fill: parent; spacing: 2
                     Text { textFormat: Text.PlainText; width: parent.width
                            Accessible.ignored: true
-                           textFormat: Text.PlainText
                            text: win.stageClock
                            color: Theme.text
                            style: win.stageTextStyle
@@ -897,7 +890,6 @@ Window {
                     // parity).
                     Text { textFormat: Text.PlainText; width: parent.width
                            Accessible.ignored: true
-                           textFormat: Text.PlainText
                            text: System.battery >= 0
                                ? (System.batteryCharging
                                   ? qsTr("Battery %1%, charging").arg(

@@ -20,6 +20,7 @@ pkgbase = glass-files
 	depends = glass-terminal
 	depends = xdg-utils
 	depends = xdg-terminal-exec
+	depends = xdg-user-dirs
 	optdepends = glass-icon-theme: icon-theme mimetype artwork (drawn icons without it)
 	optdepends = qt6-imageformats: WebP/TIFF thumbnails
 	optdepends = kimageformats: AVIF/HEIC/JXL thumbnails

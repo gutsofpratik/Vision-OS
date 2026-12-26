@@ -155,7 +155,7 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.width >= 560
                 width: Math.max(0, win.width - win.searchWidth - 260)
-                elide: Text.ElideRight; textFormat: Text.PlainText
+                elide: Text.ElideRight
                 text: qsTr("Books"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
         Row { anchors.right: parent.right; anchors.rightMargin: 14
