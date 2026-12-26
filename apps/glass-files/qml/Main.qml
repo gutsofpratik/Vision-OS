@@ -774,7 +774,8 @@ GlassWindow {
                     onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
                                  sortMenu.openAt(p.x, p.y + 6) } } }
             // Action pill: share / tag / more only (video).
-            // Copy Path + Dual Pane live in the More menu.
+            // The three-dot More menu owns the pane toggles
+            // (Dec 26); right-click no longer duplicates them.
             GlassGroup {
                 GlassIconButton { id: shareBtn; icon: "share"; label: qsTr("Share")
                     enabled: win.hasSelection
@@ -784,7 +785,8 @@ GlassWindow {
                     onClicked: win.inspectorOn = !win.inspectorOn }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
-                                 bgMenu.openAt(p.x, p.y + 6) } } }
+                                 moreMenu.model = win.buildMoreMenuModel()
+                                 moreMenu.openAt(p.x, p.y + 6) } } }
             SearchPill { id: searchField
                 // batch962 F8 scope named in the pill.
                 placeholder: win.activeModel.searchRecursive
@@ -1180,6 +1182,8 @@ GlassWindow {
     // names and icons; inapplicable apps are absent, never
     // faded. Copy utilities stay below the app rows.
     GlassSharePopover { id: sharePop
+            "install": { label: qsTr("Install…") },
+            "terminal": { label: qsTr("Open Terminal Here") },
         title: win.hasSelection
                ? win.primaryInfo().name || "" : ""
         subtitle: qsTr("Files"); icon: "folder"
@@ -1348,12 +1352,7 @@ GlassWindow {
             "savesearch": { label: win.activeModel.specialMode === "saved"
                                 ? qsTr("Edit Saved Search…")
                                 : qsTr("Save Search…") },
-            "findtags": { label: qsTr("Find Tags on This Computer") },
-            "terminal": { label: qsTr("Open Terminal Here") },
-            "undo": { label: qsTr("Undo %1").arg(win.activeModel.undoLabel),
-                      shortcut: "Ctrl+Z" },
-            "emptytrash": { label: qsTr("Empty Trash…"),
-                            danger: true } }
+            "findtags": { label: qsTr("Find Tags on This Computer") } }
         const model = []
         for (let i = 0; i < ids.length; ++i) {
             const id = String(ids[i])
@@ -1361,11 +1360,8 @@ GlassWindow {
             const entry = labels[id]
             if (!entry) continue
             const row = { label: entry.label, id: id }
-            if (entry.icon) row.icon = entry.icon
             if (entry.shortcut) row.shortcut = entry.shortcut
             if (entry.checked !== undefined) row.checked = entry.checked
-            if (entry.danger) row.danger = true
-            if (entry.submenu) row.submenu = entry.submenu
             model.push(row)
         }
         return model
@@ -1396,15 +1392,23 @@ GlassContextMenu { id: tabMenu
             win.closeTabsToRight(tabMenu.pendingIndex) } }
     GlassContextMenu { id: bgMenu
         onTriggered: (index, id) => {
-            if (id === "newfolder") newFolderSheet.open()
-            else if (id === "newtab") win.newTab()
+            if (id === "newfolder" || id === "new:folder")
+                newFolderSheet.open()
+            else if (id.indexOf("new:") === 0) {
+                win.activeModel.createFile(id.substring(4))
+                win.refreshOtherPane() }
             else if (id === "closetab") win.closeTab(win.activeTab)
             else if (id === "paste") { win.activeModel.pasteHere(); win.refreshOtherPane() }
-            else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
-            else if (id === "recursive") win.activeModel.searchRecursive = !win.activeModel.searchRecursive
             else if (id === "inspector") win.inspectorOn = !win.inspectorOn
             else if (id.indexOf("sort:") === 0) win.activeModel.sortKey = id.substring(5)
-            else if (id === "selectall") win.selectAll()
+            else if (id === "terminal") win.activeModel.openTerminalHere()
+            else if (id === "undo") { win.activeModel.undoLast(); win.refreshOtherPane() }
+            else if (id === "emptytrash") emptyTrashAlert.open() } }
+    GlassContextMenu { id: moreMenu
+        onTriggered: (index, id) => {
+            if (id === "selectall") win.selectAll()
+            else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
+            else if (id === "recursive") win.activeModel.searchRecursive = !win.activeModel.searchRecursive
             else if (id === "dual") win.toggleDualPane()
             else if (id === "goto") goToSheet.open()
             else if (id === "savesearch") {
@@ -1415,10 +1419,7 @@ GlassContextMenu { id: tabMenu
         else if (id === "install")
             installSheet.openFor(win.activeModel.appInstallInfo(
                                      selectedPaths()[0]))
-            else if (id === "findtags") win.activeModel.findTagsOnThisComputer()
-            else if (id === "terminal") win.activeModel.openTerminalHere()
-            else if (id === "undo") { win.activeModel.undoLast(); win.refreshOtherPane() }
-            else if (id === "emptytrash") emptyTrashAlert.open() } }
+            else if (id === "findtags") win.activeModel.findTagsOnThisComputer() } }
     function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
         // batch962 F4: act on selectedPaths() so Columns (paths,
@@ -1439,6 +1440,8 @@ GlassContextMenu { id: tabMenu
         else if (id === "cut") win.activeModel.copyPaths(paths, true)
         else if (id === "rename") renameSheet.open()
         else if (id === "info") inspectorOn = true
+        else if (id === "terminal")
+            win.activeModel.openTerminalAt(selectedPaths()[0])
         else if (id === "compress") compressSheet.open()
         else if (id === "extract") win.activeModel.extractPath(paths[0])
         else if (id === "browsearchive") archiveSheet.openFor(win.singleArchivePath())

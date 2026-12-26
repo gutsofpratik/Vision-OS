@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include "archivebrowse.h"
+#include "contextmenu.h"
 #include "contentsniff.h"
 #include "openwith.h"
 // Real directory listing (nothing seeded): folders first then name.
@@ -136,6 +137,9 @@ public:
     Q_INVOKABLE QString standardPath(const QString& kind) const;
     Q_INVOKABLE void navigateStandard(const QString& kind);
     Q_INVOKABLE bool createFolder(const QString& name);
+    // + New submenu: "text" | "markdown" | "html" -- creates
+    // untitled.txt/.md/.html (uniquified) in the open folder.
+    Q_INVOKABLE bool createFile(const QString& kind);
     Q_INVOKABLE bool renameIndex(int row, const QString& newName);
     // batch702 F3: path-based rename/duplicate for columns
     // selections, whose items may not be pane-model rows.
@@ -326,6 +330,7 @@ public:
     Q_INVOKABLE bool copyText(const QString& text);
     Q_INVOKABLE bool makeAlias(const QStringList& paths); // symlink "<name> alias"
     Q_INVOKABLE bool openTerminalHere();
+    Q_INVOKABLE bool openTerminalAt(const QString& dirPath);
     Q_INVOKABLE bool emptyTrash();
     Q_INVOKABLE bool putBackPaths(const QStringList& paths); // via .trashinfo
     Q_INVOKABLE bool goToPath(const QString& text); // ~ expansion, file -> parent
@@ -377,6 +382,11 @@ public:
     Q_INVOKABLE QStringList contextMenuIds(
         const QStringList& paths) const;
     Q_INVOKABLE QStringList backgroundMenuIds(int tabCount) const;
+    // Three-dot More menu ids (Dec 26): owns Select All /
+    // Show Hidden Files / Search Subfolders / Show Second
+    // Pane / Go to Folder / Save Search / Find Tags so the
+    // right-click menu does not duplicate them.
+    Q_INVOKABLE QStringList moreMenuIds() const;
     // Protected root/system path (src/pathsafety.*): the
     // menu bar fades Move to Trash/Cut with the reason for
     // such a selection; the context menu removes them.
@@ -517,6 +527,9 @@ private:
     // from[i] currently at to[i]; undo renames back.
     static QList<UndoEntry> s_undo;
     void pushUndo(const QString& label, const QStringList& from, const QStringList& to);
+    FileContextMenu::BackgroundContext
+    backgroundContext(int tabCount) const;
+    bool openTerminalAt(const QString& dirPath, bool here);
     void sortEntries();
     // Group header for one entry under the active groupBy. Under
     // "tags" the label comes from the real xattr, cached per path

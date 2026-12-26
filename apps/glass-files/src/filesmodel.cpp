@@ -932,6 +932,50 @@ static bool isWallpaperSuffix(const QString& suffix) {
         QStringLiteral("bmp")};
     return exts.contains(suffix.toLower());
 }
+
+// Protected root/system paths for menu construction (Dec 26):
+// Move to Trash / Rename / Cut are removed for these, never
+// faded. MERGE NOTE: the install-safety lane's
+// src/pathsafety.* is the full version (backend refusal,
+// symlink/volume rules); when it lands, replace this helper
+// with PathSafety::isProtectedPath and delete it -- the
+// Context fields it feeds already match that lane exactly.
+static bool isProtectedMenuPath(const QString& path) {
+    const QString clean = QDir::cleanPath(path);
+    if (clean == QStringLiteral("/")) return true;
+    // Every top-level folder (/usr, /etc, /home, ...).
+    if (clean.count(QLatin1Char('/')) == 1) return true;
+    static const QStringList systemRoots = {
+        QStringLiteral("/usr"), QStringLiteral("/etc"),
+        QStringLiteral("/var"), QStringLiteral("/boot"),
+        QStringLiteral("/dev"), QStringLiteral("/proc"),
+        QStringLiteral("/sys"), QStringLiteral("/run"),
+        QStringLiteral("/opt"), QStringLiteral("/srv"),
+        QStringLiteral("/root")};
+    for (const QString& r : systemRoots)
+        if (clean == r || clean.startsWith(r + QLatin1Char('/')))
+            return true;
+    const QString home = QDir::cleanPath(QDir::homePath());
+    if (clean == home) return true;
+    using SP = QStandardPaths;
+    const QStringList userRoots = {
+        SP::writableLocation(SP::DesktopLocation),
+        SP::writableLocation(SP::DocumentsLocation),
+        SP::writableLocation(SP::DownloadLocation),
+        SP::writableLocation(SP::PicturesLocation),
+        SP::writableLocation(SP::MusicLocation),
+        SP::writableLocation(SP::MoviesLocation),
+        home + QStringLiteral("/Applications"),
+        home + QStringLiteral("/.local"),
+        home + QStringLiteral("/.local/share"),
+        home + QStringLiteral("/.local/share/applications"),
+        home + QStringLiteral("/.config"),
+        home + QStringLiteral("/.cache")};
+    for (const QString& r : userRoots)
+        if (!r.isEmpty() && clean == QDir::cleanPath(r))
+            return true;
+    return false;
+}
 QStringList FilesModel::contextMenuIds(
         const QStringList& paths) const {
     FileContextMenu::Context ctx;
@@ -941,6 +985,11 @@ QStringList FilesModel::contextMenuIds(
     ctx.inArchive = inArchive()
         || isArchiveEntryPath(paths.first());
     if (paths.size() > 1) {
+        for (const QString& p : paths)
+            if (isProtectedMenuPath(p)) {
+                ctx.anyProtected = true;
+                break;
+            }
         ctx.anyProtected =
             !PathSafety::protectedAmong(paths).isEmpty();
         if (ctx.inArchive) {
@@ -1021,9 +1070,11 @@ QStringList FilesModel::contextMenuIds(
     ctx.wallpaperEligible = ctx.regularFile
         && isWallpaperSuffix(fi.suffix());
     ctx.executable = ctx.regularFile && fi.isExecutable();
+    ctx.protectedPath = isProtectedMenuPath(path);
     return FileContextMenu::itemIds(ctx);
 }
-QStringList FilesModel::backgroundMenuIds(int tabCount) const {
+FileContextMenu::BackgroundContext
+FilesModel::backgroundContext(int tabCount) const {
     FileContextMenu::BackgroundContext ctx;
     ctx.inArchive = inArchive();
     ctx.inTrash = inTrash();
@@ -1036,7 +1087,20 @@ QStringList FilesModel::backgroundMenuIds(int tabCount) const {
         && (m_special.isEmpty()
             || m_special == QStringLiteral("saved"));
     ctx.tagScanRunning = tagScanRunning();
-    return FileContextMenu::backgroundItemIds(ctx);
+    // Creation verbs need a real writable folder: not an
+    // archive, the Trash, a special/tag view, or a read-only
+    // system folder (where New Folder would only error).
+    ctx.canCreate = !inArchive() && !inTrash()
+        && m_tagFilter.isEmpty() && m_special.isEmpty()
+        && QFileInfo(m_dir.absolutePath()).isWritable();
+    return ctx;
+}
+QStringList FilesModel::backgroundMenuIds(int tabCount) const {
+    return FileContextMenu::backgroundItemIds(
+        backgroundContext(tabCount));
+}
+QStringList FilesModel::moreMenuIds() const {
+    return FileContextMenu::moreItemIds(backgroundContext(1));
 }
 bool FilesModel::pathsProtected(
         const QStringList& paths) const {
@@ -2235,6 +2299,41 @@ bool FilesModel::createFolder(const QString& name) {
         return false;
     }
     pushUndo(tr("New Folder"), {QString()}, {m_dir.filePath(actual)});
+    reload(); return true;
+}
+bool FilesModel::createFile(const QString& kind) {
+    // + New submenu types: plain-text formats an empty file
+    // is already valid in, so the created file really opens
+    // in Text/Writer/Browser -- never a fake empty .xlsx.
+    static const QHash<QString, QString> kTypes = {
+        {QStringLiteral("text"), QStringLiteral("untitled.txt")},
+        {QStringLiteral("markdown"),
+         QStringLiteral("untitled.md")},
+        {QStringLiteral("html"),
+         QStringLiteral("untitled.html")}};
+    const auto it = kTypes.constFind(kind);
+    if (it == kTypes.constEnd()) {
+        emit error(tr("Unknown new-file type \u201c%1\u201d.")
+                       .arg(kind));
+        return false;
+    }
+    if (refuseInArchive(tr("create files in it"))) return false;
+    if (!m_tagFilter.isEmpty() || !m_special.isEmpty()
+        || inTrash()) {
+        emit error(tr("Open a folder first \u2014 there is nowhere to "
+                      "create a file in this view."));
+        return false;
+    }
+    const QString actual = uniqueName(it.value());
+    QFile f(m_dir.filePath(actual));
+    if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        emit error(tr("Could not create that file in \u201c%1\u201d.")
+                       .arg(displayPathName(path())));
+        return false;
+    }
+    f.close();
+    pushUndo(tr("New File"), {QString()},
+             {m_dir.filePath(actual)});
     reload(); return true;
 }
 bool FilesModel::renameIndex(int row, const QString& newName) {
@@ -5074,17 +5173,24 @@ bool FilesModel::makeAlias(const QStringList& paths) {
     reload(); return failed.isEmpty() && !made.isEmpty();
 }
 bool FilesModel::openTerminalHere() {
+    return openTerminalAt(m_dir.absolutePath(), true);
+}
+bool FilesModel::openTerminalAt(const QString& dirPath) {
+    return openTerminalAt(dirPath, false);
+}
+bool FilesModel::openTerminalAt(const QString& dirPath,
+                                bool here) {
     // Trusted-only (batch56): a ~/.local/bin glass-terminal
     // shadow must not run as Glass Terminal.
     const QString exe = trustedToolExe(QStringLiteral("glass-terminal"));
     if (exe.isEmpty()) {
         emit error(tr("Glass Terminal (glass-terminal) is not installed.")); return false;
     }
-    if (inArchive())
+    if (here && inArchive())
         emit notice(tr("Opening a terminal in the folder that "
                        "contains %1.").arg(archiveName()));
     QProcessEnvironment env = trustedLaunchEnv(exe);
-    env.insert(QStringLiteral("GLASS_TERMINAL_CWD"), m_dir.absolutePath());
+    env.insert(QStringLiteral("GLASS_TERMINAL_CWD"), dirPath);
     QProcess proc; proc.setProgram(exe); proc.setProcessEnvironment(env);
     if (!proc.startDetached()) {
         emit error(tr("Could not start Glass Terminal.")); return false;

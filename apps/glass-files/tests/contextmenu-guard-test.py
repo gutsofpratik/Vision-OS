@@ -100,6 +100,25 @@ check("contextMenuIds declared", "contextMenuIds" in model_h)
 check("setAsWallpaper declared", "setAsWallpaper" in model_h)
 check("contextmenu.cpp in build",
       "src/contextmenu.cpp" in cmake)
+# Dec 26 slim right-click: three-dot owns the removed items.
+check("more menu built from moreMenuIds",
+      "moreMenuIds()" in builders)
+check("more menu rebuilt on open",
+      "moreMenu.model = win.buildMoreMenuModel()" in main_qml)
+check("Open in New Tab gone from menus",
+      'qsTr("Open in New Tab")' not in main_qml)
+check("+ New submenu labelled",
+      'qsTr("+ New")' in builders
+      and 'id: "new:text"' in builders
+      and 'id: "new:folder"' in builders)
+check("new-file dispatch", "createFile(id.substring(4))"
+      in main_qml)
+check("createFile declared", "createFile" in model_h)
+check("folder terminal dispatch",
+      "openTerminalAt(selectedPaths()[0])" in main_qml)
+check("protected menu gate wired",
+      "isProtectedMenuPath" in model_cpp
+      and "anyProtected" in model_cpp)
 
 if failures:
     print("FAILURES:")

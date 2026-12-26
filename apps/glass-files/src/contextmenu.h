@@ -43,6 +43,24 @@ struct Context {
     // Set as Wallpaper item rather than a broken one.
     bool wallpaperEligible = false;
     bool executable = false;
+    // Protected root/system path (install-safety lane's
+    // src/pathsafety.*): home itself, /, /usr, the
+    // Desktop/Documents/Downloads roots, Applications, ...
+    // Move to Trash / Rename / Cut are REMOVED for it
+    // (Dec 26 rule), never faded; copy, duplicate, compress,
+    // alias, Get Info and Open stay, none of those destroy
+    // the folder. anyProtected is the multi-selection form:
+    // one protected item removes Cut / Rename Items / Move
+    // to Trash for the batch. Field names/semantics match
+    // the install-safety patch exactly so the two merge
+    // without a menu-logic fork.
+    bool protectedPath = false;
+    bool anyProtected = false;
+    // Downloaded app bundle/image (install-safety lane's
+    // src/appinstall.*): the menu carries Install… next to
+    // Open. Emitted here, detected there; until that lane
+    // lands the flag stays false and no row appears.
+    bool installable = false;
     // Protected root/system path (src/pathsafety.*): home
     // itself, /, /usr, the Desktop/Documents/Downloads
     // roots, Applications, ... Move to Trash / Rename / Cut
@@ -78,12 +96,29 @@ struct BackgroundContext {
     bool canUndo = false;
     bool saveSearchApplicable = false;
     bool tagScanRunning = false;
+    // A real, writable folder is open (not an archive, the
+    // Trash, Recents/a saved search/a tag view, or a
+    // read-only system folder): New Folder, + New, Paste
+    // and Open Terminal Here can really act here. Where
+    // they cannot, they are removed, not faded.
+    bool canCreate = false;
 };
 
-// Ordered menu ids for a right-click on empty pane space.
-// Same removal rule: no Paste with an empty clipboard, no
-// Undo with nothing to undo, no New Folder inside a read-only
-// archive, no Empty Trash outside Trash, etc.
+// Ordered menu ids for a right-click on empty pane space
+// (Pratik, Dec 26, 2026): New Folder, + New (Folder / Text
+// File / Markdown File / HTML File submenu), Paste, Sort By,
+// Show View Options, Open Terminal Here, Undo, Close Tab,
+// Empty Trash -- only the ones that apply here. Open in New
+// Tab, Select All, Show Hidden Files, Search Subfolders,
+// Show Second Pane, Go to Folder, Save Search and Find Tags
+// are NOT here: the three-dot More menu owns them (below),
+// no duplication between the two menus.
 QStringList backgroundItemIds(const BackgroundContext& ctx);
+
+// Ordered menu ids for the toolbar three-dot More menu: the
+// pane-level toggles/navigation the right-click menu no
+// longer duplicates. Same removal rule (no Save Search
+// where it cannot apply, no Find Tags while a scan runs).
+QStringList moreItemIds(const BackgroundContext& ctx);
 
 } // namespace FileContextMenu

@@ -187,11 +187,13 @@ int main(int argc, char** argv) {
                QStringLiteral("duplicate"),
                QStringLiteral("copy"), QStringLiteral("cut"),
                QStringLiteral("rename"), sep,
-               QStringLiteral("info"), sep,
+               QStringLiteral("info"),
+               QStringLiteral("terminal"), sep,
                QStringLiteral("compress"),
                QStringLiteral("alias"),
                QStringLiteral("copypath"), sep,
                QStringLiteral("trash")});
+    expectHas("folder", dirIds, "terminal", true);
     expectHas("folder", dirIds, "checksum", false);
     expectHas("folder", dirIds, "wallpaper", false);
     expectHas("folder", dirIds, "browsearchive", false);
@@ -371,28 +373,76 @@ int main(int argc, char** argv) {
     expectIds("empty selection",
               FileContextMenu::itemIds(Context{}), {});
 
-    // ---- Background menu ----
+    // ---- Protected system folder (Dec 26) ----
+    Context sysDir = dir;
+    sysDir.protectedPath = true;
+    const QStringList sysIds = FileContextMenu::itemIds(sysDir);
+    expectIds("system folder menu", sysIds,
+              {QStringLiteral("open"),
+               QStringLiteral("openwith"),
+               QStringLiteral("quicklook"), sep,
+               QStringLiteral("duplicate"),
+               QStringLiteral("copy"), sep,
+               QStringLiteral("info"),
+               QStringLiteral("terminal"), sep,
+               QStringLiteral("compress"),
+               QStringLiteral("alias"),
+               QStringLiteral("copypath")});
+    expectHas("system folder", sysIds, "trash", false);
+    expectHas("system folder", sysIds, "rename", false);
+    expectHas("system folder", sysIds, "cut", false);
+    expectHas("system folder", sysIds, "info", true);
+    expectClean("system folder", sysIds);
+
+    Context multiProt = multi;
+    multiProt.anyProtected = true;
+    const QStringList multiProtIds =
+        FileContextMenu::itemIds(multiProt);
+    expectIds("multi protected menu", multiProtIds,
+              {QStringLiteral("openwith"), sep,
+               QStringLiteral("duplicate"),
+               QStringLiteral("copy"), sep,
+               QStringLiteral("compress"),
+               QStringLiteral("alias"),
+               QStringLiteral("copypath")});
+    expectHas("multi protected", multiProtIds, "trash", false);
+    expectHas("multi protected", multiProtIds, "cut", false);
+    expectHas("multi protected", multiProtIds,
+              "batchrename", false);
+    expectClean("multi protected", multiProtIds);
+
+    // Install… (install-safety lane flag) sits next to Open.
+    Context appCtx = single("Application");
+    appCtx.executable = true;
+    appCtx.installable = true;
+    expectHas("installable", FileContextMenu::itemIds(appCtx),
+              "install", true);
+    appCtx.inTrash = true;
+    expectHas("installable in trash",
+              FileContextMenu::itemIds(appCtx), "install", false);
+
+    // ---- Background menu (Dec 26: slim right-click) ----
     BackgroundContext bg;
     bg.itemCount = 5;
     bg.tabCount = 1;
+    bg.canCreate = true;
     const QStringList bgIds =
         FileContextMenu::backgroundItemIds(bg);
     expectIds("background menu", bgIds,
-              {QStringLiteral("newtab"), QStringLiteral("sort"),
+              {QStringLiteral("newfolder"),
+               QStringLiteral("new"), sep,
+               QStringLiteral("sort"),
                QStringLiteral("inspector"), sep,
-               QStringLiteral("newfolder"), sep,
-               QStringLiteral("selectall"),
-               QStringLiteral("hidden"),
-               QStringLiteral("recursive"), sep,
-               QStringLiteral("dual"), QStringLiteral("goto"),
-               QStringLiteral("findtags"),
                QStringLiteral("terminal")});
-    // Inapplicable background verbs removed, not faded.
+    // Removed to the three-dot menu / tab bar, not duplicated.
+    for (const char* gone : {"newtab", "selectall", "hidden",
+                             "recursive", "dual", "goto",
+                             "savesearch", "findtags"})
+        expectHas("background", bgIds, gone, false);
     expectHas("background", bgIds, "paste", false);
     expectHas("background", bgIds, "undo", false);
     expectHas("background", bgIds, "closetab", false);
     expectHas("background", bgIds, "emptytrash", false);
-    expectHas("background", bgIds, "savesearch", false);
     expectClean("background", bgIds);
 
     BackgroundContext bgFull = bg;
@@ -402,38 +452,73 @@ int main(int argc, char** argv) {
     bgFull.saveSearchApplicable = true;
     const QStringList bgFullIds =
         FileContextMenu::backgroundItemIds(bgFull);
-    expectHas("background full", bgFullIds, "paste", true);
-    expectHas("background full", bgFullIds, "undo", true);
-    expectHas("background full", bgFullIds, "closetab", true);
-    expectHas("background full", bgFullIds, "savesearch", true);
+    expectIds("background full menu", bgFullIds,
+              {QStringLiteral("newfolder"),
+               QStringLiteral("new"),
+               QStringLiteral("paste"), sep,
+               QStringLiteral("sort"),
+               QStringLiteral("inspector"), sep,
+               QStringLiteral("terminal"),
+               QStringLiteral("undo"),
+               QStringLiteral("closetab")});
+    expectHas("background full", bgFullIds, "savesearch",
+              false);
     expectClean("background full", bgFullIds);
 
+    // Read-only / archive / special view: no creation verbs.
     BackgroundContext bgArch = bgFull;
     bgArch.inArchive = true;
-    const QStringList bgArchIds =
-        FileContextMenu::backgroundItemIds(bgArch);
-    expectHas("background archive", bgArchIds, "newfolder",
-              false);
-    expectHas("background archive", bgArchIds, "paste", false);
-    expectHas("background archive", bgArchIds, "terminal",
-              false);
-    expectClean("background archive", bgArchIds);
+    bgArch.canCreate = false;
+    expectIds("background archive menu",
+              FileContextMenu::backgroundItemIds(bgArch),
+              {QStringLiteral("sort"),
+               QStringLiteral("inspector"), sep,
+               QStringLiteral("undo"),
+               QStringLiteral("closetab")});
 
     BackgroundContext bgTrash = bg;
     bgTrash.inTrash = true;
-    expectHas("background trash",
+    bgTrash.canCreate = false;
+    expectIds("background trash menu",
               FileContextMenu::backgroundItemIds(bgTrash),
-              "emptytrash", true);
+              {QStringLiteral("sort"),
+               QStringLiteral("inspector"), sep,
+               QStringLiteral("emptytrash")});
     bgTrash.itemCount = 0;
-    expectHas("background empty trash",
+    expectIds("background empty trash menu",
               FileContextMenu::backgroundItemIds(bgTrash),
-              "emptytrash", false);
+              {QStringLiteral("sort"),
+               QStringLiteral("inspector")});
 
-    BackgroundContext bgScan = bg;
-    bgScan.tagScanRunning = true;
-    expectHas("background scanning",
-              FileContextMenu::backgroundItemIds(bgScan),
+    // ---- Three-dot More menu owns the removed items ----
+    BackgroundContext more = bgFull;
+    const QStringList moreIds =
+        FileContextMenu::moreItemIds(more);
+    expectIds("more menu", moreIds,
+              {QStringLiteral("selectall"),
+               QStringLiteral("hidden"),
+               QStringLiteral("recursive"), sep,
+               QStringLiteral("dual"), QStringLiteral("goto"),
+               QStringLiteral("savesearch"),
+               QStringLiteral("findtags")});
+    expectClean("more", moreIds);
+    more.tagScanRunning = true;
+    expectHas("more scanning",
+              FileContextMenu::moreItemIds(more),
               "findtags", false);
+    more.saveSearchApplicable = false;
+    expectHas("more no save search",
+              FileContextMenu::moreItemIds(more),
+              "savesearch", false);
+    // No overlap between right-click and three-dot menus.
+    ++checks;
+    for (const QString& id : bgFullIds)
+        if (id != sep && moreIds.contains(id)) {
+            ++failures;
+            std::printf("FAIL menu overlap: %s in both\n",
+                        qPrintable(id));
+            break;
+        }
 
     std::printf("%s (%d/%d checks)\n",
                 failures == 0 ? "ALL PASS" : "FAILURES",
