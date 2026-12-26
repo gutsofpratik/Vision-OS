@@ -474,8 +474,13 @@ SceneEffect {
     SwipeGestureHandler {
         direction: SwipeGestureHandler.Direction.Up
         fingerCount: 4
-        enabled: effect.configuration.GestureEnabled !== false
-        onActivated: effect.toggle()
+        // No "enabled" property on SwipeGestureHandler in
+        // KWin 6.8: assigning it failed the whole effect
+        // QML load (guest log Dec 26). Gate in the handler.
+        onActivated: {
+            if (effect.configuration.GestureEnabled !== false)
+                effect.toggle()
+        }
     }
     Connections {
         target: Workspace

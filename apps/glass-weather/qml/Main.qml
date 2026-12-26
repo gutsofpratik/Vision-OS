@@ -2013,11 +2013,13 @@ GlassWindow {
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Pane
                     Accessible.name: qsTr("Forecast")
-                    Keys.onPageDownPressed: contentY = Math.min(
-                        Math.max(0, contentHeight - height),
-                        contentY + height * 0.9)
-                    Keys.onPageUpPressed: contentY = Math.max(
-                        0, contentY - height * 0.9)
+                    // No Keys.onHome/End/PageUp/PageDownPressed in
+                    // QtQuick: any one fails the whole component
+                    // load. Generic dispatch (shell-degraded fix).
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_PageDown) { contentY = Math.min( Math.max(0, contentHeight - height), contentY + height * 0.9); event.accepted = true }
+                        else if (event.key === Qt.Key_PageUp) { contentY = Math.max( 0, contentY - height * 0.9); event.accepted = true }
+                    }
                     boundsBehavior: Flickable.DragAndOvershootBounds
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: mainCol; x: Theme.margin; width: detailFlick.width - Theme.margin * 2

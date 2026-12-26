@@ -702,9 +702,12 @@ GlassWindow {
                                 activeFocusOnTab: win.pane === item.modelData
                                 Keys.onDownPressed: win.moveSidebar(1)
                                 Keys.onUpPressed: win.moveSidebar(-1)
-                                Keys.onHomePressed: win.moveSidebar(-999)
-                                Keys.onEndPressed: win.moveSidebar(999)
+                                // Home/End/Page keys: no Keys.on*Pressed handler
+                                // exists for them in QtQuick; dispatched in
+                                // Keys.onPressed below (shell-degraded fix).
                                 Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Home) { win.moveSidebar(-999); event.accepted = true }
+                                    else if (event.key === Qt.Key_End) { win.moveSidebar(999); event.accepted = true }
                                     if (event.text.length === 1)
                                         win.typeAhead(event.text) }
                                 Keys.onSpacePressed: {

@@ -46,7 +46,11 @@ package() {
   _kwin_abi=$(pacman -Q kwin 2>/dev/null | awk '{print $2}')
   _kwin_abi=${_kwin_abi%%-*}; _kwin_abi=${_kwin_abi%.*}
   case "$_kwin_abi" in [0-9]*.[0-9]*) ;; *) _kwin_abi=unknown ;; esac
-  printf '%s\n' "$_kwin_abi" \
-    > "$pkgdir/usr/share/glassos/compat/kwin-effect-glass.abi"
+  # install -m644, never printf > : a build umask of 0007
+  # made the stamp 0660 root:root, unreadable by the session
+  # user, so the compat guard read "unknown" and disabled
+  # the plugin it was meant to keep (Dec 26 blue Breeze).
+  printf '%s\n' "$_kwin_abi" | install -m644 /dev/stdin \
+    "$pkgdir/usr/share/glassos/compat/kwin-effect-glass.abi"
   rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }

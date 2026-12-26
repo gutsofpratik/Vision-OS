@@ -2682,10 +2682,15 @@ GlassWindow {
                                     if (!win.selectedShut()) noteBody.forceActiveFocus() }
                                 Keys.onDownPressed: win.moveSelection(1)
                                 Keys.onUpPressed: win.moveSelection(-1)
-                                Keys.onHomePressed: win.moveSelection(-1000000)
-                                Keys.onEndPressed: win.moveSelection(1000000)
-                                Keys.onPageDownPressed: win.moveSelection(10)
-                                Keys.onPageUpPressed: win.moveSelection(-10)
+                                // No Keys.onHome/End/PageUp/PageDownPressed in
+                                // QtQuick: any one fails the whole component
+                                // load. Generic dispatch (shell-degraded fix).
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Home) { win.moveSelection(-1000000); event.accepted = true }
+                                    else if (event.key === Qt.Key_End) { win.moveSelection(1000000); event.accepted = true }
+                                    else if (event.key === Qt.Key_PageDown) { win.moveSelection(10); event.accepted = true }
+                                    else if (event.key === Qt.Key_PageUp) { win.moveSelection(-10); event.accepted = true }
+                                }
                                 Keys.onDeletePressed: win.deleteSelected()
                                 readonly property bool isSel:
                                     win.selectedId === card.modelData.id

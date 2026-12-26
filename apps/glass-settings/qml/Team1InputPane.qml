@@ -1784,8 +1784,13 @@ Flickable {
                                         .forceActiveFocus() }
                             Keys.onDownPressed: prn.focusAt(prn.index + 1)
                             Keys.onUpPressed: prn.focusAt(prn.index - 1)
-                            Keys.onHomePressed: prn.focusAt(0)
-                            Keys.onEndPressed: prn.focusAt(9999)
+                            // No Keys.onHome/End/PageUp/PageDownPressed in
+                            // QtQuick: any one fails the whole component
+                            // load. Generic dispatch (shell-degraded fix).
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Home) { prn.focusAt(0); event.accepted = true }
+                                else if (event.key === Qt.Key_End) { prn.focusAt(9999); event.accepted = true }
+                            }
                             property double _lastActivateMs: 0
                             Keys.onSpacePressed: prn.activate()
                             Keys.onReturnPressed: prn.activate()

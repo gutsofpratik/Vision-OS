@@ -1388,7 +1388,12 @@ GlassWindow {
                         Keys.onEnterPressed: hit.activate()
                         Keys.onDownPressed: win.focusSearchHit(1)
                         Keys.onUpPressed: win.focusSearchHit(-1)
-                        Keys.onHomePressed: win.focusSearchHit(0)
+                        // No Keys.onHome/End/PageUp/PageDownPressed in
+                        // QtQuick: any one fails the whole component
+                        // load. Generic dispatch (shell-degraded fix).
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Home) { win.focusSearchHit(0); event.accepted = true }
+                        }
                         Accessible.role: Accessible.Button
                         Accessible.name: hit.modelData.title
                         Accessible.description: win.eventDescription(hit.modelData, hit.modelData.date)
@@ -3591,8 +3596,13 @@ GlassWindow {
                     Keys.onEnterPressed: pickOpt.activate()
                     Keys.onDownPressed: win.focusPickerSibling(pickOpt, 1)
                     Keys.onUpPressed: win.focusPickerSibling(pickOpt, -1)
-                    Keys.onHomePressed: win.focusPickerSibling(pickOpt, 0)
-                    Keys.onEndPressed: win.focusPickerSibling(pickOpt, 99)
+                    // No Keys.onHome/End/PageUp/PageDownPressed in
+                    // QtQuick: any one fails the whole component
+                    // load. Generic dispatch (shell-degraded fix).
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Home) { win.focusPickerSibling(pickOpt, 0); event.accepted = true }
+                        else if (event.key === Qt.Key_End) { win.focusPickerSibling(pickOpt, 99); event.accepted = true }
+                    }
                     Keys.onEscapePressed: { pickerPop.close()
                         if (win.pickerAnchor) win.pickerAnchor.forceActiveFocus() }
                     Accessible.role: Accessible.RadioButton
@@ -3662,8 +3672,13 @@ GlassWindow {
                     Keys.onEnterPressed: tzOpt.activate()
                     Keys.onDownPressed: tzList.currentIndex = Math.min(tzList.count - 1, tzOpt.index + 1)
                     Keys.onUpPressed: tzList.currentIndex = Math.max(0, tzOpt.index - 1)
-                    Keys.onHomePressed: tzList.currentIndex = 0
-                    Keys.onEndPressed: tzList.currentIndex = tzList.count - 1
+                    // No Keys.onHome/End/PageUp/PageDownPressed in
+                    // QtQuick: any one fails the whole component
+                    // load. Generic dispatch (shell-degraded fix).
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_Home) { tzList.currentIndex = 0; event.accepted = true }
+                        else if (event.key === Qt.Key_End) { tzList.currentIndex = tzList.count - 1; event.accepted = true }
+                    }
                     Keys.onEscapePressed: { tzPop.close()
                         if (win.tzAnchor) win.tzAnchor.forceActiveFocus() }
                     Accessible.role: Accessible.RadioButton

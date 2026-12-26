@@ -367,11 +367,9 @@ Item {
             Accessible.selected:
                 root.selectedRows.indexOf(row.index) >= 0
             Accessible.onPressAction: root.openSelection(row.index)
-            Accessible.onShowMenuAction: {
-                if (root.selectedRows.indexOf(row.index) < 0)
-                    root.clickRow(row.index, 0)
-                const p = rowBg.mapToItem(null, 40, 12)
-                root.contextRequested(row.index, p.x, p.y) }
+            // No Accessible.onShowMenuAction in QtQuick
+            // (load-fatal, Dec 26): context menu stays on
+            // Keys.onMenuPressed / right-click paths.
             border.width: folderDrop.containsDrag && folderDrop.dropAccepted ? 2
                         : rowBg.activeFocus ? 1 : 0
             border.color: Theme.focusRing

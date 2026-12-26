@@ -81,7 +81,11 @@ GlassGroup {
         histMenu.openAt(p.x, p.y)
     }
     property real _swipeAccum: 0
-    WheelHandler {
+    // data:, not a plain child: GlassGroup's default property
+    // is row.children (Item list), so a bare WheelHandler
+    // child failed the whole component load in every app
+    // using nav buttons (Dec 26 store/settings).
+    data: WheelHandler {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => {
             if (Math.abs(event.angleDelta.x)

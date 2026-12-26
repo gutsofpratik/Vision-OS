@@ -499,9 +499,13 @@ GlassWindow {
                     contentHeight: treeCol.y + treeCol.implicitHeight + 16
                     boundsBehavior: Flickable.StopAtBounds
                     activeFocusOnTab: win.details
-                    Keys.onPageDownPressed: contentY = Math.min(
-                        Math.max(0, contentHeight - height), contentY + height * 0.9)
-                    Keys.onPageUpPressed: contentY = Math.max(0, contentY - height * 0.9)
+                    // No Keys.onHome/End/PageUp/PageDownPressed in
+                    // QtQuick: any one fails the whole component
+                    // load. Generic dispatch (shell-degraded fix).
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_PageDown) { contentY = Math.min( Math.max(0, contentHeight - height), contentY + height * 0.9); event.accepted = true }
+                        else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                    }
             Column { id: treeCol
                      anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: Theme.sidebarPad
@@ -597,9 +601,13 @@ GlassWindow {
                     clip: true; contentHeight: rowsCol.implicitHeight + 32
                     boundsBehavior: Flickable.StopAtBounds
                     activeFocusOnTab: win.details
-                    Keys.onPageDownPressed: contentY = Math.min(
-                        Math.max(0, contentHeight - height), contentY + height * 0.9)
-                    Keys.onPageUpPressed: contentY = Math.max(0, contentY - height * 0.9)
+                    // No Keys.onHome/End/PageUp/PageDownPressed in
+                    // QtQuick: any one fails the whole component
+                    // load. Generic dispatch (shell-degraded fix).
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_PageDown) { contentY = Math.min( Math.max(0, contentHeight - height), contentY + height * 0.9); event.accepted = true }
+                        else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                    }
                     Keys.onDownPressed: contentY = Math.min(
                         Math.max(0, contentHeight - height), contentY + 40)
                     Keys.onUpPressed: contentY = Math.max(0, contentY - 40)
@@ -751,11 +759,13 @@ GlassWindow {
                                         color: Theme.off
                                         Accessible.role: Accessible.ProgressBar
                                         Accessible.name: usage.modelData.label
+                                        // No Accessible.value/minimumValue/
+                                        // maximumValue in QtQuick (load-fatal,
+                                        // Dec 26): percent rides in description.
                                         Accessible.description: usage.modelData.detail
-                                        Accessible.minimumValue: 0
-                                        Accessible.maximumValue: 1
-                                        Accessible.value: Math.max(0,
-                                            Math.min(1, usage.modelData.fraction))
+                                            + " (" + Math.round(Math.max(0,
+                                                Math.min(1, usage.modelData.fraction)) * 100)
+                                            + "%)"
                                 Rectangle { height: parent.height; radius: 3
                                     color: Theme.accent
                                     width: usage.modelData.fraction > 0

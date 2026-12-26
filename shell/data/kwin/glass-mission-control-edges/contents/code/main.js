@@ -38,11 +38,17 @@ function fireMissionControl() {
              "invokeShortcut", "Mission Control");
 }
 
+// KWin 6.8 scripts get no Electric* globals (guest log:
+// "ElectricTopLeft is not defined", script dead). The
+// ElectricBorder enum values are plain ints here, exactly
+// as stock minimizeall registers them (kwin/effect/
+// globals.h: Top=0 TopRight=1 Right=2 BottomRight=3
+// Bottom=4 BottomLeft=5 Left=6 TopLeft=7).
 var corners = [
-    ["TopLeft", ElectricTopLeft],
-    ["TopRight", ElectricTopRight],
-    ["BottomLeft", ElectricBottomLeft],
-    ["BottomRight", ElectricBottomRight]
+    ["TopLeft", 7],
+    ["TopRight", 1],
+    ["BottomLeft", 5],
+    ["BottomRight", 3]
 ];
 for (var i = 0; i < corners.length; ++i) {
     var value = "";

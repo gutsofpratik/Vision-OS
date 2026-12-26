@@ -384,12 +384,9 @@ Rectangle {
         return true
     }
     TextInput { id: input; clip: true; color: Theme.text
-        Keys.onHomePressed: event => {
-            if (root.homeEndEnabled) {
-                root.homeEndNavigate(-1); event.accepted = true } }
-        Keys.onEndPressed: event => {
-            if (root.homeEndEnabled) {
-                root.homeEndNavigate(1); event.accepted = true } }
+        // Home/End/Page keys: no Keys.on*Pressed handler
+        // exists for them in QtQuick; dispatched in
+        // Keys.onPressed below (shell-degraded fix).
         selectionColor: Theme.selection
         selectedTextColor: Theme.text
         Accessible.role: Accessible.EditableText
@@ -458,6 +455,14 @@ Rectangle {
                 root.arrowPressed(1, 0); event.accepted = true } }
         // Return/Enter: TextInput.accepted above covers both keys.
         Keys.onPressed: event => {
+            if (event.key === Qt.Key_Home) {
+            if (root.homeEndEnabled) {
+                root.homeEndNavigate(-1); event.accepted = true }
+            }
+            else if (event.key === Qt.Key_End) {
+            if (root.homeEndEnabled) {
+                root.homeEndNavigate(1); event.accepted = true }
+            }
             // Ctrl+N/P: mac text-field next/previous (Spotlight
             // grammar), same path as Down/Up.
             if ((event.modifiers & Qt.ControlModifier)

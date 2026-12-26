@@ -409,7 +409,11 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        Accessible.role: Accessible.StaticText
                        Accessible.name: text
-                       Accessible.liveRegion: Accessible.Polite }
+                       // No Accessible.liveRegion in QtQuick (load-fatal,
+
+                       // Dec 26): announce text changes instead.
+
+                       onTextChanged: if (text) Accessible.announce(text) }
                 Item { height: 1; visible: !win.narrow
                        width: Math.max(0, extractRow.width - destSeg.width
                            - filterField.width - extractBtn.width
@@ -479,7 +483,11 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
-                   Accessible.liveRegion: Accessible.Assertive
+                   // No Accessible.liveRegion in QtQuick (load-fatal,
+
+                   // Dec 26): announce text changes instead.
+
+                   onTextChanged: if (text) Accessible.announce(text)
                    text: qsTr("%n entry(ies) point outside the destination and block extraction.", "", Arc.unsafeCount) }
             Rectangle { id: contentsCard; width: parent.width; radius: Theme.radiusCard
                         color: Theme.glass
@@ -1035,7 +1043,11 @@ GlassWindow {
                            - createPw2.width - 48)
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
-                   Accessible.liveRegion: Accessible.Polite
+                   // No Accessible.liveRegion in QtQuick (load-fatal,
+
+                   // Dec 26): announce text changes instead.
+
+                   onTextChanged: if (text) Accessible.announce(text)
                    wrapMode: Text.Wrap
                                       // A missing password is a hint, not an error; only
                    // mismatch / unencryptable format read as danger.
@@ -1082,7 +1094,11 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.callout
                Accessible.role: Accessible.StaticText
                Accessible.name: text
-               Accessible.liveRegion: Accessible.Polite
+               // No Accessible.liveRegion in QtQuick (load-fatal,
+
+               // Dec 26): announce text changes instead.
+
+               onTextChanged: if (text) Accessible.announce(text)
                text: Arc.destinationExists(destPath.text)
                    ? qsTr("That file already exists — pick a new name. Create never overwrites.")
                    : win.encrypt
@@ -1108,8 +1124,11 @@ GlassWindow {
                        elide: Text.ElideRight; text: Arc.status.indexOf("Drop ") === 0 ? qsTr("Open an archive to see its contents.") : Arc.status
                        Accessible.role: Accessible.StaticText
                        Accessible.name: text
-                       Accessible.liveRegion: Arc.isError
-                           ? Accessible.Assertive : Accessible.Polite
+                       // No Accessible.liveRegion in QtQuick (load-fatal,
+
+                       // Dec 26): announce text changes instead.
+
+                       onTextChanged: if (text) Accessible.announce(text)
                        color: Arc.isError ? Theme.dangerText : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }

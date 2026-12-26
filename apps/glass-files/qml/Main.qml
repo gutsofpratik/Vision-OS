@@ -556,12 +556,6 @@ GlassWindow {
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
     // Resident reopen deep link (Dock Trash/Downloads while
-        onOpenInNewTab: (kind, value) => {
-            win.newTab()
-            if (kind === "path") win.activeModel.navigate(value)
-            else if (kind === "tag") win.activeModel.showTag(value)
-            else if (kind === "saved")
-                win.activeModel.showSavedSearch(value) }
     // Files is resident-hidden): navigate the existing
     // window instead of spawning a second Files process.
     function openResidentLocation(loc) {
@@ -1638,12 +1632,19 @@ GlassContextMenu { id: tabMenu
                 Keys.onUpPressed: event => {
                     if (sf.keyTarget) { sf.moveKeyTarget(-1)
                                         event.accepted = true } }
-                Keys.onPageDownPressed: event => {
+                // No Keys.onHome/End/PageUp/PageDownPressed in
+                // QtQuick: any one fails the whole component
+                // load. Generic dispatch (shell-degraded fix).
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_PageDown) {
                     if (sf.keyTarget) { sf.moveKeyTarget(10)
-                                        event.accepted = true } }
-                Keys.onPageUpPressed: event => {
+                                        event.accepted = true }
+                    }
+                    else if (event.key === Qt.Key_PageUp) {
                     if (sf.keyTarget) { sf.moveKeyTarget(-10)
-                                        event.accepted = true } }
+                                        event.accepted = true }
+                    }
+                }
             }
             Text { id: phText
                 visible: sfInput.text.length === 0

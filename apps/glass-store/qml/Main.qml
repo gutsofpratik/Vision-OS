@@ -1015,14 +1015,15 @@ GlassWindow {
             activeFocusOnTab: true
             Accessible.role: Accessible.Pane
             Accessible.name: win.pageTitle
-            Keys.onPageDownPressed:
-                contentY = Math.min(contentHeight - height,
-                                    contentY + height * 0.9)
-            Keys.onPageUpPressed:
-                contentY = Math.max(0, contentY - height * 0.9)
-            Keys.onHomePressed: contentY = 0
-            Keys.onEndPressed:
-                contentY = Math.max(0, contentHeight - height)
+            // No Keys.onHome/End/PageUp/PageDownPressed in
+            // QtQuick: any one fails the whole component
+            // load. Generic dispatch (shell-degraded fix).
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_PageDown) { contentY = Math.min(contentHeight - height, contentY + height * 0.9); event.accepted = true }
+                else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                else if (event.key === Qt.Key_Home) { contentY = 0; event.accepted = true }
+                else if (event.key === Qt.Key_End) { contentY = Math.max(0, contentHeight - height); event.accepted = true }
+            }
             Keys.onDownPressed:
                 contentY = Math.min(contentHeight - height,
                                     contentY + 48)
@@ -1188,18 +1189,18 @@ GlassWindow {
                                 win.focusResult(row.index + 2)
                             Keys.onUpPressed:
                                 win.focusResult(row.index - 2)
-                            Keys.onHomePressed: win.focusResult(0)
-                            Keys.onEndPressed: win.focusResult(
-                                win.displayResults.length - 1)
-                            Keys.onPageDownPressed:
-                                win.focusResult(row.index + 10)
-                            Keys.onPageUpPressed:
-                                win.focusResult(row.index - 10)
+                            // Home/End/Page keys: no Keys.on*Pressed handler
+                            // exists for them in QtQuick; dispatched in
+                            // Keys.onPressed below (shell-degraded fix).
                             Keys.onMenuPressed:
                                 win.openAppMenu(row.modelData, "app",
                                     row.mapToItem(null, 0, row.height).x,
                                     row.mapToItem(null, 0, row.height).y)
                             Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Home) { win.focusResult(0); event.accepted = true }
+                                else if (event.key === Qt.Key_End) { win.focusResult( win.displayResults.length - 1); event.accepted = true }
+                                else if (event.key === Qt.Key_PageDown) { win.focusResult(row.index + 10); event.accepted = true }
+                                else if (event.key === Qt.Key_PageUp) { win.focusResult(row.index - 10); event.accepted = true }
                                 if (event.text.length === 1
                                         && event.text > " "
                                         && !(event.modifiers
@@ -1443,9 +1444,13 @@ GlassWindow {
                                              contentX + 332)
                                 Keys.onLeftPressed: contentX =
                                     Math.max(0, contentX - 332)
-                                Keys.onHomePressed: contentX = 0
-                                Keys.onEndPressed: contentX =
-                                    Math.max(0, contentWidth - width)
+                                // No Keys.onHome/End/PageUp/PageDownPressed in
+                                // QtQuick: any one fails the whole component
+                                // load. Generic dispatch (shell-degraded fix).
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Home) { contentX = 0; event.accepted = true }
+                                    else if (event.key === Qt.Key_End) { contentX = Math.max(0, contentWidth - width); event.accepted = true }
+                                }
                                 visible: !!((win.detailApp || {}).screenshots
                                             && (win.detailApp || {}).screenshots.length > 0)
                                 clip: true
@@ -2143,11 +2148,13 @@ GlassWindow {
                         Math.min(contentHeight - height, contentY + 48)
                     Keys.onUpPressed: contentY =
                         Math.max(0, contentY - 48)
-                    Keys.onPageDownPressed: contentY =
-                        Math.min(contentHeight - height,
-                                 contentY + height * 0.9)
-                    Keys.onPageUpPressed: contentY =
-                        Math.max(0, contentY - height * 0.9)
+                    // No Keys.onHome/End/PageUp/PageDownPressed in
+                    // QtQuick: any one fails the whole component
+                    // load. Generic dispatch (shell-degraded fix).
+                    Keys.onPressed: event => {
+                        if (event.key === Qt.Key_PageDown) { contentY = Math.min(contentHeight - height, contentY + height * 0.9); event.accepted = true }
+                        else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                    }
         Column { id: installCol; spacing: 16; width: parent.width
             Row { width: parent.width; spacing: 16
                 AppTile { width: 56; height: 56; radius: Theme.radiusCard
@@ -2324,14 +2331,15 @@ GlassWindow {
                             Math.min(contentHeight - height, contentY + 48)
                         Keys.onUpPressed: contentY =
                             Math.max(0, contentY - 48)
-                        Keys.onPageDownPressed: contentY =
-                            Math.min(contentHeight - height,
-                                     contentY + height * 0.9)
-                        Keys.onPageUpPressed: contentY =
-                            Math.max(0, contentY - height * 0.9)
-                        Keys.onHomePressed: contentY = 0
-                        Keys.onEndPressed: contentY =
-                            Math.max(0, contentHeight - height)
+                        // No Keys.onHome/End/PageUp/PageDownPressed in
+                        // QtQuick: any one fails the whole component
+                        // load. Generic dispatch (shell-degraded fix).
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_PageDown) { contentY = Math.min(contentHeight - height, contentY + height * 0.9); event.accepted = true }
+                            else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                            else if (event.key === Qt.Key_Home) { contentY = 0; event.accepted = true }
+                            else if (event.key === Qt.Key_End) { contentY = Math.max(0, contentHeight - height); event.accepted = true }
+                        }
                         height: Math.max(110, parent.height
                             - permTitle.implicitHeight
                             - permSummary.implicitHeight

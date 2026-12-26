@@ -808,7 +808,9 @@ Window {
         Accessible.checked: circ.checkable
             ? circ.on && circ.available : false
         Accessible.checkable: circ.checkable
-        Accessible.disabled: !circ.available || !circ.enabled
+        // No Accessible.disabled in QtQuick: the disabled
+        // state derives from Item.enabled (assigning it
+        // failed the whole shell load, Dec 26).
         Accessible.focusable: circ.live
         Accessible.ignored: !circ.presented
         Accessible.onPressAction: if (circ.live) circ.clicked()
@@ -1103,7 +1105,9 @@ Window {
         Accessible.role: Accessible.CheckBox
         Accessible.checkable: true
         Accessible.checked: tile.on && tile.available
-        Accessible.disabled: !tile.live
+        // No Accessible.disabled in QtQuick: the disabled
+        // state derives from Item.enabled (assigning it
+        // failed the whole shell load, Dec 26).
         Accessible.focusable: tile.live
         Accessible.name: win.clean(tile.label)
             + (tile.subtitle !== "" ? ", " + tile.subtitle : "")
@@ -1335,7 +1339,9 @@ Window {
             Accessible.role: Accessible.Button
             Accessible.name: tile.expandName !== ""
                 ? tile.expandName : tile.label + " details"
-            Accessible.disabled: !tile.live
+            // No Accessible.disabled in QtQuick: the disabled
+            // state derives from Item.enabled (assigning it
+            // failed the whole shell load, Dec 26).
             Accessible.focusable: tile.live && tile.expandable
             Accessible.onPressAction: tile.expand()
             Keys.onPressed: event => {

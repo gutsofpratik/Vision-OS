@@ -1794,12 +1794,14 @@ GlassWindow {
                                             win.focusRowAt(remRow.index - 1)
                                         Keys.onDownPressed:
                                             win.focusRowAt(remRow.index + 1)
-                                        Keys.onHomePressed: win.focusRowAt(0)
-                                        Keys.onEndPressed:
-                                            win.focusRowAt(rowsRepeater.count - 1)
+                                        // Home/End/Page keys: no Keys.on*Pressed handler
+                                        // exists for them in QtQuick; dispatched in
+                                        // Keys.onPressed below (shell-degraded fix).
                                         Keys.onSpacePressed:
                                             Reminders.toggleDone(remRow.modelData.id)
                                         Keys.onPressed: function(e) {
+                                            if (e.key === Qt.Key_Home) { win.focusRowAt(0); e.accepted = true }
+                                            else if (e.key === Qt.Key_End) { win.focusRowAt(rowsRepeater.count - 1); e.accepted = true }
                                             if (e.text.toLowerCase() === "f") {
                                                 Reminders.toggleFlag(remRow.modelData.id)
                                                 e.accepted = true }

@@ -630,16 +630,9 @@ Item {
                                             0, entryRow.index)
                                 root.model.openPath(
                                     entryRow.modelData.path) }
-                            Accessible.onShowMenuAction: {
-                                if (!entryRow.isMulti)
-                                    root.select(column.colIndex,
-                                                entryRow.modelData,
-                                                0, entryRow.index)
-                                const pt = entryRow.mapToItem(
-                                    null, entryRow.width / 2,
-                                    entryRow.height / 2)
-                                root.contextRequested(entryRow.index,
-                                                      pt.x, pt.y) }
+                            // No Accessible.onShowMenuAction in QtQuick
+                            // (load-fatal, Dec 26): context menu stays on
+                            // Keys.onMenuPressed / right-click paths.
                             Keys.onMenuPressed: {
                                 const pt = entryRow.mapToItem(
                                     null, entryRow.width / 2,

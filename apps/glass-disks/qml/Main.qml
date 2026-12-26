@@ -1016,7 +1016,11 @@ GlassWindow {
                 Text { visible: Disks.error.length > 0
                        Accessible.role: Accessible.StaticText
                        Accessible.name: text
-                       Accessible.liveRegion: Accessible.Assertive
+                       // No Accessible.liveRegion in QtQuick (load-fatal,
+
+                       // Dec 26): announce text changes instead.
+
+                       onTextChanged: if (text) Accessible.announce(text)
                        textFormat: Text.PlainText
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.dangerText; font.family: Theme.font
@@ -1337,8 +1341,11 @@ GlassWindow {
                elide: Text.ElideRight
                Accessible.role: Accessible.StaticText
                Accessible.name: text
-               Accessible.liveRegion: Disks.isError
-                   ? Accessible.Assertive : Accessible.Polite
+               // No Accessible.liveRegion in QtQuick (load-fatal,
+
+               // Dec 26): announce text changes instead.
+
+               onTextChanged: if (text) Accessible.announce(text)
                text: win.selectionNote.length > 0 ? win.selectionNote
                      : Disks.status.length > 0 ? Disks.status
                      : Disks.mounts.length === 1

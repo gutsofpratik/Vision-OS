@@ -1962,14 +1962,15 @@ GlassWindow {
                                 activeFocusOnTab: true
                                 Accessible.role: Accessible.Pane
                                 Accessible.name: qsTr("Markdown preview")
-                                Keys.onPageDownPressed: contentY =
-                                    Math.min(contentHeight - height,
-                                             contentY + height * 0.9)
-                                Keys.onPageUpPressed: contentY =
-                                    Math.max(0, contentY - height * 0.9)
-                                Keys.onHomePressed: contentY = 0
-                                Keys.onEndPressed: contentY =
-                                    Math.max(0, contentHeight - height)
+                                // No Keys.onHome/End/PageUp/PageDownPressed in
+                                // QtQuick: any one fails the whole component
+                                // load. Generic dispatch (shell-degraded fix).
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_PageDown) { contentY = Math.min(contentHeight - height, contentY + height * 0.9); event.accepted = true }
+                                    else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                                    else if (event.key === Qt.Key_Home) { contentY = 0; event.accepted = true }
+                                    else if (event.key === Qt.Key_End) { contentY = Math.max(0, contentHeight - height); event.accepted = true }
+                                }
                         TextEdit { id: previewText
                                readOnly: true; selectByMouse: true
                                activeFocusOnTab: true

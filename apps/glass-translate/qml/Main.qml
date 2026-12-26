@@ -1247,8 +1247,13 @@ GlassWindow {
                                 mainFlick.contentY = 0 } }
                         boundsBehavior: Flickable.StopAtBounds
                         activeFocusOnTab: true
-                        Keys.onPageDownPressed: contentY = Math.min(Math.max(0, contentHeight - height), contentY + height * 0.9)
-                        Keys.onPageUpPressed: contentY = Math.max(0, contentY - height * 0.9)
+                        // No Keys.onHome/End/PageUp/PageDownPressed in
+                        // QtQuick: any one fails the whole component
+                        // load. Generic dispatch (shell-degraded fix).
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_PageDown) { contentY = Math.min(Math.max(0, contentHeight - height), contentY + height * 0.9); event.accepted = true }
+                            else if (event.key === Qt.Key_PageUp) { contentY = Math.max(0, contentY - height * 0.9); event.accepted = true }
+                        }
                         contentHeight: mainCol.implicitHeight + 34
                 Column { id: mainCol
                          x: Theme.pageMargin; y: 16
