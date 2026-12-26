@@ -242,6 +242,30 @@ Item {
         var ww = win ? win.width : 0, wh = win ? win.height : 0
         if (root.anchorKind === "top-right")
             return [root.effScreenW - ww, 0]
+    // Frozen-frame continuity (Pratik Dec 26: "in the
+    // spotlight and everything the animation shows the
+    // glitch happens with the glass"). Root cause: every
+    // Canvas size was bound to the animated plate geometry
+    // (Search field width spring/morph, expandedBg height
+    // spring, CC/Search window size springs), so each
+    // animation frame resized -- and therefore CLEARED --
+    // the blur/main bitmaps; onWidthChanged then flipped
+    // painted=false, which routed schedule() down the
+    // first-paint path and repainted the whole backdrop
+    // per frame on the GUI thread, with veil-only blank
+    // frames between clear and repaint landing. Fix:
+    // layer geometry (layerW/H) and the front main bitmap
+    // are FROZEN at the last completed paint; during any
+    // open/close/morph the front bitmap is transform-scaled
+    // to the animated rect (rim strips ride the same frame,
+    // no resize, no repaint), and ONE settle repaint --
+    // debounced/capped as before -- composites into the
+    // BACK main canvas and flips. Glass is continuous
+    // through the animation; the world-aligned resample
+    // lands once, after settle, with no blank frame.
+    property real layerW: 0
+    property real layerH: 0
+    property int frontMain: 0
         if (root.anchorKind === "top-centre")
             return [(root.effScreenW - ww) / 2, 0]
         if (root.anchorKind === "centre")
@@ -427,8 +451,9 @@ Item {
     // was the open delay, every single open. Now a repaint
     // whose key matches the last completed paint is skipped;
     // reopening a settled panel costs zero backdrop work.
-    // Resize clears Canvas content, so a size excursion
-    // invalidates even if it springs back to the keyed size.
+    // A size excursion that springs back to the keyed size
+    // keeps the frozen bitmap (never cleared), so the
+    // key-skip below is exact.
     property string lastPaintKey: ""
     property string pendingPaintKey: ""
     // First paint fired 2-3x per backdrop (onCompleted +
@@ -438,14 +463,13 @@ Item {
     // (>1s, e.g. software-backend Canvas never paints).
     property bool paintInFlight: false
     property double paintStartedMs: 0
-    // Layer size at the last completed blur paint. A resize
-    // clears every Canvas bitmap, and mainCanvas auto-paints
-    // on resize BEFORE the debounced blur repaint lands:
-    // compositing then drew the cleared blur/sharp layers
+    // Layer size at the last completed blur paint. The
+    // back main canvas auto-paints on its settle resize,
+    // possibly BEFORE the blur repaint lands: compositing
+    // then would draw the cleared blur/sharp layers
     // (QImage::scaled null-image warnings, blank backdrop)
-    // and marked painted/key, so a <=1px resize whose rounded
-    // key was unchanged key-skipped the fixing repaint and
-    // stayed blank. Main composite is gated on this size.
+    // and poison painted/key. The composite is gated on
+    // this size; the frozen front bitmap stays up.
     property real layerPaintedW: -1
     property real layerPaintedH: -1
     property real sharpPaintedW: -1
@@ -486,14 +510,19 @@ Item {
             // keyed a soft, up-to-1px-off sample as settled).
             + "|" + root.screenOriginX + "," + root.screenOriginY
             + "|" + root.effDpr }
-    onWidthChanged: { if (root.painted
-            && Math.abs(root.width - root.lastPaintW) > 1)
-            root.painted = false
-        root.scheduleJump() }
-    onHeightChanged: { if (root.painted
-            && Math.abs(root.height - root.lastPaintH) > 1)
-            root.painted = false
-        root.scheduleJump() }
+    // Geometry change NEVER clears painted: the frozen
+    // front bitmap stays on screen, transform-scaled to
+    // the animated rect, until the settle repaint flips
+    // the back canvas in (see layerW/frontMain above).
+    // A size excursion that springs back to the keyed
+    // geometry needs no repaint at all -- the bitmap was
+    // never cleared, so the key-skip in schedule() is
+    // exact, not stale.
+    onWidthChanged: { root.rearmPlateTimer()
+                      root.scheduleJump() }
+    onHeightChanged: { root.rearmPlateTimer()
+                       root.scheduleJump() }
+    onMarginChanged: root.schedule()
     onPlateXChanged: root.scheduleJump()
     onPlateYChanged: root.scheduleJump()
     onScreenWChanged: root.schedule()
@@ -567,6 +596,14 @@ Item {
         root.pendingPaintKey = key
         root.paintInFlight = true
         root.paintStartedMs = Date.now()
+        // Freeze the layer geometry for THIS paint. The
+        // hidden blur/sharp/temp canvases resize (and
+        // clear) here, at settle -- never per animation
+        // frame -- and the front main bitmap is untouched
+        // until the back canvas flips in.
+        if (root.width > 4 && root.height > 4) {
+            root.layerW = root.width
+            root.layerH = root.height }
         blurCanvas.requestPaint()
     }
     // VM rim profile: gentler exponent (bend spread across
@@ -747,7 +784,7 @@ Item {
                 ctx.drawImage(root.effSource, sr[0], sr[1],
                               sr[2], sr[3], dx, dy, dw, dh)
                 root.markLayerPainted()
-                mainCanvas.requestPaint()
+                root.requestMainPaint()
                 return
             }
             if (root.smoothBlur
@@ -857,7 +894,7 @@ Item {
                     if (tempCanvas.canvasSize.width <= 0
                             || tempCanvas.canvasSize.height <= 0) {
                         root.markLayerPainted()
-                        mainCanvas.requestPaint(); return }
+                        root.requestMainPaint(); return }
                     sctx2.globalAlpha = 1
                     sctx2.drawImage(tempCanvas, 0, 0,
                                     Math.min(tempCanvas.width,
@@ -886,7 +923,7 @@ Item {
                     root.sharpPaintedH = sharpCanvas.height
                 }
                 root.markLayerPainted()
-                mainCanvas.requestPaint()
+                root.requestMainPaint()
                 return
             }
             // Gaussian taps, exact weighted average via
@@ -1171,6 +1208,31 @@ Item {
                     rimPath(1.5); ctx.stroke()
                 }
             }
-        }
+            // Flip only after the composite is complete:
+            // until this line the frozen front bitmap was
+            // the glass on screen, scaled to the animated
+            // rect, so there is no blank/veil-only frame.
+            root.painted = true
+            root.paintInFlight = false
+            root.lastPaintKey = root.pendingPaintKey
+            root.lastPaintW = width
+            root.lastPaintH = height
+            root.frontMain = canvas === mainA ? 0 : 1
     }
+    Canvas { id: mainA; smooth: true
+        width: 1; height: 1
+        visible: root.painted && root.frontMain === 0
+        transformOrigin: Item.TopLeft
+        transform: Scale {
+            xScale: root.width / Math.max(1, mainA.width)
+            yScale: root.height / Math.max(1, mainA.height) }
+        onPaint: root.paintMain(mainA) }
+    Canvas { id: mainB; smooth: true
+        width: 1; height: 1
+        visible: root.painted && root.frontMain === 1
+        transformOrigin: Item.TopLeft
+        transform: Scale {
+            xScale: root.width / Math.max(1, mainB.width)
+            yScale: root.height / Math.max(1, mainB.height) }
+        onPaint: root.paintMain(mainB) }
 }

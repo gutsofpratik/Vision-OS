@@ -438,7 +438,7 @@ GlassWindow {
         if (win.rpn && (win.mode === "basic" || win.mode === "scientific"))
             return win.rpnStack.length
                 ? win.rpnStack.map(function(v) { return win.sep(Calc.format(v)) }).join("  ·  ")
-                : qsTr("RPN — type a number, press enter")
+                : qsTr("RPN — type a number, press =")
         if (Calc.hasMemory)
             return qsTr("M  %1").arg(win.sep(Calc.format(Calc.memory)))
                    + (win.expr.length ? "   ·   " + win.groupedExpr(win.expr) : "")
@@ -821,7 +821,10 @@ GlassWindow {
     // ================= keypad models =================
     function k(label, act, kind) { return { l: label, a: act || label, k: kind || "digit" } }
     function basicRows() {
-        var eq = win.rpn ? k("enter", "enter", "eq") : k("=", "eq", "eq")
+        // "=" label in every mode (Pratik Dec 26: "enter should
+        // be ="); RPN action stays "enter" (push), Enter/= keys
+        // both trigger it (keyboard handler below).
+        var eq = win.rpn ? k("=", "enter", "eq") : k("=", "eq", "eq")
         return [
             [k("", "back", "func"), k((win.rpn ? win.rpnEntry.length : win.expr.length && !win.justEvaluated) ? "C" : "AC", "ac", "func"),
              k("%", "%", "func"), k("÷", "÷", "op")],
@@ -857,7 +860,7 @@ GlassWindow {
              k(s ? "tanh⁻¹" : "tanh", s ? "atanh(" : "tanh(", "sci"),
              k("π", "π", "sci"), k(win.degrees ? "Rad" : "Deg", "angle", "sci"),
              k("±", "neg", "digit"), k("0"), k("."),
-             win.rpn ? k("enter", "enter", "eq") : k("=", "eq", "eq")]
+             win.rpn ? k("=", "enter", "eq") : k("=", "eq", "eq")]
         ]
     }
     function progRows() {
@@ -876,7 +879,7 @@ GlassWindow {
              k("1"), k("2"), k("3"), k("+", "+", "op")],
             [k("mod", "mod", "sci"), k("flip\u2088", "flip8", "sci"),
              k("flip\u2081\u2086", "flip16", "sci"), k("FF", "ff", "digit"),
-             k("0"), k("00", "00", "digit"), k("enter", "eq", "eq")]
+             k("0"), k("00", "00", "digit"), k("=", "eq", "eq")]
         ]
     }
 
@@ -934,8 +937,7 @@ GlassWindow {
                color: key.active && key.kind === "sci"
                    ? (Theme.dark ? "#111113" : "white") : key.fg
                font.family: Theme.font
-               font.pixelSize: key.label === "enter" ? 14
-                   : key.label.length >= 4 ? 13
+               font.pixelSize: key.label.length >= 4 ? 13
                    : key.label.length === 3 ? 15
                    : key.label.length === 2 ? 17
                    : key.keyH >= 50 ? 24 : 20
@@ -957,7 +959,7 @@ GlassWindow {
             : key.act === "eq" ? qsTr("Equals")
             : key.act === "ac" ? qsTr("All clear")
             : key.act === "neg" ? qsTr("Plus or minus")
-            : key.act === "enter" ? qsTr("Enter") : key.label
+            : key.act === "enter" ? qsTr("Equals") : key.label
         Accessible.description: key.keyEnabled ? ""
             : qsTr("Not available in this base")
         Accessible.focusable: key.keyEnabled
@@ -1161,7 +1163,7 @@ GlassWindow {
                                                  : win.openMenu()
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "calculator"
-                        width: 19; height: 19
+                        width: 18; height: 18
                         color: modeMenu.shown ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text }
             MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: { modeBtn.forceActiveFocus()

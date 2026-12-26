@@ -1,18 +1,27 @@
-<svg width="16" height="16" version="1.1" xmlns="http://www.w3.org/2000/svg">
- <g fill="#ffffff" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="4" cy="7" r="1"/>
-  <circle cx="7" cy="7" r="1"/>
-  <circle cx="10" cy="7" r="1"/>
-  <circle cx="13" cy="7" r="1"/>
-  <circle cx="4.0005" cy="10" r="1"/>
-  <circle cx="7.0005" cy="10" r="1"/>
-  <circle cx="10" cy="10" r="1"/>
-  <circle cx="13" cy="10" r="1"/>
-  <circle cx="4" cy="13" r="1"/>
-  <circle cx="7" cy="13" r="1"/>
-  <circle cx="10" cy="13" r="1"/>
-  <circle cx="13" cy="13" r="1"/>
-  <path d="m4 0c-1.662 0-3 1.338-3 3v10c0 1.662 1.338 3 3 3h9c1.662 0 3-1.338 3-3v-10c0-1.662-1.338-3-3-3h-9zm0 1h9c1.108 0 2 0.892 2 2v10c0 1.108-0.892 2-2 2h-9c-1.108 0-2-0.892-2-2v-10c0-1.108 0.892-2 2-2z"/>
-  <rect x="1" y="4" width="15" height="1" rx="0" ry="0" stroke-width="1.0742"/>
+<svg width="16" height="16" viewBox="0 0 16 16" version="1.1" xmlns="http://www.w3.org/2000/svg">
+ <!-- MacTahoe symbolic calculator, geometry repaired Dec 26
+      (Pratik photo: garbled/doubled outline in the Calculator
+      mode button). The vendored glyph filled the whole 16 box
+      edge-to-edge, off-centre (ink x1..16, y0..16), and its
+      display separator rect (x1 w15) crossed BOTH sides of the
+      outline ring; at toolbar size (18px) the 4x3 r=1 dots and
+      the doubled side walls mushed into overlapping outlines.
+      Same MacTahoe symbolic register as sidebar.svg (inset
+      rounded rect, 1.25 stroke, placeholder-white fill tinted
+      by GlassIcon/IconTint): portrait outline inset from every
+      edge, separator ending ON the ring, 3x3 keys with clear
+      gaps. No second icon family, no trademark glyph. -->
+ <rect x="2.2" y="1.5" width="11.6" height="13" rx="2.4" fill="none" stroke="#ffffff" stroke-width="1.15"/>
+ <path d="M2.2 5.1h11.6" fill="none" stroke="#ffffff" stroke-width="1.1"/>
+ <g fill="#ffffff">
+  <circle cx="5" cy="7.4" r="0.72"/>
+  <circle cx="8" cy="7.4" r="0.72"/>
+  <circle cx="11" cy="7.4" r="0.72"/>
+  <circle cx="5" cy="9.9" r="0.72"/>
+  <circle cx="8" cy="9.9" r="0.72"/>
+  <circle cx="11" cy="9.9" r="0.72"/>
+  <circle cx="5" cy="12.4" r="0.72"/>
+  <circle cx="8" cy="12.4" r="0.72"/>
+  <circle cx="11" cy="12.4" r="0.72"/>
  </g>
 </svg>

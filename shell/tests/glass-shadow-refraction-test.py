@@ -115,7 +115,9 @@ check("rim bend strips remain", "rim refraction" in backdrop.lower()
       or "Rim refraction" in backdrop)
 check("rim shift token wired", "root.rimShift" in backdrop)
 check("bezel token wired", "root.bezel" in backdrop)
-check("probe loads on VM", "source: root.winVisible ? root.effSource" in backdrop)
+# Dec 26 blur-delay gate: probe decode is resident from
+# creation (login pre-warm), not restarted on show.
+check("probe loads on VM", "source: root.effSource" in backdrop)
 for p in ("shell/qml/NotificationCentre.qml",
           "shell/qml/PillButton.qml",
           "shell/qml/NotificationCard.qml"):
