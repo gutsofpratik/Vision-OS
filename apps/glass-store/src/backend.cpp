@@ -157,6 +157,28 @@ static int countSource(const QVariantList& rows, const QString& source) {
     for (const QVariant& v : rows) if (rowSource(v) == source) ++n;
     return n;
 }
+// Merge live stage rows into existing rows, deduped by
+// source+appId (catalogue Arch row and pacman search row for
+// the same package are one app, not two). Existing rows win:
+// catalogue rows carry the richer AppStream metadata.
+static QVariantList mergeRows(const QVariantList& base,
+                              const QVariantList& incoming) {
+    QVariantList out = base;
+    QSet<QString> seen;
+    auto key = [](const QVariantMap& m) {
+        return m.value(QStringLiteral("source")).toString().toLower()
+            + QLatin1Char('|')
+            + m.value(QStringLiteral("appId")).toString().toLower();
+    };
+    for (const QVariant& v : out) seen.insert(key(v.toMap()));
+    for (const QVariant& v : incoming) {
+        const QString k = key(v.toMap());
+        if (seen.contains(k)) continue;
+        seen.insert(k);
+        out.append(v);
+    }
+    return out;
+}
 // Boot identity, so a restart-required latch set after a kernel
 // update survives closing Store but clears itself once the machine
 // has actually rebooted. Empty when /proc is unavailable.
@@ -169,7 +191,7 @@ static QString currentBootId() {
 // 1 = active this boot, 0 = absent, -1 = stale boot (cleared).
 // sync() first: the other app may have latched while this
 // process runs, and QSettings caches the file (batch39 --
-// Store previously read the latch only in loadCache, so a
+// Store previously read the latch only at startup, so a
 // Settings kernel update during a running Store still read
 // "No restart needed" here).
 static int restartLatchState() {
@@ -374,7 +396,9 @@ static QVariantList parseArchSearch(const QString& out, const QString& source) {
         }
     }
     flush(QString());
-    while (rows.size() > 60) rows.removeLast();
+    // Full result set, no first-batch cap (Pratik Dec 26:
+    // categories showed only the first batch). QML paginates
+    // rendering; the count stays the real total.
     return rows;
 }
 // pacman -Qe: "name version" per line (explicitly installed).
@@ -615,8 +639,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     connect(&m_jobTimer, &QTimer::timeout, this, [this] {
         if (!m_busy) return;
         m_jobTimedOut = true;
-        m_status = QStringLiteral("%1 timed out after 60 seconds "
-            "(the app source did not answer) -- stopping it.").arg(m_job);
+        m_status = QStringLiteral("%1 timed out (the app source "
+            "did not answer) -- stopping it.").arg(m_job);
         emit changed();
         m_proc.kill();
     });
@@ -650,8 +674,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         if (restartLatchState() == 1) m_restartRequired = true;
         const bool timedOut = m_jobTimedOut; m_jobTimedOut = false;
         const QString timeoutNote = timedOut
-            ? QStringLiteral(" It timed out after 60 seconds -- the "
-                             "app source did not answer.") : QString();
+            ? QStringLiteral(" It timed out -- the app source did "
+                             "not answer.") : QString();
         // A check requested while busy must drain exactly once even
         // when this job ends through an early-return failure branch
         // below (AUR/snapshot/search failures used to leak the
@@ -707,20 +731,18 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                                  "— never forced.")
                 : QString();
             if (m_job == QStringLiteral("aur update check")) {
-                // A failed AUR stage is a PARTIAL check: restore the
-                // last known AUR rows (labelled stale via the note),
-                // and never stamp the system cache fresh — that
-                // silently dropped every AUR update and reported
-                // the system up to date.
-                m_systemUpdates = withoutSource(m_systemUpdates, QStringLiteral("AUR"))
-                                  + m_previousAurRows;
-                m_updates = withoutSource(m_updates, QStringLiteral("AUR"))
-                            + m_previousAurRows;
+                // A failed AUR stage is a PARTIAL check: AUR rows
+                // are dropped (unknown), never restored stale --
+                // there is no offline cache to fall back on, and
+                // an old list must not read as current.
+                m_systemUpdates = withoutSource(m_systemUpdates, QStringLiteral("AUR"));
+                m_updates = withoutSource(m_updates, QStringLiteral("AUR"));
+                m_previousAurRows.clear();
                 noteReboot(m_systemUpdates);
                 m_systemPartial = true;
                 m_systemCheckNote = QStringLiteral(
-                    "The AUR update check failed (exit %1), so the AUR "
-                    "list may be stale.").arg(code);
+                    "The AUR update check failed (exit %1), so AUR "
+                    "updates are unknown.").arg(code);
                 finishSystemCheck(false); emit changed(); return;
             }
             if (m_job == QStringLiteral("snapshot status")) {
@@ -762,61 +784,48 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
                     .arg(code);
                 m_status += timeoutNote;
-                finishResults(false); // partial: keep any fuller cache
+                finishResults(); // catalogue/Arch rows stay, labelled partial
                 m_progress = -1; emit changed(); return;
             }
             if (m_job == QStringLiteral("update check") && m_appendStage) {
                 m_appendStage = false;
                 m_updatesPartial = true;
-                // Keep the last known Flatpak rows, labelled cached,
-                // rather than dropping them on a failed check.
-                const QVariantList cachedRows =
-                    onlySource(m_cachedUpdates, QStringLiteral("Flatpak"));
-                const int cachedFlatpak = cachedRows.size();
-                m_updates += cachedRows;
-                // Rows on screen now mix fresh Arch/AUR with cached
-                // Flatpak: label the list cached+partial, not fresh.
-                m_updatesFromCache = cachedFlatpak > 0;
+                // No offline cache: Flatpak rows from an earlier
+                // check are NOT restored. The Arch rows just
+                // checked stay; Flatpak is labelled unknown.
+                m_updates = withoutSource(m_updates, QStringLiteral("Flatpak"));
                 m_status = QStringLiteral("%1 Arch update(s) found; the Flatpak update "
                     "check failed%2 (exit %3) — Flatpak updates are unknown, not "
-                    "\"up to date\"%4. Exact output below.")
+                    "\"up to date\". Exact output below.")
                     .arg(countSource(m_updates, QStringLiteral("Arch")))
                     .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                    .arg(code)
-                    .arg(cachedFlatpak
-                        ? QStringLiteral("; showing %1 cached Flatpak update(s) from %2")
-                              .arg(cachedFlatpak).arg(prettyTime(m_updatesCheckedAt))
-                        : QString());
+                    .arg(code);
                 m_status += latchNote;
                 m_progress = -1; emit changed(); return;
             }
-            // Search with nothing local to show: restore the matching
-            // cached search, labelled with its age, or clear the list
-            // rather than pass off an older search as this one.
+            // Search failed: clear (plain search) or keep the
+            // category catalogue rows -- never restore an old
+            // search as if it were this one.
             if (m_job.startsWith(QStringLiteral("search"))
                 || m_job.startsWith(QStringLiteral("category"))
                 || m_job.startsWith(QStringLiteral("aur search"))) {
-                if (!m_cachedResults.isEmpty()
-                    && m_resultsCacheKey == m_currentSearchKey) {
-                    m_results = m_cachedResults;
-                    m_resultsFromCache = true;
-                    m_status = QStringLiteral("Search failed%1 (exit %2) — showing cached "
-                        "results for %3 from %4. They may be out of date.")
-                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                        .arg(code).arg(m_resultsCacheLabel, prettyTime(m_resultsCachedAt));
-                    m_status += timeoutNote;
-                } else {
-                    m_results.clear(); m_resultsFromCache = false;
-                    m_status = QStringLiteral("Search failed%1 (exit %2) — no cached "
-                        "results for this search. Exact output below.")
-                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                        .arg(code);
-                    m_status += timeoutNote;
-                }
+                // No cached search is restored (Pratik Dec 26).
+                // A category page keeps its full catalogue rows
+                // (live on-device data, not a cache); a plain
+                // search clears rather than showing stale rows.
+                m_loadingResults = false;
+                if (!m_mergeResults) m_results.clear();
+                m_status = QStringLiteral("Search failed%1 (exit %2)%3. Exact output below.")
+                    .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                    .arg(code)
+                    .arg(m_mergeResults && !m_results.isEmpty()
+                        ? QStringLiteral(" — showing the full catalogue for this category; live results may be missing")
+                        : QString());
+                m_status += timeoutNote;
                 m_progress = -1; emit changed(); return;
             }
-            // Update checks that fail outright: cached list, labelled,
-            // never an empty list that reads as "up to date".
+            // Update checks that fail outright: clear the list
+            // and label it unknown, never "up to date".
             if (m_job == QStringLiteral("arch update check") && !m_exe.isEmpty()) {
                 // Arch check failed; still ask Flatpak, but start from
                 // an empty list so stale Arch rows are never passed
@@ -832,45 +841,29 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             if (m_job == QStringLiteral("update check")
                 || m_job == QStringLiteral("arch update check")) {
                 m_updatesPartial = true;
-                if (!m_cachedUpdates.isEmpty()) {
-                    m_updates = m_cachedUpdates; m_updatesFromCache = true;
-                    m_status = QStringLiteral("Update check failed%1 (exit %2) — showing "
-                        "the last known updates from %3. Current state is unknown.")
-                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                        .arg(code).arg(prettyTime(m_updatesCheckedAt));
-                } else {
-                    // No cache to fall back on: clear the old list
-                    // instead of leaving stale rows/badge on screen
-                    // under an "unknown" status.
-                    m_updates.clear(); m_updatesFromCache = false;
-                    m_status = QStringLiteral("Update check failed%1 (exit %2) — whether "
-                        "updates exist is unknown, not \"up to date\". Exact output below.")
-                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                        .arg(code);
-                }
+                // Clear, never restore an old list: an empty
+                // list under an "unknown" status is honest, a
+                // stale list with a live badge is not.
+                m_updates.clear();
+                m_status = QStringLiteral("Update check failed%1 (exit %2) — whether "
+                    "updates exist is unknown, not \"up to date\". Exact output below.")
+                    .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                    .arg(code);
                 m_status += latchNote;
                 m_progress = -1; emit changed(); return;
             }
             if (m_job == QStringLiteral("system update check")) {
                 m_systemPartial = true;
-                if (!m_cachedSystemUpdates.isEmpty()) {
-                    m_systemUpdates = m_cachedSystemUpdates; m_systemFromCache = true;
-                } else {
-                    m_systemUpdates.clear(); m_systemFromCache = false;
-                }
+                m_systemUpdates.clear();
                 noteReboot(m_systemUpdates);
-                // Keep Updates' Arch/AUR portion in sync with what
-                // is actually known, not the pre-check list.
-                m_updates = m_systemUpdates
-                            + onlySource(m_updates, QStringLiteral("Flatpak"));
-                m_status = QStringLiteral("System update check failed%1 (exit %2) — %3 "
+                // Keep Updates' Flatpak portion; Arch/AUR are
+                // unknown until a check succeeds.
+                m_updates = onlySource(m_updates, QStringLiteral("Flatpak"));
+                m_status = QStringLiteral("System update check failed%1 (exit %2) — "
+                    "whether updates exist is unknown, not \"up to date\". "
                     "Exact output below.")
                     .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
-                    .arg(code)
-                    .arg(m_systemUpdates.isEmpty()
-                        ? QStringLiteral("whether updates exist is unknown, not \"up to date\".")
-                        : QStringLiteral("showing the last known list from %1.")
-                              .arg(prettyTime(m_systemCheckedAt)));
+                    .arg(code);
                 m_status += latchNote;
                 m_progress = -1; emit changed(); return;
             }
@@ -883,10 +876,13 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     .arg(out.trimmed().split(QLatin1Char('\n'),
                          Qt::SkipEmptyParts).value(0).left(200));
                 const QString q = m_chainQuery; m_chainQuery = QString();
-                // Start the Flatpak stage from empty: appending to a
-                // previous/cached list would pass stale rows off as
-                // fresh results.
-                if (m_job.contains(QStringLiteral("search")) || m_job.contains(QStringLiteral("category")))
+                // Plain search: start the Flatpak stage from
+                // empty so stale rows never pass as fresh.
+                // Category browse keeps its catalogue seed and
+                // merges the Flatpak stage into it.
+                if (!m_mergeResults
+                        && (m_job.contains(QStringLiteral("search"))
+                            || m_job.contains(QStringLiteral("category"))))
                     m_results.clear();
                 else if (m_job.contains(QStringLiteral("installed")))
                     m_installed.clear();
@@ -1063,8 +1059,13 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         } else if (m_job.startsWith(QStringLiteral("arch search"))
                    || m_job.startsWith(QStringLiteral("arch category"))
                    || m_job.startsWith(QStringLiteral("aur search"))) {
-            m_results = enrichRows(parseArchSearch(out, m_job.startsWith(QStringLiteral("aur"))
-                                            ? QStringLiteral("AUR") : QStringLiteral("Arch")));
+            {
+                const QVariantList stageRows = enrichRows(parseArchSearch(
+                    out, m_job.startsWith(QStringLiteral("aur"))
+                        ? QStringLiteral("AUR") : QStringLiteral("Arch")));
+                m_results = m_mergeResults ? mergeRows(m_results, stageRows)
+                                           : stageRows;
+            }
             m_output.clear();
             if (!m_exe.isEmpty() && !m_job.startsWith(QStringLiteral("aur"))) {
                 chainFlatpak(QStringList{QStringLiteral("search"),
@@ -1079,10 +1080,11 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             finishResults();
         } else if (m_job.startsWith(QStringLiteral("search")) || m_job.startsWith(QStringLiteral("category"))) {
             const QVariantList rows = enrichRows(parseRows(out, 6));
-            if (m_appendStage) m_results += rows; else m_results = rows;
+            if (m_appendStage) m_results = mergeRows(m_results, rows);
+            else m_results = rows;
             m_appendStage = false;
             m_status = out.contains(QStringLiteral("No remote"))
-                ? QStringLiteral("No Flatpak remote is configured yet — showing Arch results only. Add Flathub under Sources.")
+                ? QStringLiteral("No Flatpak remote is configured yet — showing Arch results only.")
                 : m_results.isEmpty()
                 ? QStringLiteral("No matches in Arch repositories or your remotes. Try a shorter search.")
                 : QStringLiteral("%1 real result(s) — Arch + Flatpak, dry-run before believing any size.").arg(m_results.size());
@@ -1114,22 +1116,17 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 : QStringLiteral("%1 Arch update(s) available.").arg(archRows.size());
             if (!aurRows.isEmpty())
                 m_status += QStringLiteral(" Plus %1 AUR update(s) from the last "
-                    "System Update check.").arg(aurRows.size());
+                    "system check.").arg(aurRows.size());
             if (m_triedLocalUpdateCheck)
                 m_status += QStringLiteral(" Checked against the local database only "
                     "(the network check failed%1), so this may be stale.")
                     .arg(m_updateCheckError.isEmpty() ? QString()
                          : QStringLiteral(": ") + m_updateCheckError);
-            // A local-DB fallback must not renew the timestamp.
-            // Preserved AUR rows label the list partial, but the
-            // Arch check itself was real, so the updates timestamp
-            // renews (else it aged out despite daily checks); the
-            // system timestamp renews only if AUR was also checked
-            // (no helper = nothing left unchecked).
-            saveUpdatesCache(!m_triedLocalUpdateCheck);
+            if (!m_triedLocalUpdateCheck)
+                m_updatesCheckedAt =
+                    QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
             m_updatesPartial = m_triedLocalUpdateCheck || !aurRows.isEmpty();
             m_systemPartial = m_triedLocalUpdateCheck || !m_aur.isEmpty();
-            saveSystemCache(!m_triedLocalUpdateCheck && m_aur.isEmpty());
         } else if (m_job == QStringLiteral("update check")) {
             const QVariantList rows = enrichRows(parseRows(out, 3));
             if (m_appendStage) m_updates += rows; else m_updates = rows;
@@ -1137,52 +1134,35 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             if (m_archUpdateCheckFailed) {
                 m_archUpdateCheckFailed = false;
                 m_updatesPartial = true;
-                const QVariantList cachedArchRows =
-                    onlySource(m_cachedUpdates, QStringLiteral("Arch"));
-                const int cachedArch = cachedArchRows.size();
-                m_updates += cachedArchRows
-                    + onlySource(m_cachedUpdates, QStringLiteral("AUR"));
-                m_updatesFromCache = cachedArch > 0
-                    || countSource(m_updates, QStringLiteral("AUR")) > 0;
                 m_status = QStringLiteral("%1 Flatpak update(s) found; the Arch update "
-                    "check failed, so Arch updates are unknown — not \"up to date\"%2.")
-                    .arg(rows.size())
-                    .arg(cachedArch
-                        ? QStringLiteral("; showing %1 cached Arch update(s) from %2")
-                              .arg(cachedArch).arg(prettyTime(m_updatesCheckedAt))
-                        : QString());
+                    "check failed, so Arch updates are unknown — not \"up to date\".")
+                    .arg(rows.size());
             } else {
                 m_status = m_updates.isEmpty() ? QStringLiteral("No app updates available.")
                     : QStringLiteral("%1 app update(s) available — Arch + Flatpak%2.")
                           .arg(m_updates.size())
                           .arg(countSource(m_updates, QStringLiteral("AUR"))
-                              ? QStringLiteral(" + AUR from the last System Update check")
+                              ? QStringLiteral(" + AUR from the last system check")
                               : QString());
                 if (m_triedLocalUpdateCheck)
                     m_status += QStringLiteral(" Arch was checked against the local "
                         "database only (the network check failed%1), so that part may be stale.")
                     .arg(m_updateCheckError.isEmpty() ? QString()
                          : QStringLiteral(": ") + m_updateCheckError);
-                saveUpdatesCache(!m_triedLocalUpdateCheck);
+                if (!m_triedLocalUpdateCheck)
+                    m_updatesCheckedAt =
+                        QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
                 m_updatesPartial = m_triedLocalUpdateCheck
                     || countSource(m_updates, QStringLiteral("AUR")) > 0;
                 m_systemPartial = m_triedLocalUpdateCheck || !m_aur.isEmpty();
-                // Persist the synced Arch/AUR system rows too —
-                // previously the system cache kept pre-check rows
-                // until a system check happened to run. Its
-                // timestamp renews only when AUR was checked too.
-                saveSystemCache(!m_triedLocalUpdateCheck && m_aur.isEmpty());
             }
             m_output.clear();
         } else if (m_job == QStringLiteral("system update check")) {
             m_systemUpdates = noUpdates ? QVariantList() : enrichRows(parseArchUpdates(out));
-            // Remember the last known AUR rows for the AUR stage:
-            // they are replaced on success, restored (labelled
-            // stale) on failure. Keeping them in `kept` here and
-            // appending the fresh AUR rows afterwards duplicated
-            // every AUR update on every recheck.
-            m_previousAurRows = onlySource(m_updates, QStringLiteral("AUR"));
-            m_systemUpdates += m_previousAurRows;
+            // AUR rows are rechecked by the stage below; old
+            // ones are not carried into the fresh list (no
+            // stale rows under a fresh check).
+            m_previousAurRows.clear();
             noteReboot(m_systemUpdates);
             // Keep Store > Updates in sync: fresh Arch + last known
             // AUR + untouched Flatpak rows.
@@ -1260,7 +1240,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // (now empty) update list and used to erase it, so the
             // banner vanished exactly when it became true. The
             // latch persists across Store restarts until the boot
-            // id changes (see loadCache).
+            // id changes (see initPersistedState).
             // pacman exits 0 with nothing applied (already
             // updated elsewhere) and with IgnorePkg holdbacks;
             // the snapshot step can also have failed while the
@@ -1310,8 +1290,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             }
             if (snapshotFailed)
                 m_status += QStringLiteral(" No snapshot was taken (snapshot creation failed; the update continued).");
-            // The Arch rows just applied must not resurrect from
-            // cache if the recheck below fails. AUR rows stay:
+            // The Arch rows just applied must not resurrect if
+            // the recheck below fails. AUR rows stay:
             // pacman -Syu does not apply them. Nothing-to-do
             // applied nothing, so its rows (e.g. IgnorePkg-held)
             // must survive a failed recheck, not be pruned.
@@ -1324,14 +1304,10 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             m_status = QStringLiteral("%1 finished.").arg(m_job);
             if (m_job.startsWith(QStringLiteral("add source")) ||
                 m_job.startsWith(QStringLiteral("remove source"))) {
-                // The remote set changed: cached searches/updates
-                // may name apps from a remote that no longer exists
-                // (or miss a new one). Invalidate, then recheck.
+                // The remote set changed: Flatpak rows on screen
+                // may name apps from a remote that no longer
+                // exists (or miss a new one). Drop, then recheck.
                 m_results = withoutSource(m_results, QStringLiteral("Flatpak"));
-                m_cachedResults.clear(); m_resultsFromCache = false;
-                m_resultsCachedAt.clear(); m_resultsCacheKey.clear();
-                m_resultsCacheLabel.clear();
-                storeSettings().remove(QStringLiteral("cache/results"));
                 pruneUpdateRows(QStringLiteral("Flatpak"));
                 m_pendingUpdateCheck = true;
                 QTimer::singleShot(0, this, [this] { refreshRemotes(); });
@@ -1341,9 +1317,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 m_job.contains(QStringLiteral("update of")) ||
                 m_job.startsWith(QStringLiteral("Flatpak update"))) {
                 // A successful mutation supersedes the update lists:
-                // prune the affected rows from screen AND cache at
-                // once (closing Store before a recheck must not
-                // resurrect them), then recheck once the installed
+                // prune the affected rows from screen at once,
+                // then recheck once the installed
                 // refresh chain finishes (pending-check drain).
                 if (doneKind == QStringLiteral("update-all"))
                     pruneUpdateRows(QStringLiteral("Flatpak"));
@@ -1421,16 +1396,16 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         if (!m_activeQueueId.isEmpty())
             failActiveQueueItem(why); // manual retry, no timer loop
         m_pendingJobKind.clear(); m_cancelledJob = false;
+        m_loadingResults = false;
         if (m_job == QStringLiteral("aur update check")) {
-            m_systemUpdates = withoutSource(m_systemUpdates, QStringLiteral("AUR"))
-                              + m_previousAurRows;
-            m_updates = withoutSource(m_updates, QStringLiteral("AUR"))
-                        + m_previousAurRows;
+            m_systemUpdates = withoutSource(m_systemUpdates, QStringLiteral("AUR"));
+            m_updates = withoutSource(m_updates, QStringLiteral("AUR"));
+            m_previousAurRows.clear();
             noteReboot(m_systemUpdates);
             m_systemPartial = true;
             m_systemCheckNote = QStringLiteral(
-                "The AUR update check could not start, so the AUR "
-                "list may be stale.");
+                "The AUR update check could not start, so AUR "
+                "updates are unknown.");
             finishSystemCheck(false);
         } else if (m_job == QStringLiteral("snapshot status")) {
             m_snapshotStatus = QStringLiteral(
@@ -1631,7 +1606,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             + m_permEditProc.errorString() + latchNote;
         emit changed();
     });
-    loadCache();
+    initPersistedState();
     loadQueue();
     initConnectivity();
     // Enforce Settings > Apps download policy from the start:
@@ -1689,23 +1664,20 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
 }
 
 QVariantList StoreBackend::categories() const {
-    // Category browsing = a labelled search against the configured
-    // remotes (flatpak CLI exposes no AppStream category column),
-    // merged with local AppStream metadata and ranked so category
-    // matches come first; results are real remote apps, never a
-    // seeded catalogue.
-    // query = labelled remote search (real results); appstream =
-    // freedesktop categories used to rank merged results and shown
-    // on rows. Rows without metadata are never hidden, only ranked
-    // after category matches — absence is labelled, not filtered.
+    // Category browsing = the full on-device AppStream
+    // catalogue for the category, merged with a live labelled
+    // Arch + Flatpak search (query) for anything the catalogue
+    // misses. appstream = freedesktop categories defining the
+    // page; live rows whose metadata places them elsewhere are
+    // dropped, rows without metadata stay.
     struct Cat { const char* name; const char* query; QStringList appstream; };
     const QList<Cat> cats = {
-        {"Create", "photo editor", {QStringLiteral("Graphics"), QStringLiteral("AudioVideo")}},
+        {"Create", "photo", {QStringLiteral("Graphics"), QStringLiteral("AudioVideo")}},
         {"Work", "office", {QStringLiteral("Office")}},
-        {"Develop", "code editor", {QStringLiteral("Development")}},
+        {"Develop", "editor", {QStringLiteral("Development")}},
         {"Play", "game", {QStringLiteral("Game")}},
         {"Chat", "messenger", {QStringLiteral("Network")}},
-        {"Media", "music player", {QStringLiteral("AudioVideo"), QStringLiteral("Audio"), QStringLiteral("Video")}},
+        {"Media", "music", {QStringLiteral("AudioVideo"), QStringLiteral("Audio"), QStringLiteral("Video")}},
         {"Learn", "dictionary", {QStringLiteral("Education"), QStringLiteral("Science")}},
         {"Utilities", "utility", {QStringLiteral("Utility"), QStringLiteral("System")}}};
     QVariantList out;
@@ -1847,7 +1819,16 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         || what == QStringLiteral("install history")
         || what == QStringLiteral("snapshot status");
     m_jobTimedOut = false;
-    if (readOnly) m_jobTimer.start(60000); else m_jobTimer.stop();
+    // Live catalogue fetches get 30s, not 60: a blackholed
+    // remote must surface as an error with the catalogue rows
+    // still on screen, not a minute of spinner (Dec 26).
+    const bool catalogueFetch = what.startsWith(QStringLiteral("search"))
+        || what.startsWith(QStringLiteral("category"))
+        || what.startsWith(QStringLiteral("arch search"))
+        || what.startsWith(QStringLiteral("arch category"))
+        || what.startsWith(QStringLiteral("aur search"));
+    if (readOnly) m_jobTimer.start(catalogueFetch ? 30000 : 60000);
+    else m_jobTimer.stop();
     emit changed();
     m_proc.start(program, args);
 }
@@ -2043,6 +2024,7 @@ void StoreBackend::search(const QString& query) {
         // instead of being dropped as "busy" (zero-row Discover).
         m_pendingCatalogKind = QStringLiteral("search");
         m_pendingCatalogArg = q;
+        m_loadingResults = true;
         m_status = QStringLiteral("Search for \u201c%1\u201d queued — runs when %2 finishes.")
                        .arg(q, m_job);
         schedulePendingChecks(); emit changed(); return;
@@ -2054,11 +2036,14 @@ void StoreBackend::search(const QString& query) {
     st.setValue(QStringLiteral("recentSearches"), recent);
     m_appendStage = false;
     m_pendingCategoryCats.clear();
-    m_currentSearchKey = q.toLower();
-    m_currentSearchLabel = QStringLiteral("\u201c%1\u201d").arg(q);
+    m_mergeResults = false;
+    m_loadingResults = true;
+    m_results.clear(); // live fetch; never show the last search
+    emit changed();
     if (q.startsWith(QStringLiteral("aur:"))) {
         const QString term = q.mid(4).trimmed();
         if (m_aur.isEmpty() || term.isEmpty() || term.startsWith(QLatin1Char('-'))) {
+            m_loadingResults = false;
             m_status = m_aur.isEmpty()
                 ? QStringLiteral("AUR helper (yay/paru) is not installed; AUR search unavailable, nothing invented.")
                 : QStringLiteral("type a term after aur:");
@@ -2093,16 +2078,31 @@ void StoreBackend::browseCategory(const QString& category) {
             if (m_busy || m_chainPending) {
                 m_pendingCatalogKind = QStringLiteral("category");
                 m_pendingCatalogArg = category;
+                m_loadingResults = true;
                 m_status = QStringLiteral("%1 queued — loads when %2 finishes.")
                                .arg(category, m_job);
                 schedulePendingChecks(); emit changed(); return;
             }
             const QString q = c.value(QStringLiteral("query")).toString();
-            m_currentSearchKey = QStringLiteral("category:") + category.toLower();
-            m_currentSearchLabel = category + QStringLiteral(" category");
             m_pendingCategoryCats =
                 c.value(QStringLiteral("appstream")).toStringList();
             m_appendStage = false; m_chainQuery = q;
+            // Full category load first: every catalogue app in
+            // this category, immediately (on-device AppStream
+            // data, not a downloaded cache). The live Arch +
+            // Flatpak stages then merge in anything the
+            // catalogue misses. This is the fix for Create
+            // showing 1/few apps: the old page was only the
+            // first batch of a narrow AND-search.
+            m_mergeResults = true;
+            m_loadingResults = true;
+            m_appStream.load();
+            m_results = markInstalled(
+                m_appStream.catalogRows(0, m_pendingCategoryCats));
+            m_status = QStringLiteral("%1 apps in %2 — checking Arch "
+                                      "and Flatpak for more\u2026")
+                           .arg(m_results.size()).arg(category);
+            emit changed();
             if (!m_pacman.isEmpty()) {
                 run(QStringList{QStringLiteral("-Ss")} + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
                     QStringLiteral("arch category %1").arg(category), m_pacman);
@@ -2645,8 +2645,8 @@ void StoreBackend::updateApp(const QString& source, const QString& appId) {
     }
     // Never `pacman -S <one pkg>` against a newer sync DB: that is a
     // partial upgrade and can break the system. Arch updates apply as
-    // one full -Syu in System Update (snapshot first).
-    m_status = QStringLiteral("%1 updates with the full system update — open System Update (snapshot first, no forced reboot).").arg(appId);
+    // one full -Syu from Updates (snapshot first).
+    m_status = QStringLiteral("%1 updates with the full system update — see Updates (snapshot first, no forced reboot).").arg(appId);
     emit changed();
 }
 
@@ -2677,10 +2677,6 @@ QString StoreBackend::systemStatusLine() const {
                          "in Terminal.").arg(aur).arg(m_aur.isEmpty()
                              ? QStringLiteral("your AUR helper") : m_aur)
         : QString();
-    if (m_systemFromCache)
-        return QStringLiteral("Last known system updates from %1 — the current "
-                              "state is unknown until a check succeeds.")
-                   .arg(prettyTime(m_systemCheckedAt)) + aurNote + tail;
     if (m_systemUpdates.isEmpty())
         return QStringLiteral("System is up to date (Arch repositories checked read-only).") + tail;
     if (arch == 0)
@@ -2699,12 +2695,11 @@ void StoreBackend::noteReboot(const QVariantList& rows) {
             m_rebootRecommended = true;
 }
 void StoreBackend::finishSystemCheck(bool complete) {
-    // Only a complete check (Arch network check + AUR stage)
-    // renews the cache timestamp; a partial one persists the rows
-    // under the old timestamp so their age stays honest.
-    saveSystemCache(complete);
-    if (m_exe.isEmpty()) saveUpdatesCache(complete);
-    else { m_cachedUpdates = m_updates; saveUpdatesCache(false); }
+    // In-memory only: nothing is persisted, so a reopened
+    // Store rechecks live instead of restoring this list.
+    if (complete)
+        m_updatesCheckedAt =
+            QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     // Snapshot health is part of the verdict, checked every time.
     const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (!snapper.isEmpty() && snapshotAvailable()) {
@@ -2818,21 +2813,28 @@ QVariantList StoreBackend::enrichRows(const QVariantList& rows) {
     m_appStream.load(); // lazy, once; refreshAppStream() rescans
     return m_appStream.enrichAll(rows);
 }
-void StoreBackend::finishResults(bool cache) {
-    m_results = markInstalled(m_results);
-    m_resultsFromCache = false; // rows on screen just came from a real search
-    if (!m_pendingCategoryCats.isEmpty() && m_results.size() > 1) {
-        // Stable partition: AppStream category matches first.
-        QVariantList matching, rest;
+void StoreBackend::finishResults() {
+    m_loadingResults = false;
+    if (!m_pendingCategoryCats.isEmpty()) {
+        // Category page = that category. Live rows whose
+        // metadata places them elsewhere are dropped (the old
+        // partition kept them ranked last, inflating the
+        // count with off-category apps); rows with no
+        // metadata stay -- the live search matched them and
+        // absence of metadata is not proof of wrong category.
+        QVariantList kept;
         for (const QVariant& v : m_results) {
-            if (AppStreamIndex::rowInCategories(v.toMap(), m_pendingCategoryCats))
-                matching.append(v);
-            else
-                rest.append(v);
+            const QVariantMap m = v.toMap();
+            const bool hasCats =
+                !m.value(QStringLiteral("categories")).toStringList().isEmpty();
+            if (!hasCats
+                    || AppStreamIndex::rowInCategories(m, m_pendingCategoryCats))
+                kept.append(v);
         }
-        if (!matching.isEmpty()) m_results = matching + rest;
+        m_results = kept;
     }
     m_pendingCategoryCats.clear();
+    m_results = markInstalled(m_results);
     if (!m_results.isEmpty()) {
         int withMeta = 0;
         for (const QVariant& v : m_results)
@@ -2843,8 +2845,8 @@ void StoreBackend::finishResults(bool cache) {
     }
     if (m_connectivityKnown && !m_online)
         m_status += QStringLiteral(" You appear to be offline, so remote "
-                                   "catalogues may be stale or missing.");
-    if (cache) saveResultsCache();
+                                   "results may be missing.");
+    // Nothing is persisted: the next open fetches live again.
 }
 QVariantList StoreBackend::markInstalled(const QVariantList& rows) const {
     if (m_installed.isEmpty() || rows.isEmpty()) return rows;
@@ -2929,13 +2931,16 @@ QString StoreBackend::busyLabel() const {
     return QStringLiteral("Working\u2026");
 }
 QVariantList StoreBackend::discoverRows() {
-    m_appStream.load(); // lazy, once
-    if (m_discoverCache.isEmpty())
-        m_discoverCache = m_appStream.catalogRows(48);
-    return markInstalled(m_discoverCache);
+    m_appStream.load(); // lazy, once per run
+    if (m_discoverRows.isEmpty())
+        // Full catalogue, no 48-row first batch (Dec 26:
+        // Discover showed a stale partial count). QML
+        // paginates rendering and shows the real total.
+        m_discoverRows = m_appStream.catalogRows(0);
+    return markInstalled(m_discoverRows);
 }
 void StoreBackend::refreshAppStream() {
-    m_discoverCache.clear();
+    m_discoverRows.clear();
     m_appStream.load(true);
     m_results = m_appStream.enrichAll(m_results);
     m_installed = m_appStream.enrichAll(m_installed);
@@ -2974,7 +2979,7 @@ bool StoreBackend::snapshotAvailable() const {
     return false;
 }
 
-// ---- Connectivity, cache, offline queue, permissions ----
+// ---- Connectivity, offline queue, permissions ----
 // Connectivity is reported only when a backend actually answers (or
 // the GLASS_STORE_OFFLINE QA override is set, labelled as such);
 // otherwise it stays "unknown" and downloads report their own errors.
@@ -3016,9 +3021,9 @@ void StoreBackend::setOnline(bool online, bool known) {
                   .arg(m_queue.size());
         QTimer::singleShot(0, this, [this] { processQueue(); });
     } else if (known && !online && !wasOffline) {
-        m_status = QStringLiteral("You appear to be offline — cached results are "
-            "labelled. Installs/updates still try; real network failures "
-            "queue and retry automatically.");
+        m_status = QStringLiteral("You appear to be offline — live search "
+            "and update checks need a connection. Installs/updates still "
+            "try; real network failures queue and retry automatically.");
     }
     emit changed();
 }
@@ -3031,23 +3036,16 @@ QString StoreBackend::connectivityText() const {
     return (m_online
         ? QStringLiteral("Online — network reachable. A captive portal can still "
                          "block downloads; failures stay verbatim and queue for retry.")
-        : QStringLiteral("Offline (reachability report) — showing cached data "
-                         "where labelled. Installs/updates still try; real "
-                         "network failures queue and retry automatically."))
+        : QStringLiteral("Offline (reachability report) — live search "
+                         "and update checks need a connection. Installs/"
+                         "updates still try; real network failures queue "
+                         "and retry automatically."))
         + suffix;
-}
-QString StoreBackend::resultsCacheText() const {
-    if (m_resultsCachedAt.isEmpty()) return QString();
-    return QStringLiteral("Cached results for %1 from %2 — may be out of date.")
-        .arg(m_resultsCacheLabel, prettyTime(m_resultsCachedAt));
 }
 QString StoreBackend::updatesCheckedText() const {
     if (m_updatesCheckedAt.isEmpty())
         return QStringLiteral("Updates have not been checked successfully yet.");
-    return (m_updatesFromCache
-        ? QStringLiteral("Last successful update check: %1 — the list below is "
-                         "cached and may be out of date.").arg(prettyTime(m_updatesCheckedAt))
-        : QStringLiteral("Last checked %1.").arg(prettyTime(m_updatesCheckedAt)))
+    return QStringLiteral("Last checked %1.").arg(prettyTime(m_updatesCheckedAt))
         + (m_updatesPartial
                ? QStringLiteral(" The latest check was partial — see the status line.")
                : QString());
@@ -3335,9 +3333,11 @@ void StoreBackend::reconcileOffloadTimer() {
               .arg(enabled.isEmpty() ? enabledErr : enabled);
 }
 
-// Cache: last successful search + update lists, as JSON in QSettings.
-// Rows are the exact enriched rows shown on screen; nothing is
-// re-derived or freshened up on load.
+// No offline catalogue cache (Pratik Dec 26): search, category
+// and update lists live in memory for this run only and are
+// fetched live on every open/tap. Startup only reads the
+// restart latch and deletes the cache keys older builds wrote,
+// so a stale partial list can never resurface.
 static QJsonArray rowsToJson(const QVariantList& rows) {
     QJsonArray arr;
     for (const QVariant& v : rows) arr.append(QJsonValue::fromVariant(v));
@@ -3348,119 +3348,16 @@ static QVariantList rowsFromJson(const QJsonValue& v) {
     for (const QJsonValue& e : v.toArray()) rows.append(e.toVariant());
     return rows;
 }
-// A cache entry is only usable while its timestamp is sane and
-// recent: an entry from weeks ago (or with a corrupt/future
-// timestamp) presented as "last known updates" with a live badge
-// and restart banner is stale data wearing a fresh label.
-// Expired entries are invalidated (removed), not loaded.
-static bool cacheUsable(const QJsonObject& obj) {
-    const QDateTime at = QDateTime::fromString(
-        obj.value(QStringLiteral("at")).toString(), Qt::ISODate);
-    if (!at.isValid() || !obj.value(QStringLiteral("rows")).isArray())
-        return false;
-    const qint64 age = at.secsTo(QDateTime::currentDateTimeUtc());
-    return age >= -3600 && age <= 7LL * 24 * 3600;
-}
-void StoreBackend::loadCache() {
+void StoreBackend::initPersistedState() {
     QSettings st = storeSettings();
-    // Restart-required latch: set after a kernel/core update,
-    // cleared once the boot id changes (the machine rebooted).
     if (restartLatchState() == 1) m_restartRequired = true;
-    const QJsonObject res = QJsonDocument::fromJson(
-        st.value(QStringLiteral("cache/results")).toByteArray()).object();
-    if (!res.isEmpty() && !cacheUsable(res))
-        st.remove(QStringLiteral("cache/results"));
-    else if (!res.isEmpty()) {
-        m_cachedResults = rowsFromJson(res.value(QStringLiteral("rows")));
-        m_resultsCacheKey = res.value(QStringLiteral("key")).toString();
-        m_resultsCacheLabel = res.value(QStringLiteral("label")).toString();
-        m_resultsCachedAt = res.value(QStringLiteral("at")).toString();
-        m_results = m_cachedResults;
-        m_resultsFromCache = !m_results.isEmpty();
-    }
-    const QJsonObject upd = QJsonDocument::fromJson(
-        st.value(QStringLiteral("cache/updates")).toByteArray()).object();
-    if (!upd.isEmpty() && !cacheUsable(upd))
-        st.remove(QStringLiteral("cache/updates"));
-    else if (!upd.isEmpty()) {
-        m_cachedUpdates = onlySource(rowsFromJson(upd.value(QStringLiteral("rows"))),
-                                     QStringLiteral("Arch"))
-            + onlySource(rowsFromJson(upd.value(QStringLiteral("rows"))),
-                         QStringLiteral("AUR"))
-            + onlySource(rowsFromJson(upd.value(QStringLiteral("rows"))),
-                         QStringLiteral("Flatpak"));
-        m_updatesCheckedAt = upd.value(QStringLiteral("at")).toString();
-        m_updates = m_cachedUpdates;
-        m_updatesFromCache = true;
-    }
-    const QJsonObject sys = QJsonDocument::fromJson(
-        st.value(QStringLiteral("cache/systemUpdates")).toByteArray()).object();
-    if (!sys.isEmpty() && !cacheUsable(sys))
-        st.remove(QStringLiteral("cache/systemUpdates"));
-    else if (!sys.isEmpty()) {
-        m_cachedSystemUpdates = onlySource(rowsFromJson(sys.value(QStringLiteral("rows"))),
-                                           QStringLiteral("Arch"))
-            + onlySource(rowsFromJson(sys.value(QStringLiteral("rows"))),
-                         QStringLiteral("AUR"));
-        m_systemCheckedAt = sys.value(QStringLiteral("at")).toString();
-        m_systemUpdates = m_cachedSystemUpdates;
-        m_systemFromCache = true;
-        noteReboot(m_systemUpdates);
-    }
+    st.remove(QStringLiteral("cache/results"));
+    st.remove(QStringLiteral("cache/updates"));
+    st.remove(QStringLiteral("cache/systemUpdates"));
+    st.sync();
 }
-void StoreBackend::saveResultsCache() {
-    if (m_currentSearchKey.isEmpty()) return;
-    m_resultsFromCache = false;
-    m_cachedResults = m_results;
-    m_resultsCacheKey = m_currentSearchKey;
-    m_resultsCacheLabel = m_currentSearchLabel;
-    m_resultsCachedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    QVariantList capped = m_results;
-    while (capped.size() > 120) capped.removeLast();
-    const QJsonObject obj{{QStringLiteral("key"), m_resultsCacheKey},
-                          {QStringLiteral("label"), m_resultsCacheLabel},
-                          {QStringLiteral("at"), m_resultsCachedAt},
-                          {QStringLiteral("rows"), rowsToJson(capped)}};
-    storeSettings().setValue(QStringLiteral("cache/results"),
-                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
-}
-// fresh=true: a complete check just ran, renew the timestamp and
-// clear cached/partial labels. fresh=false: persist the current
-// rows under the EXISTING timestamp (partial check, prune after a
-// mutation) so their age is never understated; with no prior
-// timestamp there is nothing honest to persist, so remove the key.
-void StoreBackend::saveUpdatesCache(bool fresh) {
-    m_cachedUpdates = m_updates;
-    if (fresh) {
-        m_updatesFromCache = false; m_updatesPartial = false;
-        m_updatesCheckedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    }
-    if (m_updatesCheckedAt.isEmpty()) {
-        storeSettings().remove(QStringLiteral("cache/updates"));
-        return;
-    }
-    const QJsonObject obj{{QStringLiteral("at"), m_updatesCheckedAt},
-                          {QStringLiteral("rows"), rowsToJson(m_updates)}};
-    storeSettings().setValue(QStringLiteral("cache/updates"),
-                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
-}
-void StoreBackend::saveSystemCache(bool fresh) {
-    m_cachedSystemUpdates = m_systemUpdates;
-    if (fresh) {
-        m_systemFromCache = false;
-        m_systemCheckedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
-    }
-    if (m_systemCheckedAt.isEmpty()) {
-        storeSettings().remove(QStringLiteral("cache/systemUpdates"));
-        return;
-    }
-    const QJsonObject obj{{QStringLiteral("at"), m_systemCheckedAt},
-                          {QStringLiteral("rows"), rowsToJson(m_systemUpdates)}};
-    storeSettings().setValue(QStringLiteral("cache/systemUpdates"),
-                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
-}
-// Remove superseded rows (applied/removed/remote-gone) from both
-// update lists and both persisted caches, preserving timestamps.
+// Remove superseded rows (applied/removed/remote-gone) from
+// both update lists.
 void StoreBackend::pruneUpdateRows(const QString& source, const QString& appId) {
     auto prune = [&](const QVariantList& rows) {
         QVariantList out;
@@ -3476,8 +3373,6 @@ void StoreBackend::pruneUpdateRows(const QString& source, const QString& appId) 
     m_systemUpdates = prune(m_systemUpdates);
     if (source == QStringLiteral("AUR")) m_previousAurRows.clear();
     noteReboot(m_systemUpdates);
-    saveUpdatesCache(false);
-    saveSystemCache(false);
 }
 // Drain checks requested while busy: exactly once each, waiting
 // (polling) while a chained stage runs, regardless of which
@@ -3532,27 +3427,6 @@ void StoreBackend::failActiveQueueItem(const QString& reason) {
     m_activeQueueId.clear();
     saveQueue();
 }
-void StoreBackend::clearCache() {
-    QSettings st = storeSettings();
-    st.remove(QStringLiteral("cache/results"));
-    st.remove(QStringLiteral("cache/updates"));
-    st.remove(QStringLiteral("cache/systemUpdates"));
-    if (m_resultsFromCache) { m_results.clear(); m_resultsFromCache = false; }
-    if (m_updatesFromCache) { m_updates.clear(); m_updatesFromCache = false; }
-    if (m_systemFromCache) { m_systemUpdates.clear(); m_systemFromCache = false; }
-    m_cachedResults.clear(); m_cachedUpdates.clear(); m_cachedSystemUpdates.clear();
-    m_resultsCachedAt.clear(); m_updatesCheckedAt.clear(); m_systemCheckedAt.clear();
-    m_resultsCacheKey.clear(); m_resultsCacheLabel.clear();
-    m_previousAurRows.clear();
-    // Recompute the pending restart flag from whatever list
-    // remains (clearing a cached kernel update must not leave a
-    // stale banner); the post-update latch is not cache and stays.
-    noteReboot(m_systemUpdates);
-    m_status = QStringLiteral("Cached search and update lists cleared. "
-                              "Queued actions and recent searches were kept.");
-    emit changed();
-}
-
 // Queue: persisted, deduped by kind+source+app. Flatpak items retry
 // automatically and never give up on network failures (capped
 // backoff, Pratik Dec 20); Arch/system items always need a manual

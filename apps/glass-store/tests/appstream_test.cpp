@@ -2,7 +2,7 @@
 // install source/remote. Flatpak only from a real configured
 // remote's catalog, Arch only from a real pkgname (bare name,
 // no invented repo), otherwise source "" + installable=false.
-// Remote https icons are withheld from Discover rows.
+// Remote https icons are kept on Discover rows (grammar guard).
 #include "../src/appstream.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -69,6 +69,8 @@ int main(int argc, char** argv) {
         " <id>org.example.Archy</id><name>Archy</name>\n"
         " <summary>Arch package app</summary>\n"
         " <pkgname>archy-pkg</pkgname>\n"
+        " <categories><category>Graphics</category></categories>\n"
+        " <keywords><keyword>drawing</keyword></keywords>\n"
         "</component>\n");
     writeFile(data + QStringLiteral("/metainfo/unknown.metainfo.xml"),
         "<?xml version=\"1.0\"?>\n"
@@ -156,8 +158,9 @@ int main(int argc, char** argv) {
           "remote is the configured dir name, not catalog origin");
     check(flat.value(QStringLiteral("installable")).toBool(),
           "real remote row installable");
-    check(flat.value(QStringLiteral("iconSource")).toString().isEmpty(),
-          "remote https icon withheld from Discover row");
+    check(flat.value(QStringLiteral("iconSource")).toString()
+              == QStringLiteral("https://icons.example/flat.png"),
+          "remote https icon kept on Discover row");
 
     const QVariantMap arch = rowFor(rows, QStringLiteral("org.example.Archy"));
     check(arch.value(QStringLiteral("source")).toString()
@@ -202,6 +205,19 @@ int main(int argc, char** argv) {
           && dupe.value(QStringLiteral("remotes")).toString()
               == QStringLiteral("myremote"),
           "installable catalog row wins over metainfo dupe");
+
+    // Full category load (Dec 26): catalogRows with categories
+    // returns every matching component, keywords included for
+    // the detail-page tags; non-matching rows are excluded.
+    const QVariantList graphics = index.catalogRows(
+        0, {QStringLiteral("Graphics")});
+    check(graphics.size() == 1
+              && rowFor(graphics, QStringLiteral("org.example.Archy"))
+                     .value(QStringLiteral("keywords")).toStringList()
+                     .contains(QStringLiteral("drawing")),
+          "category catalogue load is full and carries keywords");
+    check(index.catalogRows(0, {QStringLiteral("Game")}).isEmpty(),
+          "category with no components is empty, not padded");
 
     for (const QVariant& v : rows) {
         const QVariantMap m = v.toMap();

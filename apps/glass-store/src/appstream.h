@@ -60,7 +60,11 @@ public:
     // Remote https icons are withheld here so opening Store
     // does not ping catalog icon hosts; local icons only.
     // Nothing is seeded: an empty index returns [].
-    QVariantList catalogRows(int limit) const;
+    // limit <= 0 = every matching row (full load; QML paginates
+    // rendering). categories non-empty = only components whose
+    // AppStream categories intersect it (case-insensitive).
+    QVariantList catalogRows(int limit,
+                             const QStringList& categories = {}) const;
     QVariantMap enrich(const QVariantMap& row) const;
     QVariantList enrichAll(const QVariantList& rows) const;
 

@@ -47,7 +47,12 @@ GlassWindow {
     property double typeAheadAt: 0
     property var pendingInstall: null // app awaiting install confirm
     property bool installing: false
-    property bool discoverSeeded: false
+    property bool descExpanded: false
+    // Rendering pagination only: displayResults always holds
+    // the FULL list and the count label shows its real total;
+    // delegates render in batches so opening Store stays fast
+    // with a full catalogue.
+    property int visibleResults: 48
     // True only for an explicit sidebar search: browse pages
     // (Discover/categories) exclude already-installed apps;
     // search still shows them, pill disabled (Dec 22).
@@ -59,18 +64,6 @@ GlassWindow {
             if (win.installing && !Store.busy) {
                 win.installing = false
                 installSheet.close()
-            }
-            // Discover is the local catalogue first: it must load
-            // instantly with no network job (a seeded remote search
-            // hung Discover on "Loading..." when the Flatpak
-            // appstream fetch blackholed). Only when the catalogue
-            // is empty do we seed a category search as a fallback.
-            if (!win.discoverSeeded && !Store.busy
-                    && win.page === "discover"
-                    && Store.results.length === 0
-                    && Store.discoverRows.length === 0) {
-                win.discoverSeeded = true
-                Store.browseCategory("Create")
             }
         } }
     readonly property bool browsePage: page === "discover"
@@ -84,10 +77,7 @@ GlassWindow {
         : page === "play" ? qsTr("Play")
         : page === "develop" ? qsTr("Develop")
         : page === "categories" ? qsTr("Categories")
-        : page === "installed" ? qsTr("Installed")
-        : page === "updates" ? qsTr("Updates")
-        : page === "system" ? qsTr("System Update")
-        : page === "sources" ? qsTr("Sources") : qsTr("Compatibility")
+        : page === "updates" ? qsTr("Updates") : qsTr("Compatibility")
     readonly property string pageSubtitle: page === "detail"
             ? (win.detailApp ? ((win.detailApp || {}).developer || "") : "")
         : page === "discover"
@@ -97,10 +87,7 @@ GlassWindow {
         : page === "play" ? qsTr("Games that run on Vision")
         : page === "develop" ? qsTr("Editors and developer tools")
         : page === "categories" ? qsTr("Browse every category")
-        : page === "installed" ? qsTr("Apps on this computer")
-        : page === "updates" ? qsTr("App updates")
-        : page === "system" ? qsTr("Vision system software")
-        : page === "sources" ? qsTr("Where apps come from")
+        : page === "updates" ? qsTr("System and app updates, and your apps")
         : ""
     // Results, optionally re-sorted client-side; the data itself is
     // exactly what the remote returned.
@@ -118,6 +105,16 @@ GlassWindow {
         rows.sort((a, b) => String(a.name).localeCompare(String(b.name)))
         return rows
     }
+    readonly property var detailTags: {
+        const seen = {}
+        const out = []
+        for (const t of ((win.detailApp || {}).categories || [])
+                        .concat((win.detailApp || {}).keywords || [])) {
+            const k = String(t).toLowerCase()
+            if (t && !seen[k]) { seen[k] = true; out.push(t) }
+        }
+        return out.slice(0, 12)
+    }
     readonly property int rawResultCount: (win.page === "discover"
         && Store.results.length === 0
         ? Store.discoverRows : Store.results).length
@@ -127,12 +124,15 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
-        // Seed Discover from the Connections handler once the
-        // installed-list refresh finishes: calling browseCategory
-        // here raced it, the browse was dropped as busy, and
-        // Discover stayed at zero rows. The backend also queues
-        // catalog requests made while busy as a second guard.
+        // Discover renders the full catalogue immediately;
+        // refresh only loads the installed list so installed
+        // apps drop out of Discover as soon as it lands. Only
+        // a truly empty catalogue (no AppStream data on the
+        // device) falls back to a live category fetch, with
+        // the loading state -- never a cached list.
         Store.refresh()
+        if (Store.discoverRows.length === 0)
+            Store.browseCategory("Create")
     }
     function laneColor(lane) {
         // Theme tokens only (batch967 F10): Clear/Tinted/contrast
@@ -163,7 +163,11 @@ GlassWindow {
     }
     function installable(app) {
         const src = win.sourceOf(app)
-        return src === "Arch" || src === "AUR"
+        // AUR is deliberately not installable here: the backend
+        // refuses it pending a PKGBUILD review step, so an
+        // Install pill would only error. The detail page
+        // explains the Terminal route instead.
+        return src === "Arch"
             || (src === "Flatpak" && win.remoteOf(app) !== "")
     }
     // Update available for an installed app? Store.updates is
@@ -183,10 +187,10 @@ GlassWindow {
     function doUpdate(app) {
         // Flatpak updates per-app; Arch app updates ride the
         // system upgrade (never a partial upgrade), so land
-        // on System Update with its Update Now button.
+        // on Updates with its Update Now card.
         if (win.sourceOf(app) === "Flatpak")
             Store.updateApp("Flatpak", app.appId)
-        else { win.page = "system"; Store.checkSystemUpdates() }
+        else { win.page = "updates"; Store.checkSystemUpdates() }
     }
     function sourceLabel(app) {
         const src = win.sourceOf(app)
@@ -369,12 +373,23 @@ GlassWindow {
     function openDetail(app) {
         if (!app) return
         if (win.page !== "detail") win.detailFrom = win.page
-        win.detailApp = app
+        // Merge AppStream metadata synchronously (screenshots,
+        // developer, long description, tags): the old detail
+        // process job only dumped raw output into the status
+        // line, left the page unchanged, and wedged the busy
+        // corner cross on a routine tap.
+        const meta = Store.metadataFor(win.sourceOf(app),
+                                       win.remoteOf(app), app.appId)
+        const merged = Object.assign({}, meta, app)
+        for (const k of ["screenshots", "screenshot", "developer",
+                         "longDescription", "keywords", "categories",
+                         "license", "homepage", "iconSource"])
+            if ((!merged[k] || merged[k].length === 0) && meta[k])
+                merged[k] = meta[k]
+        win.detailApp = merged
+        win.descExpanded = false
         win.page = "detail"
         scroller.contentY = 0
-        if (!Store.busy && win.installable(app))
-            Store.detailApp(win.sourceOf(app), win.remoteOf(app),
-                            app.appId)
     }
     function closeDetail() {
         win.page = win.detailFrom
@@ -754,7 +769,11 @@ GlassWindow {
     // only the sidebar is transparent (Pratik Dec 20). No
     // black shadow slab under the floating sidebar either.
     // ---- Integrated sidebar (flush, full height) ----
-    GlassSidebar { id: sidebar; z: 2; scrollEdge: true
+    // Material is the shared GlassSidebar/Theme.sidebarGlass
+    // (sidebar-edges lane owns it); Store adds no overlay of
+    // its own -- the old scrollEdge frost darkened the top of
+    // the pane over the search field for no scrolling content.
+    GlassSidebar { id: sidebar; z: 2
         color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
         anchors.left: parent.left
         anchors.top: parent.top
@@ -773,7 +792,9 @@ GlassWindow {
                                 onMinimiseClicked: win.showMinimized()
                                 onZoomClicked: win.toggleMaximised() }
                 }
-            Item { width: 1; height: 8 }
+            // Clear of the traffic + sidebar-toggle row above:
+            // the toggle must not mix into the search capsule.
+            Item { width: 1; height: 16 }
             // Search capsule
             Rectangle { width: parent.width; height: Theme.searchHeight; radius: Theme.radiusCapsule
                 color: Theme.capsule // batch967 F10 token
@@ -956,13 +977,12 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text }
-            // Offline / cache / queue banner: cached data and queued
-            // work are always labelled, never passed off as live.
+            // Offline / metered / queue banner. There is no
+            // cached catalogue to label any more (Dec 26).
             Rectangle { width: parent.width; radius: Theme.radiusCard; color: Theme.grouped
                         visible: (Store.connectivityKnown && !Store.online)
                                  || Store.downloadsPausedForMetered
                                  || Store.queuedActions.length > 0
-                                 || (win.browsePage && Store.resultsFromCache)
                         height: visible ? bannerRow.implicitHeight + 20 : 0
                 Row { id: bannerRow; anchors.left: parent.left
                       anchors.leftMargin: 16; anchors.right: parent.right
@@ -974,8 +994,6 @@ GlassWindow {
                                 color: Theme.muted }
                     Text { textFormat: Text.PlainText; width: parent.width - 40
                                   - (Store.queuedActions.length > 0 ? 124 : 0)
-                                  - ((Store.resultsFromCache
-                                      || Store.updatesFromCache) ? 124 : 0)
                            wrapMode: Text.Wrap
                            anchors.verticalCenter: parent.verticalCenter
                            color: Theme.text; font.family: Theme.font
@@ -984,8 +1002,6 @@ GlassWindow {
                                       ? qsTr("You're offline. ") : "")
                                  + (Store.downloadsPausedForMetered
                                       ? qsTr("Metered connection — automatic queued retries wait for an unmetered connection (Settings > Apps); anything you tap still runs. ") : "")
-                                 + ((win.browsePage && Store.resultsFromCache)
-                                      ? Store.resultsCacheText + " " : "")
                                  + (Store.queuedActions.length > 0
                                       ? qsTr("%1 action(s) queued — not installed or updated yet.")
                                             .arg(Store.queuedActions.length) : "") }
@@ -1047,10 +1063,12 @@ GlassWindow {
                     scroller.contentY = 0
                     win.visibleResultLimit = 60
                     pageFade.restart()
-                    if (win.page === "system") Store.checkSystemUpdates()
-                    if (win.page === "updates"
-                            || win.page === "installed")
+                    win.visibleResults = 48
+                    if (win.page === "updates") {
+                        Store.refresh()
                         Store.checkUpdates()
+                        Store.checkSystemUpdates()
+                    }
                 } }
                 SequentialAnimation { id: pageFade
                     ParallelAnimation {
@@ -1165,6 +1183,8 @@ GlassWindow {
                                         && event.text > " "
                                         && !(event.modifiers
                                              & Qt.ControlModifier)) {
+                                      visible: row.modelData.installed
+                                               || win.installable(row.modelData)
                                     win.typeAhead(event.text)
                                     event.accepted = true
                                 } }
@@ -1265,11 +1285,16 @@ GlassWindow {
                             .arg(win.visibleResultLimit)
                             .arg(win.displayResults.length)
                         onClicked: win.visibleResultLimit += 60 }
+                    GlassButton { label: qsTr("Show More")
+                                  visible: win.visibleResults
+                                           < win.displayResults.length
+                                  anchors.horizontalCenter: parent.horizontalCenter
+                                  onClicked: win.visibleResults += 48 }
                     Item { width: parent.width
                            height: emptyResults.visible ? emptyResults.implicitHeight : 0
                         EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
                                      visible: win.displayResults.length === 0
-                                              && !Store.busy
+                                              && !Store.loadingResults
                                               && win.browsePage
                                      icon: "store"
                                      title: win.rawResultCount > 0
@@ -1285,7 +1310,7 @@ GlassWindow {
                                               : qsTr("Find an app")
                                      detail: win.rawResultCount > 0
                                              && win.displayResults.length === 0
-                                             ? qsTr("Apps already on this computer live under Installed — Discover only shows apps you don't have yet.")
+                                             ? qsTr("Apps already on this computer live under Updates — Discover only shows apps you don't have yet.")
                                              : win.currentCategory
                                              && win.browsePage
                                              && win.page !== "discover"
@@ -1301,7 +1326,7 @@ GlassWindow {
                                   name: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""
                                   iconSource: win.detailApp
                                               ? ((win.detailApp || {}).iconSource || "") : "" }
-                        Column { width: parent.width - 104; spacing: 4
+                        Column { width: parent.width - 104 - 148; spacing: 4
                                  anchors.verticalCenter: parent.verticalCenter
                             Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    text: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""
@@ -1383,6 +1408,8 @@ GlassWindow {
                                                 anchors.fill: parent
                                                 source: shotCol.modelData.thumbnail
                                                         || shotCol.modelData.url
+                                                sourceSize.width: 640
+                                                sourceSize.height: 360
                                                 fillMode: Image.PreserveAspectCrop
                                                 asynchronous: true; cache: true }
                                         Text { textFormat: Text.PlainText; anchors.centerIn: parent
@@ -1412,6 +1439,8 @@ GlassWindow {
                                   value: ((win.detailApp || {}).categories || []).join(", ") || qsTr("Not listed") }
                         InfoRow { label: qsTr("License")
                                   value: (win.detailApp || {}).license || qsTr("Not listed") }
+                        InfoRow { label: qsTr("Source")
+                                  value: win.sourceLabel(win.detailApp) }
                         InfoRow { label: qsTr("Website"); last: true
                                   value: (win.detailApp || {}).homepage || qsTr("Not listed") } }
                     Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap

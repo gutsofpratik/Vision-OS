@@ -1100,11 +1100,20 @@ QVariantList AppStreamIndex::shotRows(const Component& c) const {
     return shots;
 }
 
-QVariantList AppStreamIndex::catalogRows(int limit) const {
+QVariantList AppStreamIndex::catalogRows(
+        int limit, const QStringList& categories) const {
     QList<const Component*> rows;
     for (const Component& c : m_components) {
         if (c.name.isEmpty() || c.summary.isEmpty() || c.id.isEmpty())
             continue;
+        if (!categories.isEmpty()) {
+            bool inCategory = false;
+            for (const QString& cat : c.categories)
+                for (const QString& wanted : categories)
+                    if (cat.compare(wanted, Qt::CaseInsensitive) == 0)
+                        inCategory = true;
+            if (!inCategory) continue;
+        }
         if (!c.type.isEmpty()
             && c.type != QStringLiteral("desktop-application")
             && c.type != QStringLiteral("gui-application")
@@ -1176,6 +1185,7 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
             {QStringLiteral("license"), c.license},
             {QStringLiteral("homepage"), c.homepage},
             {QStringLiteral("categories"), c.categories},
+            {QStringLiteral("keywords"), c.keywords},
             {QStringLiteral("iconSource"), icon},
             {QStringLiteral("iconName"), c.iconName},
         };

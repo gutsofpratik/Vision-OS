@@ -21,11 +21,13 @@
 // `flatpak override --user`, state read back from the effective
 // permissions after every change.
 // Offline: connectivity from QNetworkInformation (unknown when no
-// backend answers — never guessed), last search/update results
-// cached in QSettings and labelled with their age, installs/updates
-// requested offline (or failed on a network error) queued on disk
-// and retried when connectivity returns. A queued item is never
-// reported as installed; pacman/Flatpak errors stay verbatim.
+// backend answers — never guessed). There is NO offline catalogue
+// cache (Pratik Dec 26): search/category/update lists are fetched
+// live on every open/tap and are never persisted or restored, so
+// Discover can never open on a stale partial list. Installs/updates
+// requested offline (or failed on a network error) are queued on
+// disk and retried when connectivity returns. A queued item is
+// never reported as installed; pacman/Flatpak errors stay verbatim.
 // Settings download policy (shared customize/* prefs, enforced
 // here): metered-connection downloads queue instead of downloading
 // when the pref is off and NetworkManager reports a metered
@@ -47,8 +49,10 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QVariantList familyShared READ familyShared
                NOTIFY changed)
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
-    // Discover rows from the local AppStream catalogue, shown
-    // until a real search/category result lands (never seeded).
+    // Discover rows: the FULL on-device AppStream catalogue
+    // (every installable component, no first-batch cap), shown
+    // until a search/category result lands. QML paginates
+    // rendering; the count is the real total.
     Q_PROPERTY(QVariantList discoverRows READ discoverRows
                NOTIFY changed)
     Q_PROPERTY(QVariantList updates READ updates NOTIFY changed)
@@ -93,10 +97,9 @@ class StoreBackend : public QObject {
     Q_PROPERTY(bool online READ online NOTIFY changed)
     Q_PROPERTY(bool connectivityKnown READ connectivityKnown NOTIFY changed)
     Q_PROPERTY(QString connectivityText READ connectivityText NOTIFY changed)
-    Q_PROPERTY(bool resultsFromCache READ resultsFromCache NOTIFY changed)
-    Q_PROPERTY(QString resultsCacheText READ resultsCacheText NOTIFY changed)
-    Q_PROPERTY(bool updatesFromCache READ updatesFromCache NOTIFY changed)
-    Q_PROPERTY(bool systemFromCache READ systemFromCache NOTIFY changed)
+    // A search/category live fetch is in flight: QML shows a
+    // loading state instead of a stale count/list.
+    Q_PROPERTY(bool loadingResults READ loadingResults NOTIFY changed)
     Q_PROPERTY(bool updatesPartial READ updatesPartial NOTIFY changed)
     Q_PROPERTY(QString updatesCheckedText READ updatesCheckedText NOTIFY changed)
     Q_PROPERTY(QVariantList queuedActions READ queuedActions NOTIFY changed)
@@ -149,10 +152,7 @@ public:
     bool online() const { return m_online; }
     bool connectivityKnown() const { return m_connectivityKnown; }
     QString connectivityText() const;
-    bool resultsFromCache() const { return m_resultsFromCache; }
-    QString resultsCacheText() const;
-    bool updatesFromCache() const { return m_updatesFromCache; }
-    bool systemFromCache() const { return m_systemFromCache; }
+    bool loadingResults() const { return m_loadingResults; }
     bool updatesPartial() const { return m_updatesPartial; }
     QString updatesCheckedText() const;
     QVariantList queuedActions() const { return m_queue; }
@@ -233,7 +233,6 @@ public:
     // also retry automatically when connectivity returns.
     Q_INVOKABLE void retryQueued(const QString& id);
     Q_INVOKABLE void removeQueued(const QString& id);
-    Q_INVOKABLE void clearCache();
 signals: void changed();
 private:
     bool refuseIfMasterOff();
@@ -248,7 +247,10 @@ private:
     // behind a Flatpak-only success (Dec 22).
     QString m_stageErrorNote;
     QVariantList m_installed, m_updates, m_results, m_remotes;
-    QVariantList m_discoverCache;
+    // In-memory memo of the full catalogue rows for this run
+    // only (rebuilt from the on-device AppStream data on every
+    // launch; never persisted, never an offline cache).
+    QVariantList m_discoverRows;
     QVariantList m_familyShared;
     QVariantList m_systemUpdates;
     QStringList m_archRepos;
@@ -279,9 +281,10 @@ private:
     QString systemStatusLine() const;
     // Enrich rows with AppStream metadata (lazy first scan).
     QVariantList enrichRows(const QVariantList& rows);
-    // After a search/category chain finishes: category-matching rows
-    // first (when browsing) + honest metadata coverage in the status.
-    void finishResults(bool cache = true);
+    // After a search/category chain finishes: when browsing a
+    // category, drop live rows whose metadata places them in a
+    // different category + honest metadata coverage in the status.
+    void finishResults();
     // Stamp installed:true on rows matching the installed list
     // (appId, appstreamId, or exact name, case-insensitive).
     // Discover/catalogue rows hardcoded installed:false and
@@ -314,12 +317,14 @@ private:
     // queue it for retry with its real source/remote/id.
     QString m_pendingJobKind, m_pendingJobSource, m_pendingJobRemote, m_pendingJobAppId;
     bool m_cancelledJob = false;
-    bool m_resultsFromCache = false;
-    QString m_resultsCacheKey, m_resultsCacheLabel, m_resultsCachedAt;
-    QString m_currentSearchKey, m_currentSearchLabel;
-    QVariantList m_cachedResults, m_cachedUpdates, m_cachedSystemUpdates;
-    bool m_updatesFromCache = false, m_systemFromCache = false;
-    QString m_updatesCheckedAt, m_systemCheckedAt;
+    bool m_loadingResults = false;
+    // Category browse seeds results with the full catalogue
+    // rows for the category, then live Arch/Flatpak stages
+    // MERGE into them (deduped) instead of replacing them --
+    // replacing was why Create showed only the first live
+    // search batch. Plain search replaces, as before.
+    bool m_mergeResults = false;
+    QString m_updatesCheckedAt;
     bool m_triedLocalUpdateCheck = false;
     QString m_updateCheckError; // why checkupdates failed (not just 'network')
     bool m_archUpdateCheckFailed = false;
@@ -327,12 +332,9 @@ private:
     bool knownOffline() const { return m_connectivityKnown && !m_online; }
     void initConnectivity();
     void setOnline(bool online, bool known);
-    void loadCache();
-    void saveResultsCache();
-    // fresh=false persists rows under the existing timestamp
-    // (partial check / prune) instead of renewing it.
-    void saveUpdatesCache(bool fresh = true);
-    void saveSystemCache(bool fresh = true);
+    // Restart latch + one-time removal of the pre-Dec-26
+    // offline cache keys. Nothing catalogue-shaped is loaded.
+    void initPersistedState();
     void loadQueue();
     void saveQueue();
     // Queue an install/update; returns the item id (deduped).
