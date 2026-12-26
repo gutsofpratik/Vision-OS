@@ -8,6 +8,7 @@ re-running reproduces byte-identical WAV files (44.1 kHz, 16-bit, mono).
   glass-dawn.wav   rising E-major arpeggio, soft glassy attack (default)
   glass-chime.wav  two struck-bell tones (inharmonic partials)
   glass-pulse.wav  four gentle pulses for a less melodic wake-up
+  glass-ping.wav   one short volume-feedback ping (not an alarm)
 
 The daemon repeats the file until Snooze/Dismiss (capped), so each file
 is one short phrase with a clean fade in/out, not a full-length track.
@@ -93,7 +94,18 @@ def glass_pulse():
     return buf
 
 
+def glass_ping():
+    # Single 0.22 s blip for volume feedback (shell playEarcon
+    # "volume"): one struck tone, fast decay, no repeats.
+    buf = render(0.22)
+    add_tone(buf, 0.0, 1046.50, 0.22, 0.55,
+             partials=((1.0, 1.0), (2.0, 0.18)), attack=0.004,
+             decay=3.2)
+    return buf
+
+
 if __name__ == "__main__":
     write_wav("glass-dawn.wav", glass_dawn())
     write_wav("glass-chime.wav", glass_chime())
     write_wav("glass-pulse.wav", glass_pulse())
+    write_wav("glass-ping.wav", glass_ping())

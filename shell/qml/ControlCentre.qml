@@ -28,10 +28,12 @@ import GlassUI as GlassUI
 // Click a pill = toggle on/off at once (no press-and-
 // press gesture anywhere in this panel, Pratik Dec 23).
 // Hover reveals a chevron arrow at the pill's right edge;
-// clicking the ARROW (never the pill body) opens the
-// available-devices list (Wi-Fi networks / Bluetooth
-// devices / Focus detail) inside the panel; back/Esc
-// returns. The arrow click must never toggle the radio.
+// clicking the ARROW (never the pill body) opens ONLY the
+// available list (Wi-Fi networks / Bluetooth devices) in a
+// bordered card like the macOS Wi-Fi menu -- no off/on
+// toggle or Settings footer inside (Pratik Dec 26: the
+// toggle lives on the tile itself); Focus keeps its detail.
+// Back/Esc returns. The arrow click must never toggle.
 Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
@@ -2048,7 +2050,9 @@ Window {
                                 var okV = System.setVolume(v)
                                 win.status = okV
                                     ? "" : "Volume couldn't change"
-                                if (!okV) volSlider.revertToBackend() }
+                                // Exactly one ping per change.
+                                if (okV) System.playEarcon("volume")
+                                else volSlider.revertToBackend() }
                             // Tap small speaker = mute toggle.
                             onLeadingClicked: win.status =
                                 System.setMuted(!System.volumeMuted)
@@ -2554,6 +2558,11 @@ Window {
                                 } else { volTimer.stop()
                                     if (v > 0 && System.volumeMuted)
                                         System.setMuted(false)
+                        // No Settings footer inside the Wi-Fi /
+                        // Bluetooth expansion (Dec 26: only the
+                        // available list); other details keep it.
+                        visible: win.view !== "wifi"
+                                 && win.view !== "bluetooth"
                                     var okS = System.setVolume(v)
                                     win.status = okS
                                         ? "" : "Volume couldn't change"

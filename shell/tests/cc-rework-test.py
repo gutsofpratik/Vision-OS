@@ -133,5 +133,39 @@ check("clear veil halved", "0.08 + 0.74 * tintT" in theme
 check("off disc grey", "Qt.rgba(0.52, 0.54, 0.57" in theme)
 check("saturation enriches wallpaper", "ccSaturation: 1.22" in theme) # Dec 24 mac
 
+# 7. Arrow expansion = available list only (Pratik Dec 26):
+# no off/on capsule or Settings footer inside Wi-Fi/Bluetooth,
+# list in a bordered card; toggle stays on the tile itself.
+detail = cc[cc.index("id: detailPane"):]
+check("detail capsule focus only",
+      'visible: win.view === "focus"' in detail)
+check("no wifi/bt toggle inside detail",
+      "System.setWifi(!System.wifiOn)" not in detail
+      and "System.setBluetooth(!System.bluetoothOn)" not in detail)
+check("available list bordered card",
+      "id: deviceCard" in detail
+      and "border.color: win.ccBorder" in detail)
+check("no settings footer in wifi/bt expansion",
+      'visible: win.view !== "wifi"' in detail)
+check("no turn-it-on instruction inside expansion",
+      "Turn it on to see" not in cc_code)
+
+# 8. Volume feedback: ONE ping on release, never in the
+# drag timer (Dec 26 continuous sound); backend coalesces
+# repeats, short ping tone, async sink probe (no GUI block).
+check("earcon not in volTimer",
+      cc.count('System.playEarcon("volume")') == 2)
+vol_timer = cc[cc.index("Timer { id: volTimer"):]
+vol_timer = vol_timer[:vol_timer.index("function openSettings")]
+check("volTimer silent", "playEarcon" not in vol_timer)
+syscpp = read("shell/src/systemcontroller.cpp")
+earcon = syscpp[syscpp.index("bool SystemController::playEarcon"):]
+earcon = earcon[:earcon.index("QString SystemController::passwordHint")]
+check("earcon repeat floor", "floorMs" in earcon)
+check("volume short ping tone", '"glass-ping"' in earcon)
+check("earcon sink probe async",
+      'startAsync(this,QStringLiteral("pactl")' in earcon
+      and "run(QStringLiteral(\"pactl\")" not in earcon)
+
 print(f"{n - len(fails)}/{n} checks pass")
 sys.exit(1 if fails else 0)

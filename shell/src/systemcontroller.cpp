@@ -3583,6 +3583,24 @@ QString SystemController::userName() const {
     return QString();
 }
 bool SystemController::playEarcon(const QString& kind){
+    // Coalesce repeats (Pratik Dec 26): volume feedback used
+    // to fire every 50 ms through a slider drag, stacking
+    // dozens of detached players into continuous sound (and
+    // a process storm on the shell). QML now pings once on
+    // release; this floor is the belt for every caller --
+    // banner bursts likewise get one alert, not a chorus.
+    // Startup is once per session, never throttled.
+    {
+        static QHash<QString,qint64> lastEarconMs;
+        const qint64 floorMs=kind==QStringLiteral("volume") ? 350
+            : kind==QStringLiteral("alert") ? 1200 : 0;
+        if(floorMs>0){
+            const qint64 now=QDateTime::currentMSecsSinceEpoch();
+            if(now-lastEarconMs.value(kind,0)<floorMs)
+                return false;
+            lastEarconMs.insert(kind,now);
+        }
+    }
     auto pref=[](const char* key,const QVariant& fb){
         return GlassWallpaper::sharedGet(
             QStringLiteral("customize/")+QLatin1String(key),fb); };
@@ -3598,20 +3616,32 @@ bool SystemController::playEarcon(const QString& kind){
     const QString alert=pref("sound-alert-sound",
                              QStringLiteral("Glass")).toString();
     if(alert==QStringLiteral("None")) return false;
-    const QString tone=kind==QStringLiteral("startup")
-        ? QStringLiteral("glass-dawn")
-        : alert==QStringLiteral("Chime")
-            ? QStringLiteral("glass-chime")
-            : QStringLiteral("glass-pulse");
+    // Volume feedback is ONE short ping (glass-ping, 0.22 s),
+    // never the 2.6 s four-pulse alarm tone it used to reuse
+    // (Dec 26 continuous-sound report). Alert/startup keep
+    // the chosen alert tone. An older glass-clock without
+    // glass-ping falls back to the alert tone, still once.
+    const QString alertTone=alert==QStringLiteral("Chime")
+        ? QStringLiteral("glass-chime")
+        : QStringLiteral("glass-pulse");
+    const QStringList tones=kind==QStringLiteral("startup")
+        ? QStringList{QStringLiteral("glass-dawn")}
+        : kind==QStringLiteral("volume")
+            ? QStringList{QStringLiteral("glass-ping"),alertTone}
+            : QStringList{alertTone};
     QString file;
     const QStringList dirs={
         QStringLiteral("/usr/share/glass-clock/sounds"),
         QStandardPaths::writableLocation(
             QStandardPaths::GenericDataLocation)
             +QStringLiteral("/glass-clock/sounds")};
-    for(const QString& d:dirs){
-        const QString cand=d+QLatin1Char('/')+tone+QStringLiteral(".wav");
-        if(QFile::exists(cand)){ file=cand; break; }
+    for(const QString& tone:tones){
+        for(const QString& d:dirs){
+            const QString cand=d+QLatin1Char('/')+tone
+                +QStringLiteral(".wav");
+            if(QFile::exists(cand)){ file=cand; break; }
+        }
+        if(!file.isEmpty()) break;
     }
     if(file.isEmpty()) return false;
     const double vol=qBound(0.0,
@@ -3620,21 +3650,49 @@ bool SystemController::playEarcon(const QString& kind){
     // speakers" routes earcons to the built-in analog sink (found
     // via pactl, HDMI/Bluetooth/virtual sinks excluded); anything
     // else, or no such sink, plays on the selected output device.
-    QString device;
+    // The pactl probe is ASYNC (Dec 26 crash audit): it used to
+    // run() synchronously -- up to 3 s waitForFinished on the GUI
+    // thread per earcon, repeated through a volume drag. The
+    // player spawns from the probe callback; return value is
+    // "accepted", same contract as the async setters.
+    auto spawn=[file,vol](const QString& device){
+        // Detached, argv-only; volume honoured where supported.
+        QStringList paplayArgs{QStringLiteral("--volume=%1")
+                                   .arg(int(vol*65536))};
+        if(!device.isEmpty())
+            paplayArgs<<QStringLiteral("--device=")+device;
+        paplayArgs<<file;
+        if(QProcess::startDetached(QStringLiteral("paplay"),
+                                   paplayArgs))
+            return true;
+        QStringList pwArgs{QStringLiteral("--volume=%1")
+                               .arg(vol,0,'f',2)};
+        if(!device.isEmpty())
+            pwArgs<<QStringLiteral("--target=")+device;
+        pwArgs<<file;
+        if(QProcess::startDetached(QStringLiteral("pw-play"),
+                                   pwArgs))
+            return true;
+        return QProcess::startDetached(
+            QStringLiteral("aplay"),{file});
+    };
     if(pref("sound-play-sound-effects-through",
             QStringLiteral("Selected sound output device")).toString()
-           ==QStringLiteral("Internal speakers")){
-        QString sinks;
-        if(run(QStringLiteral("pactl"),
-               {QStringLiteral("list"),QStringLiteral("short"),
-                QStringLiteral("sinks")},&sinks)){
-            QString fallback;
-            for(const QString& line:sinks.split(QLatin1Char('\n'),
-                                                Qt::SkipEmptyParts)){
-                const QString name=line.section(QLatin1Char('\t'),1,1)
-                                       .trimmed();
+           !=QStringLiteral("Internal speakers"))
+        return spawn(QString());
+    startAsync(this,QStringLiteral("pactl"),
+        {QStringLiteral("list"),QStringLiteral("short"),
+         QStringLiteral("sinks")},
+        [spawn](bool ok,const QString& sinks){
+            QString device,fallback;
+            if(ok) for(const QString& line:
+                    sinks.split(QLatin1Char('\n'),
+                                Qt::SkipEmptyParts)){
+                const QString name=line.section(
+                    QLatin1Char('\t'),1,1).trimmed();
                 const QString lower=name.toLower();
-                if(name.isEmpty() || lower.contains(QStringLiteral("hdmi"))
+                if(name.isEmpty()
+                   || lower.contains(QStringLiteral("hdmi"))
                    || lower.contains(QStringLiteral("bluez"))
                    || lower.contains(QStringLiteral("virtual"))
                    || lower.contains(QStringLiteral("combine"))
@@ -3646,27 +3704,13 @@ bool SystemController::playEarcon(const QString& kind){
                     device=name; break;
                 }
                 if(fallback.isEmpty()
-                   && lower.startsWith(QStringLiteral("alsa_output")))
+                   && lower.startsWith(
+                       QStringLiteral("alsa_output")))
                     fallback=name;
             }
-            if(device.isEmpty()) device=fallback;
-        }
-    }
-    // Detached, argv-only; volume honoured where the player supports it.
-    QStringList paplayArgs{QStringLiteral("--volume=%1")
-                               .arg(int(vol*65536))};
-    if(!device.isEmpty())
-        paplayArgs<<QStringLiteral("--device=")+device;
-    paplayArgs<<file;
-    if(QProcess::startDetached(QStringLiteral("paplay"),paplayArgs))
-        return true;
-    QStringList pwArgs{QStringLiteral("--volume=%1").arg(vol,0,'f',2)};
-    if(!device.isEmpty())
-        pwArgs<<QStringLiteral("--target=")+device;
-    pwArgs<<file;
-    if(QProcess::startDetached(QStringLiteral("pw-play"),pwArgs))
-        return true;
-    return QProcess::startDetached(QStringLiteral("aplay"),{file});
+            spawn(device.isEmpty() ? fallback : device);
+        });
+    return true;
 }
 QString SystemController::passwordHint() const {
     // Security batch386: this text is shown on the

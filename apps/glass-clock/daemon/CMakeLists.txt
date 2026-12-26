@@ -32,7 +32,7 @@ install(FILES README.md
 # Bundled original alarm tones (synthesised, ../sounds). The daemon and
 # Clock preview resolve them from share/glass-clock/sounds.
 install(FILES ../sounds/glass-dawn.wav ../sounds/glass-chime.wav
-              ../sounds/glass-pulse.wav
+              ../sounds/glass-pulse.wav ../sounds/glass-ping.wav
     DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-clock/sounds)
 
 option(GLASS_ALARMD_TESTS "Build the fake notification server used by tests/run-logic-test.sh" OFF)
