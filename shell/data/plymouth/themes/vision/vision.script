@@ -1,13 +1,12 @@
 // Vision OS boot animation (Plymouth script theme).
-// Apple-like: black background, centred logo slot, thin
+// Apple-like: black background, centred logo, thin
 // progress bar under it, NO text lines (Pratik, Dec 26
-// 2026). The logo is NOT invented here: logo.png in this
-// directory is a 1x1 transparent placeholder -- a clean
-// slot. Drop Pratik's real logo file in as logo.png
-// (transparent PNG, light-on-transparent for the black
-// background), rebuild glass-shell, and it appears centred
-// above the bar, scaled to at most 160px wide. Until then
-// only the progress bar shows. See ../README.md.
+// 2026). logo.png is Pratik's white eye/spiral boot mark
+// (shared Dec 26 22:22 IST "This will be our boot logo"),
+// derived white-on-transparent from his file's luminance
+// at 512x512; original in assets/logo/source/, derivation
+// in ../README.md. It is centred above the bar, scaled to
+// at most 160px wide (x hiDPI scale, max 2).
 // Errors: Esc during boot toggles Plymouth's details
 // console; the hidden boot menu's Recovery entry boots
 // verbose. Password prompts (encrypted disk) still show.
@@ -36,8 +35,7 @@ fill_sprite = Sprite();
 fill_sprite.SetPosition(bar_x, bar_y, 2);
 fill_image = Image("bar-fill.png");
 
-// Logo slot: placeholder is 1x1 transparent, so nothing is
-// drawn. A real logo.png is centred above the bar.
+// Boot logo: centred above the bar.
 logo_image = Image("logo.png");
 if (logo_image.GetWidth() > 1) {
     logo_w = logo_image.GetWidth();

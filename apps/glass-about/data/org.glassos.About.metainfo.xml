@@ -8,5 +8,5 @@
   <project_license>GPL-3.0-or-later</project_license>
   <description><p>Hardware, network and software details read live from this device, with memory and storage usage and a copyable support report. Serial numbers and network addresses are never collected.</p></description>
   <launchable type="desktop-id">org.glassos.About.desktop</launchable>
-  <icon type="stock">org.glassos.About</icon>
+  <icon type="stock">vision-logo</icon>
 </component>

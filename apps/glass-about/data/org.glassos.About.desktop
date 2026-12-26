@@ -3,6 +3,6 @@ Type=Application
 Name=About
 Comment=Real system information about this Vision OS device
 Exec=/usr/bin/glass-about
-Icon=org.glassos.About
+Icon=vision-logo
 Terminal=false
 Categories=System;Utility;

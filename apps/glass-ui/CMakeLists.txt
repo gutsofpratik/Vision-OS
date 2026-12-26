@@ -71,6 +71,16 @@ endif()
 qt_add_resources(glass-ui "glass-system-icons"
     PREFIX "/glass-ui/system-icons" BASE "${GLASSUI_ICON_DIR}"
     FILES ${GLASSUI_ICON_FILES})
+# Vision logo (Pratik's eye/spiral mark, Dec 26 2026):
+# colourful mark for About/hello/everywhere, white mono mark
+# for dark surfaces (same asset as the Plymouth boot logo).
+# VisionLogo.qml loads qrc:/glass-ui/logo/vision-logo*.png.
+# Originals + derivation: assets/logo/source/.
+set(GLASSUI_LOGO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo")
+qt_add_resources(glass-ui "glass-logo"
+    PREFIX "/glass-ui/logo" BASE "${GLASSUI_LOGO_DIR}"
+    FILES "${GLASSUI_LOGO_DIR}/vision-logo.png"
+          "${GLASSUI_LOGO_DIR}/vision-logo-mono.png")
 # Tahoe Liquid Glass shaders (MacShell, MIT): qsb-compiled into
 # resources; GlassSlab loads qrc:/glass-ui/shaders/liquidglass.frag.qsb.
 # dockglass/genie ship alongside for Dock/minimise
@@ -97,13 +107,14 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GlassUI/qmldir
     DESTINATION ${GLASSUI_QML_INSTALL_DIR})
 install(DIRECTORY qml/ DESTINATION ${GLASSUI_QML_INSTALL_DIR}/qml
     FILES_MATCHING PATTERN "*.qml" PATTERN "*.js")
-# Vision logo (original mark, assets/logo): hicolor so the
-# system has a real logo asset, not only the QML drawing.
+# Vision logo (Pratik's mark, assets/logo): hicolor so the
+# system has a real logo asset (About Icon=vision-logo,
+# os-release LOGO=vision-logo), not only the QML image.
 # First-run hello + About only -- installer stays clean.
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo/vision-logo.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo/vision-logo-mono.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo/vision-logo.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/logo/vision-logo-mono.png
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps)
 install(EXPORT GlassUITargets NAMESPACE GlassUI::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GlassUI)
 configure_package_config_file(cmake/GlassUIConfig.cmake.in

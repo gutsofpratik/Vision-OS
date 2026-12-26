@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=Vision
-Description=Vision OS boot: centred logo slot + progress bar on black, no text lines. Logo file is user-supplied (see README.md beside this theme); until then the slot is blank and only the progress bar shows.
+Description=Vision OS boot: Pratik's white eye/spiral logo centred above a progress bar on black, no text lines.
 ModuleName=script
 
 [script]

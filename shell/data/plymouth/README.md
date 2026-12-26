@@ -8,23 +8,30 @@ vt.global_cursor_default=0` (installer `safety.h`
 `kernelCmdline`, synced to existing installs by the
 `glass-shell` scriptlet `_sync_boot_animation`).
 
-## Logo slot — waiting for Pratik's file
+## Boot logo — Pratik's white mark (Dec 26 22:22 IST)
 
 **Do not invent/redesign the logo.** `themes/vision/logo.png`
-is a 1x1 transparent placeholder: a clean slot, so today only
-the progress bar shows. When Pratik shares the logo file:
+is Pratik's white eye/spiral mark ("This will be our boot
+logo"), derived white-on-transparent from his file's
+luminance (the mark is ~252-253 grey on 255 white: median
+denoise, threshold at the 254 edge-blend level, largest
+component, small enclosed JPEG-speckle holes filled, alpha
+blurred for clean edges; cropped to the mark with 5% pad,
+512x512, aspect preserved). The theme scales it to at most
+160px wide (x hiDPI scale, max 2), centred above the bar.
+His original is `assets/logo/source/vision-boot-logo-pratik-20261226.jpg`;
+the same derived asset is `assets/logo/vision-logo-mono.png`.
+Shipping: bump `glass-shell` pkgrel; the scriptlet
+regenerates the initramfs, embedding the logo. (Manual
+equivalent on an installed system: replace
+`/usr/share/plymouth/themes/vision/logo.png`, then
+`sudo mkinitcpio -P`.)
 
-1. Save it as `shell/data/plymouth/themes/vision/logo.png`
-   (transparent PNG, light artwork for the black background;
-   any size — the theme scales it to at most 160px wide,
-   centred above the bar).
-2. Bump `glass-shell` pkgrel and ship. The scriptlet
-   regenerates the initramfs, embedding the new logo.
-   (Manual equivalent on an installed system: replace
-   `/usr/share/plymouth/themes/vision/logo.png`, then
-   `sudo mkinitcpio -P`.)
-
-The logo also belongs on hello + About only. The installer
+The colourful blue/cyan version of the same mark
+(`assets/logo/vision-logo.png`, transparent derivation of
+`assets/logo/source/vision-logo-color-pratik-20261226.png`)
+is the logo in About, first-run hello and everywhere the
+logo appears (Pratik, Dec 26 22:23 IST). The installer
 stays clean (no logo), the lock screen stays minimal, and
 the shutdown/restart dialog must NOT carry the logo
 (removed from `shell/qml/SystemDialog.qml`, Dec 26).

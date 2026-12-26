@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=292
+pkgrel=293
 backup=('etc/sddm.conf.d/vision-theme.conf'
         'etc/sddm.conf.d/zz-vision-greeter.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
@@ -275,10 +275,11 @@ package() {
     "$startdir/../../profile/airootfs/usr/lib/systemd/user/glass-session.target" \
     "$pkgdir/usr/share/glassos/defaults/usr/lib/systemd/user/glass-session.target"
   # Boot animation (Pratik, Dec 26 2026): Plymouth "vision"
-  # theme -- black, centred logo slot + progress bar, no text
-  # lines. logo.png is a 1x1 TRANSPARENT placeholder slot:
-  # Pratik will share the real logo file; do not invent one
-  # (shell/data/plymouth/README.md). Theme ships at its real
+  # theme -- black, centred logo + progress bar, no text
+  # lines. logo.png is Pratik's white eye/spiral boot mark
+  # (Dec 26 22:22 IST), derived white-on-transparent from
+  # his file; do not redesign it (shell/data/plymouth/
+  # README.md). Theme ships at its real
   # path (no prior owner, no pacman conflict); plymouthd.conf
   # is staged in defaults because the plymouth package owns
   # /etc/plymouth/plymouthd.conf -- glass-shell.install syncs
