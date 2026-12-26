@@ -564,11 +564,11 @@ GlassWindow {
                         onZoomClicked: win.toggleMaximised() }
         Column { anchors.left: parent.left; anchors.leftMargin: 84
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
-            Text { text: qsTr("Activity Monitor"); color: Theme.text
+            Text { textFormat: Text.PlainText; text: qsTr("Activity Monitor"); color: Theme.text
                    width: 148; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.Bold }
-            Text { text: win.tab === "network" ? qsTr("Interfaces · per-interface")
+            Text { textFormat: Text.PlainText; text: win.tab === "network" ? qsTr("Interfaces · per-interface")
                          : win.viewFilter === "mine" ? qsTr("My Processes")
                          : qsTr("All Processes")
                    color: Theme.muted; font.family: Theme.font
@@ -637,7 +637,7 @@ GlassWindow {
                     onTextChanged: win.filter = text
                     Keys.onEscapePressed: { text = ""; win.searchOpen = false
                                             searchCapsule.forceActiveFocus() }
-                    Text { visible: searchInput.text.length === 0
+                    Text { textFormat: Text.PlainText; visible: searchInput.text.length === 0
                            width: parent.width; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.tab === "network" ? qsTr("Search interfaces")
@@ -683,7 +683,7 @@ GlassWindow {
                     width: searchTipText.implicitWidth + 20; height: 24
                     radius: 12; color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
-                    Text { id: searchTipText; anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; id: searchTipText; anchors.centerIn: parent
                            text: qsTr("Search")
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.subhead } } } }
@@ -761,13 +761,13 @@ GlassWindow {
             Row { width: parent.width; spacing: 10
                 Column { width: parent.width - statePill.width - 10
                          spacing: 2
-                    Text { width: parent.width; elide: Text.ElideMiddle
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideMiddle
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.title3
                         font.weight: Font.DemiBold
                         text: win.inspector
                             ? (win.inspector.name || qsTr("Process")) : "" }
-                    Text { color: Theme.muted; font.family: Theme.monoFont
+                    Text { textFormat: Text.PlainText; color: Theme.muted; font.family: Theme.monoFont
                         font.pixelSize: Theme.subhead
                         text: win.inspector
                             ? ("pid " + (win.inspector.pid || "")
@@ -778,7 +778,7 @@ GlassWindow {
                     width: stateText.implicitWidth + 22; height: 24
                     radius: height / 2; color: Theme.grouped
                     border.color: Theme.hairline; border.width: 1
-                    Text { id: stateText; anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; id: stateText; anchors.centerIn: parent
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.callout
                         font.weight: Font.DemiBold
@@ -809,13 +809,13 @@ GlassWindow {
                             width: inspCol.width
                             height: Math.max(34,
                                 inspVal.implicitHeight + 16)
-                            Text { anchors.left: parent.left
+                            Text { textFormat: Text.PlainText; anchors.left: parent.left
                                 anchors.leftMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 132; text: inspRow.modelData.l
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize }
-                            Text { id: inspVal
+                            Text { textFormat: Text.PlainText; id: inspVal
                                 anchors.left: parent.left
                                 anchors.leftMargin: 158
                                 anchors.right: parent.right
@@ -866,7 +866,7 @@ GlassWindow {
         Column { spacing: 10; width: parent.width
             Row { width: parent.width; spacing: 10
                 Column { width: parent.width - 150; spacing: 2
-                    Text { width: parent.width; elide: Text.ElideMiddle
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideMiddle
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.title3
                         font.weight: Font.DemiBold
@@ -874,7 +874,7 @@ GlassWindow {
                             ? ((win.sample.name || qsTr("Process"))
                                + "  ·  pid " + (win.sample.pid || ""))
                             : "" }
-                    Text { width: parent.width; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.subhead
                         text: win.sample
@@ -910,14 +910,14 @@ GlassWindow {
                         Row { anchors.fill: parent
                               anchors.leftMargin: 10
                               anchors.rightMargin: 10; spacing: 8
-                            Text { width: 150; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: 150; elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: srow.modelData.name
                                          + " (" + srow.modelData.tid + ")"
                                    color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            Text { width: 96; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: 96; elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: win.stateWord(srow.modelData.state)
                                    color: srow.modelData.state === "R"
@@ -927,14 +927,14 @@ GlassWindow {
                                    font.weight: srow.modelData.state === "R"
                                                 ? Font.DemiBold
                                                 : Font.Normal }
-                            Text { width: 52; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: 52; elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    horizontalAlignment: Text.AlignRight
                                    text: srow.modelData.cpuTime
                                    color: Theme.muted
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout }
-                            Text { width: 44; elide: Text.ElideRight
+                            Text { textFormat: Text.PlainText; width: 44; elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    horizontalAlignment: Text.AlignRight
                                    text: srow.modelData.processor >= 0
@@ -944,7 +944,7 @@ GlassWindow {
                                    color: Theme.muted
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout }
-                            Text { width: parent.width - 150 - 96 - 52
+                            Text { textFormat: Text.PlainText; width: parent.width - 150 - 96 - 52
                                           - 44 - 32
                                    elide: Text.ElideMiddle
                                    anchors.verticalCenter: parent.verticalCenter
@@ -958,7 +958,7 @@ GlassWindow {
                         Accessible.name: qsTr("%1, %2")
                             .arg(srow.modelData.name)
                             .arg(win.stateWord(srow.modelData.state)) } }
-                Text { visible: sampleList.count === 0
+                Text { textFormat: Text.PlainText; visible: sampleList.count === 0
                        anchors.centerIn: parent
                        width: parent.width - 40; wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter
@@ -967,7 +967,7 @@ GlassWindow {
                              : qsTr("No threads to sample")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.callout } }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    text: win.sample ? (win.sample.note || "") : ""
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption; lineHeight: 1.35 }
@@ -1021,7 +1021,7 @@ GlassWindow {
                           anchors.left: hcell.modelData.num ? undefined : parent.left
                           anchors.leftMargin: hcell.modelData.num ? 0 : 12
                           spacing: 3
-                        Text { text: hcell.modelData.label
+                        Text { textFormat: Text.PlainText; text: hcell.modelData.label
                                width: Math.min(implicitWidth, hcell.width - 30)
                                elide: Text.ElideRight
                                color: win.sortKey === hcell.modelData.sort
@@ -1150,7 +1150,7 @@ GlassWindow {
                                     anchors.left: parent.left
                                     anchors.leftMargin: row.modelData.isChild ? 26 : 14
                                     anchors.verticalCenter: parent.verticalCenter }
-                        Text { anchors.verticalCenter: parent.verticalCenter
+                        Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                                anchors.right: cell.modelData.num ? parent.right : undefined
                                anchors.rightMargin: cell.modelData.num ? 12 : 0
                                anchors.left: cell.modelData.num ? undefined : parent.left
@@ -1247,14 +1247,14 @@ GlassWindow {
                          anchors.verticalCenter: parent.verticalCenter
                          spacing: 5
                     Item { width: parent.width; height: 18
-                        Text { anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter
                                text: win.graphCaption(); color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold
                                font.letterSpacing: 0.8 }
-                        Text { anchors.right: parent.right
+                        Text { textFormat: Text.PlainText; anchors.right: parent.right
                                anchors.verticalCenter: parent.verticalCenter
                                width: Math.max(80, parent.width - 118)
                                horizontalAlignment: Text.AlignRight
@@ -1315,7 +1315,7 @@ GlassWindow {
                                     3, 0, Math.PI * 2)
                             ctx.fillStyle = Theme.accentText; ctx.fill() } }
                     Item { width: parent.width; height: 18
-                        Text { anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter
                                width: parent.width
                                       - (coreRow.visible ? coreRow.width + 12 : 0)
@@ -1406,7 +1406,7 @@ GlassWindow {
                     Repeater { model: Mon.memBreakdown
                         delegate: Row { id: memRow; required property var modelData
                             spacing: 8
-                            Text { text: memRow.modelData.label; width: 108
+                            Text { textFormat: Text.PlainText; text: memRow.modelData.label; width: 108
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout
                                    elide: Text.ElideRight
@@ -1420,21 +1420,21 @@ GlassWindow {
                                     Behavior on width { NumberAnimation {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
-                            Text { text: memRow.modelData.value; color: Theme.text
+                            Text { textFormat: Text.PlainText; text: memRow.modelData.value; color: Theme.text
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout
                                    anchors.verticalCenter: parent.verticalCenter } } }
                     // PSI pressure: footer slot went to the mac
                     // figures, the real Linux figure stays visible.
                     Row { spacing: 8
-                        Text { text: qsTr("Pressure"); width: 108
+                        Text { textFormat: Text.PlainText; text: qsTr("Pressure"); width: 108
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout
                                elide: Text.ElideRight
                                anchors.verticalCenter: parent.verticalCenter }
                         Item { width: 72; height: 6
                                anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: win.pressureText(); color: Theme.text
+                        Text { textFormat: Text.PlainText; text: win.pressureText(); color: Theme.text
                                font.family: Theme.monoFont
                                font.pixelSize: Theme.callout
                                anchors.verticalCenter: parent.verticalCenter } } }
@@ -1453,7 +1453,7 @@ GlassWindow {
                                     Behavior on width { NumberAnimation {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
-                    Text { id: energyText
+                    Text { textFormat: Text.PlainText; id: energyText
                            width: Mon.batteryPresent ? 330 : 460
                            anchors.verticalCenter: parent.verticalCenter
                            wrapMode: Text.Wrap; maximumLineCount: 2
@@ -1469,12 +1469,12 @@ GlassWindow {
                         Repeater { model: Mon.thermals
                             delegate: Row { id: thRow; required property var modelData
                                 spacing: 6
-                                Text { text: thRow.modelData.name; color: Theme.muted
+                                Text { textFormat: Text.PlainText; text: thRow.modelData.name; color: Theme.muted
                                        width: Math.min(implicitWidth, 150)
                                        elide: Text.ElideRight
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout }
-                                Text { text: thRow.modelData.temp; color: Theme.text
+                                Text { textFormat: Text.PlainText; text: thRow.modelData.temp; color: Theme.text
                                        font.family: Theme.monoFont
                                        font.pixelSize: Theme.callout } } } } }
                 Flow { id: diskFlow; visible: win.tab === "disk"
@@ -1484,14 +1484,14 @@ GlassWindow {
                         delegate: Column { id: volRow; required property var modelData
                             width: 262; spacing: 4
                             Row { width: parent.width; spacing: 8
-                                Text { id: volMount
+                                Text { textFormat: Text.PlainText; id: volMount
                                        text: volRow.modelData.mount; color: Theme.text
                                        width: Math.min(implicitWidth, 104)
                                        elide: Text.ElideMiddle
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        font.weight: Font.DemiBold }
-                                Text { width: parent.width - volMount.width - 8
+                                Text { textFormat: Text.PlainText; width: parent.width - volMount.width - 8
                                        elide: Text.ElideRight
                                        text: qsTr("%1 of %2 · %3 free")
                                             .arg(volRow.modelData.used)
@@ -1510,7 +1510,7 @@ GlassWindow {
                                                 NumberAnimation {
                                                     duration: Theme.springMs
                                                     easing.type: Easing.OutCubic } } } } } } }
-                Text { visible: win.tab === "disk" && Mon.volumes.length === 0
+                Text { textFormat: Text.PlainText; visible: win.tab === "disk" && Mon.volumes.length === 0
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("No mounted volumes reported.")
                        color: Theme.muted; font.family: Theme.font
@@ -1525,7 +1525,7 @@ GlassWindow {
     }
     Item { id: statusBar; anchors.left: parent.left; anchors.right: parent.right
            anchors.bottom: parent.bottom; height: 36
-        Text { anchors.left: parent.left; anchors.leftMargin: 20
+        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 20
                anchors.right: parent.right
                anchors.rightMargin: forceQuitBtn.visible
                                      ? forceQuitBtn.width + 32 : 20
@@ -1561,10 +1561,10 @@ GlassWindow {
             // ("Row will not function"). Width subtraction + AlignRight
             // right-aligns it, same idiom as the disk volume row.
             Row { width: parent.width
-                Text { id: cpuLoadTitle; text: qsTr("CPU LOAD"); color: Theme.muted
+                Text { textFormat: Text.PlainText; id: cpuLoadTitle; text: qsTr("CPU LOAD"); color: Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold; font.letterSpacing: 0.8 }
-                Text { width: parent.width - cpuLoadTitle.implicitWidth
+                Text { textFormat: Text.PlainText; width: parent.width - cpuLoadTitle.implicitWidth
                        horizontalAlignment: Text.AlignRight
                        text: Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : "0%"
                        color: Theme.text; font.family: Theme.monoFont
@@ -1604,6 +1604,6 @@ GlassWindow {
                     ctx.closePath()
                     ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
                     ctx.fill() } }
-            Text { text: qsTr("Last 2 minutes · 0–100%"); color: Theme.muted
+            Text { textFormat: Text.PlainText; text: qsTr("Last 2 minutes · 0–100%"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead } } }
 }

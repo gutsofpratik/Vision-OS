@@ -35,10 +35,20 @@ static Verdict run(const Input& i) {
     CHECK(!v.band.isEmpty() && !v.verdict.isEmpty());
     return v;
 }
-static QByteArray elf(quint16 machine, bool appImage = false) {
+static QByteArray elf(quint16 machine, bool appImage = false,
+                      quint16 type = 2, bool bigEndian = false) {
     QByteArray b(64, '\0');
     b[0] = '\x7f'; b[1] = 'E'; b[2] = 'L'; b[3] = 'F';
-    b[18] = char(machine & 0xff); b[19] = char(machine >> 8);
+    b[4] = '\x02'; // ELFCLASS64
+    b[5] = bigEndian ? '\x02' : '\x01'; // EI_DATA
+    b[6] = '\x01'; // EI_VERSION
+    if (bigEndian) {
+        b[16] = char(type >> 8); b[17] = char(type & 0xff);
+        b[18] = char(machine >> 8); b[19] = char(machine & 0xff);
+    } else {
+        b[16] = char(type & 0xff); b[17] = char(type >> 8);
+        b[18] = char(machine & 0xff); b[19] = char(machine >> 8);
+    }
     if (appImage) { b[8] = 'A'; b[9] = 'I'; b[10] = '\x02'; }
     return b;
 }
@@ -54,7 +64,28 @@ static QByteArray pe(quint16 machine) {
 int main() {
     // Linux native lanes.
     CHECK(run(in("foo-1.0-1-x86_64.pkg.tar.zst")).canRoute);
-    CHECK(run(in("org.example.App.flatpakref", "[Flatpak Ref]\n")).score == 95);
+    // Security batch816: a ref must name a plain app id and an
+    // https remote; the verdict names both, never 95/Excellent
+    // on the file name alone.
+    const Verdict ref = run(in("org.mozilla.firefox.flatpakref",
+        "[Flatpak Ref]\nName=org.mozilla.firefox\nBranch=stable\n"
+        "Url=https://dl.flathub.org/repo/\n"));
+    CHECK(ref.score == 70 && ref.canRoute);
+    CHECK(ref.verdict.contains("org.mozilla.firefox")
+          && ref.verdict.contains("dl.flathub.org"));
+    CHECK(!run(in("org.mozilla.firefox.flatpakref",
+        "[Flatpak Ref]\nName=org.mozilla.firefox\n"
+        "Url=http://127.0.0.1:8080/repo/\n")).canRoute); // http remote
+    CHECK(!run(in("noname.flatpakref",
+        "[Flatpak Ref]\nUrl=https://dl.flathub.org/repo/\n")).canRoute);
+    CHECK(!run(in("nourl.flatpakref",
+        "[Flatpak Ref]\nName=org.example.App\n")).canRoute);
+    CHECK(!run(in("evil.flatpakref",
+        "[Flatpak Ref]\nName=../org.evil.App\n"
+        "Url=https://example.com/repo/\n")).canRoute);
+    CHECK(!run(in("creds.flatpakref",
+        "[Flatpak Ref]\nName=org.example.App\n"
+        "Url=https://user:pass@example.com/repo/\n")).canRoute);
     CHECK(!run(in("fake.flatpakref", "hello")).canRoute); // misnamed
     CHECK(run(in("app.flatpak")).canRoute);
     CHECK(run(in("App-x86_64.AppImage", elf(62, true))).score == 85);
@@ -63,6 +94,43 @@ int main() {
     CHECK(!run(in("notes.AppImage", "plain text")).canRoute);
     CHECK(run(in("tool", elf(62))).canRoute);            // native ELF
     CHECK(!run(in("tool", elf(183))).canRoute);          // ELF wrong arch
+    // Batch803: every other CPU is wrong-arch too, not just the
+    // x86_64/aarch64 pair -- a RISC-V/LoongArch/PPC64/s390/MIPS/
+    // ARM binary cannot exec on x86_64 however native its ELF is.
+    CHECK(!run(in("tool", elf(243))).canRoute);          // RISC-V
+    CHECK(!run(in("tool", elf(258))).canRoute);          // LoongArch
+    CHECK(!run(in("tool", elf(21))).canRoute);           // PPC64
+    CHECK(!run(in("tool", elf(22, false, 2, true))).canRoute); // s390x BE
+    CHECK(!run(in("tool", elf(8))).canRoute);            // MIPS
+    CHECK(!run(in("tool", elf(40))).canRoute);           // 32-bit ARM
+    CHECK(!run(in("tool", elf(0))).canRoute);            // EM_NONE
+    CHECK(!run(in("App-riscv.AppImage", elf(243, true))).canRoute);
+    // 32-bit x86 still runs on x86_64; PIE (ET_DYN) is executable.
+    CHECK(run(in("tool32", elf(3))).canRoute);
+    CHECK(run(in("tool-pie", elf(62, false, 3))).canRoute);
+    // An object file / core dump is not a program, same machine
+    // or not: ET_REL and ET_CORE must never route to direct launch.
+    CHECK(!run(in("main.o", elf(62, false, 1))).canRoute);
+    CHECK(!run(in("core", elf(62, false, 4))).canRoute);
+    CHECK(!run(in("lib.o", elf(62, true, 1))).canRoute);
+    // Truncated / nonsense headers earn no native verdict.
+    CHECK(!run(in("tool", QByteArray("\x7f" "ELF", 4))).canRoute);
+    CHECK(!run(in("tool", elf(62, false, 2, true))).canRoute); // BE x86_64
+    // On an aarch64 host the compat set flips (ARM32 included).
+    {
+        Input arm = in("tool", elf(183));
+        arm.hostArch = QStringLiteral("aarch64");
+        CHECK(run(arm).canRoute);
+        Input arm32 = in("tool", elf(40));
+        arm32.hostArch = QStringLiteral("aarch64");
+        CHECK(run(arm32).canRoute);
+        Input x64 = in("tool", elf(62));
+        x64.hostArch = QStringLiteral("aarch64");
+        CHECK(!run(x64).canRoute);
+        Input riscv = in("tool", elf(243));
+        riscv.hostArch = QStringLiteral("aarch64");
+        CHECK(!run(riscv).canRoute);
+    }
 
     // deb/rpm: verdict-only with alternative, magic enforced.
     const Verdict deb = run(in("app.deb", "!<arch>\n"));

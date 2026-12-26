@@ -43,6 +43,17 @@ int main(int argc, char** argv) {
     writeFile(books + QStringLiteral("/Real Book.txt"), "REAL BOOK\n");
     writeFile(books + QStringLiteral("/sub/nested.md"), "NESTED BOOK\n");
     writeFile(books + QStringLiteral("/Manual.pdf"), "%PDF-fake");
+    // Backend batch818: library order is reading order, not
+    // codepoint order -- series volumes by number, accented
+    // titles with their base letter.
+    for (const char* n : {"Series 1.txt", "Series 2.txt",
+                          "Series 10.txt", "Zebra.txt"})
+        writeFile(books + QLatin1Char('/') + QLatin1String(n), "x\n");
+    writeFile(books + QStringLiteral("/\u00c9mile.txt"), "x\n");
+    QDir().mkpath(books + QStringLiteral("/a"));
+    QDir().mkpath(books + QStringLiteral("/z"));
+    writeFile(books + QStringLiteral("/a/Same.txt"), "x\n");
+    writeFile(books + QStringLiteral("/z/Same.txt"), "x\n");
     // Bidi-override + control characters in the filename.
     const QString spoofName = QStringLiteral("Safe\u202Eevil\u0007.txt");
     writeFile(books + QLatin1Char('/') + spoofName, "SPOOF\n");
@@ -78,6 +89,37 @@ int main(int argc, char** argv) {
     check("title carries no bidi/control spoof characters",
           !title.contains(QChar(0x202E)) && !title.contains(QChar(0x0007))
               && title.contains(QStringLiteral("Safe")));
+
+    auto titleIndex = [&](const QString& title) {
+        for (int i = 0; i < listed.size(); ++i)
+            if (listed[i].toMap().value(QStringLiteral("title"))
+                    .toString() == title)
+                return i;
+        return -1;
+    };
+    check("series volumes order by number, not codepoint",
+          titleIndex(QStringLiteral("Series 1")) >= 0
+              && titleIndex(QStringLiteral("Series 1"))
+                     < titleIndex(QStringLiteral("Series 2"))
+              && titleIndex(QStringLiteral("Series 2"))
+                     < titleIndex(QStringLiteral("Series 10")));
+    check("accented title sorts with its base letter, not after Z",
+          titleIndex(QStringLiteral("\u00c9mile")) >= 0
+              && titleIndex(QStringLiteral("\u00c9mile"))
+                     < titleIndex(QStringLiteral("Zebra")));
+    {
+        QStringList samePaths;
+        for (const QVariant& v : listed)
+            if (v.toMap().value(QStringLiteral("title")).toString()
+                    == QStringLiteral("Same"))
+                samePaths << v.toMap()
+                                 .value(QStringLiteral("path"))
+                                 .toString();
+        check("equal titles order deterministically by path",
+              samePaths.size() == 2
+                  && samePaths[0].contains(QStringLiteral("/a/Same.txt"))
+                  && samePaths[1].contains(QStringLiteral("/z/Same.txt")));
+    }
 
     const QVariantMap real =
         backend.readBook(books + QStringLiteral("/Real Book.txt"));

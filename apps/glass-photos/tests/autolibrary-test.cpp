@@ -35,6 +35,33 @@ int main() {
     check(!deduped.contains("/home/moo/Downloads/a.jpg"), "download dup dropped");
     check(deduped.contains("/home/moo/Pictures/link.jpg"), "canonical winner priority");
     check(dedupeCandidates({}).isEmpty(), "dedupe empty");
+    // batch808: identity is transitive. A Pictures symlink to
+    // Desktop/b.jpg whose hash could not be read (empty) is the
+    // same photo as Desktop/b.jpg (canonical), which is the same
+    // photo as a readable Downloads copy (hash) -- one entry,
+    // whichever order the scan met them in.
+    auto transitive = dedupeCandidates({
+        {"/home/moo/Pictures/link.jpg", "/home/moo/Desktop/b.jpg", 100, "", 0},
+        {"/home/moo/Desktop/b.jpg", "/home/moo/Desktop/b.jpg", 100, "h1", 1},
+        {"/home/moo/Downloads/copy.jpg", "/home/moo/Downloads/copy.jpg", 100, "h1", 2},
+    });
+    check(transitive.size() == 1
+              && transitive.contains("/home/moo/Pictures/link.jpg"),
+          "dedupe transitive canonical+hash collapses");
+    auto bridged = dedupeCandidates({
+        {"/home/moo/Downloads/copy.jpg", "/home/moo/Downloads/copy.jpg", 100, "h1", 2},
+        {"/home/moo/Pictures/link.jpg", "/home/moo/Desktop/b.jpg", 100, "", 0},
+        {"/home/moo/Desktop/b.jpg", "/home/moo/Desktop/b.jpg", 100, "h1", 1},
+    });
+    check(bridged.size() == 1
+              && bridged.contains("/home/moo/Pictures/link.jpg"),
+          "dedupe bridging candidate merges both groups");
+    check(dedupeCandidates({
+              {"/p/a.jpg", "/p/a.jpg", 100, "h1", 0},
+              {"/p/b.jpg", "/p/b.jpg", 100, "h2", 0},
+              {"/p/c.jpg", "/p/c.jpg", 200, "h1", 0},
+          }).size() == 3,
+          "dedupe distinct photos stay distinct");
     // Tombstones
     const QString hex64(64, QLatin1Char('a'));
     QVector<Tombstone> stones{{"/p/a.jpg", hex64}, {"/p/b.jpg", ""}};

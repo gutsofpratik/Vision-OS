@@ -18,6 +18,12 @@ import QtQuick
 // { empty: true } row is the honest no-targets state -- text
 // only, never a faded fake app.
 //   share.openAt(shareButton)
+// Security batch811: title/subtitle are caller-supplied file/
+// photo names or a shared URL, row label/detail are an installed
+// app's .desktop Name verbatim -- all untrusted text. Every Text
+// sink below is PlainText: the AutoText default parsed a file
+// named <img src="http://127.0.0.1:8080/x.png">.png (or a planted
+// .desktop Name) as rich text and fetched that URL on sheet open.
 // Original component, MacTahoe symbolic glyphs only.
 GlassPopover {
     id: root
@@ -61,13 +67,15 @@ GlassPopover {
                 width: parent.width - x - 8
                 spacing: 1
                 Text { width: parent.width; elide: Text.ElideRight
-                       text: root.title; color: Theme.text
+                       text: root.title; textFormat: Text.PlainText
+                       color: Theme.text
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize
                        font.weight: Font.DemiBold }
                 Text { visible: root.subtitle.length > 0
                        width: parent.width; elide: Text.ElideRight
-                       text: root.subtitle; color: Theme.muted
+                       text: root.subtitle; textFormat: Text.PlainText
+                       color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead }
             }
@@ -159,6 +167,7 @@ GlassPopover {
                               ? detailText.implicitWidth + 10 : 0)
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight; text: row._label
+                    textFormat: Text.PlainText
                     opacity: row._enabled ? 1
                                : Theme.menuDisabledOpacity
                     color: Theme.text
@@ -170,7 +179,8 @@ GlassPopover {
                              && row._detail.length > 0
                     anchors.right: parent.right; anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row._detail; color: Theme.muted
+                    text: row._detail; textFormat: Text.PlainText
+                    color: Theme.muted
                     font.family: Theme.font
                     font.pixelSize: Theme.subhead
                 }
@@ -180,13 +190,15 @@ GlassPopover {
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 2
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: row._label; color: Theme.text
+                           text: row._label; textFormat: Text.PlainText
+                           color: Theme.text
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            visible: row._detail.length > 0
-                           text: row._detail; color: Theme.muted
+                           text: row._detail; textFormat: Text.PlainText
+                           color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead }
                 }

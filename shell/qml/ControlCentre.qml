@@ -202,6 +202,47 @@ Window {
     function isShown(key) { return win.shown[key] !== false }
     function setShown(key, v) {
         win.setPref("show-" + key, v); win.loadPrefs() }
+    // Batch802 (Testing batch799 F1/F2/F6): the one removal
+    // route for minus badges. Gated on editing + a real key
+    // (a badge keeping focus across Done/Esc, or a keyless
+    // host, must never remove invisibly or write show-).
+    // Announces through the status line (StaticText), hands
+    // keyboard/AT focus to the next remaining badge (Done
+    // when none) instead of orphaning it, and shields the
+    // reflowed grid from a double-tap's second hit landing
+    // on whatever slid under the pointer.
+    property bool badgeShield: false
+    Timer { id: removalShield; interval: 350
+            onTriggered: win.badgeShield = false }
+    function findBadge(item, key) {
+        if (!item) return null
+        if (item.objectName === "minusBadge-" + key) return item
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i) {
+            var hit = win.findBadge(kids[i], key)
+            if (hit) return hit }
+        return null }
+    function focusNextBadge(removedKey) {
+        var start = 0
+        for (var i = 0; i < win.catalogue.length; ++i)
+            if (win.catalogue[i].key === removedKey) start = i + 1
+        for (var j = 0; j < win.catalogue.length; ++j) {
+            var k = win.catalogue[(start + j)
+                                  % win.catalogue.length].key
+            if (k === removedKey || !win.isShown(k)) continue
+            var b = win.findBadge(mainCol, k)
+            if (b) { b.forceActiveFocus(); return } }
+        editBtn.forceActiveFocus() }
+    function removeControl(key, name, viaPointer, moveFocus) {
+        if (!win.editing || key === "") return
+        if (viaPointer && win.badgeShield) return
+        win.setShown(key, false)
+        win.status = "Removed " + name
+                     + " — Add Controls to restore"
+        if (viaPointer) {
+            win.badgeShield = true; removalShield.restart() }
+        if (moveFocus && win.view === "edit")
+            Qt.callLater(function() { win.focusNextBadge(key) }) }
     readonly property var catalogue: [
         { key: "wifi", label: "Wi-Fi", icon: "wifi", cat: "Connectivity" },
         { key: "bluetooth", label: "Bluetooth", icon: "bluetooth", cat: "Connectivity" },
@@ -499,6 +540,11 @@ Window {
         id: minusBadge
         property string editKey: ""
         property string editName: ""
+        objectName: "minusBadge-" + minusBadge.editKey
+        // Batch802 F1/F8: one live gate for keys/AT/mouse/tab.
+        readonly property bool live: win.editing
+            && minusBadge.editKey !== ""
+        property bool spaceArmed: false
         // Batch109: badges popped in/out in one frame on
         // Edit/Done while the panel height springs and rows
         // cascade (video 01:59 edit mode grows in). Same
@@ -506,8 +552,11 @@ Window {
         // edit/main states identical, clicks/tab gated to
         // editing so the exit fade is inert scenery.
         visible: opacity > 0.01
-        opacity: win.editing && minusBadge.editKey !== "" ? 1 : 0
-        scale: win.editing && minusBadge.editKey !== "" ? 1 : 0.6
+        opacity: minusBadge.live ? 1 : 0
+        // Batch802 F4: pressed step on the destructive disc
+        // (RM-gated by the Behavior below), pop scale kept.
+        scale: !minusBadge.live ? 0.6
+               : badgeArea.pressed ? Theme.pressScaleIcon : 1
         transformOrigin: Item.Center
         Behavior on opacity { NumberAnimation {
             duration: win.editing ? Theme.popInMs
@@ -521,28 +570,95 @@ Window {
         x: LayoutMirroring.enabled
             ? parent.width - width + 6 : -6
         y: -6
-        color: win.ccGlass
+        // Batch802 F4: hover veil step like every CC piece.
+        color: badgeArea.containsMouse && minusBadge.live
+               ? win.ccGlassHover : win.ccGlass
+        Behavior on color { ColorAnimation {
+            duration: Theme.fadeMs } }
         border.color: activeFocus ? Theme.focusRing : win.ccBorder
-        border.width: activeFocus ? 1 : 1
-        activeFocusOnTab: Theme.keyboardNavigation && win.editing
+        // Batch802 F7: real focus step (was 1:1 dead code);
+        // Increase Contrast firms it further.
+        border.width: minusBadge.activeFocus
+                      ? (Theme.increaseContrast ? 2 : 1) : 1
+        activeFocusOnTab: Theme.keyboardNavigation && minusBadge.live
+        Accessible.ignored: !minusBadge.live
         Accessible.role: Accessible.Button
         Accessible.name: "Remove " + minusBadge.editName
-        Accessible.onPressAction: if (win.editing)
-            win.setShown(minusBadge.editKey, false)
-        Keys.onSpacePressed: win.setShown(minusBadge.editKey, false)
-        Keys.onReturnPressed: win.setShown(minusBadge.editKey, false)
-        Keys.onEnterPressed: win.setShown(minusBadge.editKey, false)
-        CcGlass { anchors.fill: parent; radius: 11; strength: 0.7 }
+        Accessible.description: "Removes " + minusBadge.editName
+                                + " from Control Centre"
+        Accessible.onPressAction: win.removeControl(
+            minusBadge.editKey, minusBadge.editName, false, true)
+        // Batch802 F8: Space arms on press, activates on
+        // release (mac button grammar), Esc/drag-off cancels,
+        // auto-repeat never re-fires. Return/Enter act on
+        // press, repeat ignored. All gated on live (F1).
+        Keys.onSpacePressed: event => {
+            if (!event.isAutoRepeat && minusBadge.live)
+                minusBadge.spaceArmed = true }
+        Keys.onReleased: event => {
+            if (event.key !== Qt.Key_Space) return
+            var was = minusBadge.spaceArmed
+            minusBadge.spaceArmed = false
+            if (was && minusBadge.live)
+                win.removeControl(minusBadge.editKey,
+                                  minusBadge.editName, false, true) }
+        Keys.onEscapePressed: event => {
+            if (minusBadge.spaceArmed) {
+                minusBadge.spaceArmed = false
+                event.accepted = true }
+            else event.accepted = false }
+        Keys.onReturnPressed: event => {
+            if (!event.isAutoRepeat && minusBadge.live)
+                win.removeControl(minusBadge.editKey,
+                                  minusBadge.editName, false, true) }
+        Keys.onEnterPressed: event => {
+            if (!event.isAutoRepeat && minusBadge.live)
+                win.removeControl(minusBadge.editKey,
+                                  minusBadge.editName, false, true) }
+        onActiveFocusChanged: if (!activeFocus)
+                                  minusBadge.spaceArmed = false
+        // Batch802 F1: leaving edit drops badge focus, so
+        // Space in the main view can never remove invisibly.
+        Connections { target: win
+            function onEditingChanged() {
+                if (!win.editing) {
+                    minusBadge.spaceArmed = false
+                    minusBadge.focus = false } } }
+        // Batch802 F7: outer focus ring (transport grammar)
+        // so focus reads on clear glass over pale wallpaper.
+        Rectangle { anchors.fill: parent; anchors.margins: -3
+            radius: 14; color: "transparent"
+            visible: minusBadge.activeFocus
+            border.color: Theme.focusRing
+            border.width: Theme.increaseContrast ? 2
+                          : Theme.focusBorderWidth }
+        CcGlass { anchors.fill: parent; radius: 11; strength: 0.7
+                  veil: minusBadge.color }
         // Batch60: badge floats half off the pill over raw
         // wallpaper; unhaloed white minus washed invisible
         // Dark over mint/lavender (same-wallpaper harness,
         // video f-1604 badges stay defined). Batch43 halo.
+        // Batch802 F7: glyph ignored by AT (no duplicate
+        // unnamed node beside "Remove X").
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "minus"
             width: 12; height: 12; color: win.ccInk
-            haloColor: win.ccHalo }
-        MouseArea { anchors.fill: parent; anchors.margins: -6
-            enabled: win.editing
-            onClicked: win.setShown(parent.editKey, false) }
+            haloColor: win.ccHalo; Accessible.ignored: true }
+        // Batch802 F5: right/middle/wheel swallowed in edit
+        // (never fall through to click-away and close the
+        // panel mid-edit; no invented context menu).
+        MouseArea { id: badgeArea; anchors.fill: parent
+            anchors.margins: -6
+            enabled: minusBadge.live
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            acceptedButtons: Qt.LeftButton
+                             | Qt.RightButton | Qt.MiddleButton
+            onWheel: event => { event.accepted = true }
+            onClicked: mouse => {
+                if (mouse.button === Qt.LeftButton)
+                    win.removeControl(minusBadge.editKey,
+                                      minusBadge.editName, true,
+                                      minusBadge.activeFocus) } }
     }
 
     // Glyph-only glass circle (stage / quick controls).
@@ -1329,7 +1445,14 @@ Window {
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.reduceMotion ? 0 : 140
                     easing.type: Easing.OutQuint } }
+                // Batch802 F3: in edit, inset 6px top/left so
+                // first-row/left-column minus badges (x/y -6,
+                // hit ring to -12) render whole inside the
+                // clipped viewport instead of losing their
+                // corner; main view geometry untouched.
                 Column { id: mainCol; anchors.fill: parent; spacing: 12
+                    anchors.leftMargin: win.view === "edit" ? 6 : 0
+                    anchors.topMargin: win.view === "edit" ? 6 : 0
                     // Rows 1-2: Wi-Fi + Bluetooth pills left (the
                     // only connectivity controls, Pratik Dec 23),
                     // tall Now Playing card right spanning both.
@@ -1956,6 +2079,19 @@ Window {
                     }
                 }
             }
+
+            // Batch802 F6: brief pointer shield over the
+            // reflowed grid after a badge removal, so a
+            // double-tap's second hit cannot remove whatever
+            // slid under the pointer or click-away the panel.
+            // Keyboard/AT unaffected; 350ms only.
+            MouseArea { anchors.fill: parent; z: 20
+                visible: win.badgeShield && win.view === "edit"
+                enabled: visible
+                acceptedButtons: Qt.LeftButton
+                                 | Qt.RightButton | Qt.MiddleButton
+                onWheel: event => { event.accepted = true }
+                onClicked: mouse => { mouse.accepted = true } }
 
             // Detail pane: replaces panel content, slides in from right.
             Item { id: detailPane; width: viewport.width; height: viewport.height

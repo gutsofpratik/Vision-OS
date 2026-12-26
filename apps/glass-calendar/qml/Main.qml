@@ -622,7 +622,69 @@ GlassWindow {
         if (win.viewMode === "day") { win.inspectorOpen = true; insTitle.forceActiveFocus() }
         else { editor.open(); evTitle.forceFocus() }
     }
+    property int fieldEditCount: 0
+    property var _editField: null
+    // Right-click Edit menu for Field (batch812 F3): existing
+    // edit actions only; inapplicable rows are removed, never
+    // faded (no Cut/Copy without a selection or from a password
+    // field, no Cut/Paste read-only).
+    function openFieldEditMenu(field, x, y) {
+        var rows = []
+        if (field.hasSelection && !field.readOnly
+                && field.echoMode !== TextInput.Password)
+            rows.push({ label: qsTr("Cut"), id: "cut", shortcut: "Ctrl+X" })
+        if (field.hasSelection
+                && field.echoMode !== TextInput.Password)
+            rows.push({ label: qsTr("Copy"), id: "copy", shortcut: "Ctrl+C" })
+        if (!field.readOnly)
+            rows.push({ label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+V" })
+        rows.push({ label: qsTr("Select All"), id: "selectAll",
+                    shortcut: "Ctrl+A" })
+        win._editField = field
+        fieldEditMenu.model = rows
+        fieldEditMenu.openAt(x, y)
+    }
+    // Field-level save validation (batch812 F2): mark every bad
+    // field, focus the first (inspector twin when the editor
+    // sheet is closed), instead of only a generic sheet error.
+    function validateEventFields() {
+        evRepeatInterval.commit(); evRepeatCount.commit()
+        insRepeatCount.commit()
+        var checks = [
+            [evTitle, null, evTitle.text.trim().length > 0],
+            [evDate, insDate, evDate.validDate(evDate.text)],
+            [evEndDate, insEndDate, evEndDate.validDate(evEndDate.text)],
+            [evStart, insStart, win.editorAllDay
+                                || evStart.validTime(evStart.text)],
+            [evEnd, insEnd, win.editorAllDay
+                            || evEnd.validTime(evEnd.text)],
+            [evRepeatUntil, insRepeatUntil,
+             win.repeatChoice === "Never" || win.repeatEnd !== "On date"
+             || evRepeatUntil.validDate(evRepeatUntil.text)]]
+        var first = null
+        for (var i = 0; i < checks.length; i++) {
+            var bad = !checks[i][2]
+            checks[i][0].invalid = bad
+            if (checks[i][1]) checks[i][1].invalid = bad
+            if (bad && !first)
+                first = editor.visible || !checks[i][1]
+                        ? checks[i][0] : checks[i][1]
+        }
+        if (first) { first.forceFocus(); return false }
+        return true
+    }
+    function connectAccount() {
+        if (Calendar.syncing) return
+        acctServer.invalid = acctServer.text.trim().length === 0
+        acctUser.invalid = acctUser.text.trim().length === 0
+        if (acctServer.invalid) { acctServer.forceFocus(); return }
+        if (acctUser.invalid) { acctUser.forceFocus(); return }
+        if (Calendar.connectAccount(acctServer.text, acctUser.text,
+                                    acctEmail.text, acctPassword.text))
+            acctPassword.text = ""
+    }
     function saveEvent() {
+        if (!win.validateEventFields()) return
         var ok
         var rrule = win.buildRRule()
         if (win.editingId.length > 0)
@@ -711,45 +773,262 @@ GlassWindow {
     onCtxOpenChanged: if (win.ctxOpen) win.ctxHighlight = 0
     Shortcut { sequence: "Escape"
                enabled: win.inspectorOpen && !win.ctxOpen && !editor.visible
+                        && win.fieldEditCount === 0
                onActivated: { win.inspectorOpen = false
                               viewSeg.forceActiveFocus() } }
     Shortcut { sequence: "Escape"
                enabled: (win.query.length > 0 || win.searchOpen)
                         && !win.inspectorOpen && !win.ctxOpen
-                        && !editor.visible
+                        && !editor.visible && win.fieldEditCount === 0
                onActivated: { win.query = ""; searchField.text = ""
                               win.searchOpen = false
                               searchBtn.forceActiveFocus() } }
 
     // ---- small components --------------------------------------------
+    // Calendar text field (batch812, Testing batch809 F1-F8):
+    // GlassTextField grammar in the local component -- soft-rect
+    // form (capsule only for search), 2px accent ring + glow,
+    // hover step, whole-field I-beam, padding press forwards
+    // focus/cursor, right-click Edit menu (existing actions
+    // only, inapplicable rows removed), clear button, disabled
+    // tokens. kind date/time/number adds segment Up/Down,
+    // validator/hints/length defaults and commit-on-blur
+    // normalisation: typing never rewrites itself (F1), empty
+    // numeric reverts on commit, invalid date/time marks the
+    // field instead of only failing at Save (F2). Esc reverts
+    // to the edit-start text and blurs; a second Esc reaches
+    // the sheet/inspector (F4). Return commits, then accepted
+    // (call sites wire the sheet default action).
     component Field: Rectangle {
         id: field
         property alias text: input.text
+        property alias echoMode: input.echoMode
+        property alias readOnly: input.readOnly
+        property alias inputMethodHints: input.inputMethodHints
+        property alias maximumLength: input.maximumLength
+        property alias validator: input.validator
         property string placeholder: ""
         property string label: ""
-        property int echoMode: TextInput.Normal
+        property string description: ""
+        property string kind: "" // "" | date | time | number
+        property bool search: false
+        property bool clearButton: false
+        property bool invalid: false
+        property int minValue: 1
+        property int maxValue: 999999
         property bool focused: input.activeFocus
+        readonly property bool hasSelection: input.selectedText.length > 0
+        readonly property string errorText: kind === "date"
+            ? qsTr("Enter a real date as YYYY-MM-DD")
+            : kind === "time" ? qsTr("Enter a time as HH:MM")
+            : qsTr("Check this field")
+        readonly property string _formatHint: kind === "date"
+            ? qsTr("Date, format YYYY-MM-DD. Up and Down step the selected part")
+            : kind === "time"
+            ? qsTr("Time, 24-hour HH:MM. Up and Down step the selected part")
+            : kind === "number" ? qsTr("Number. Up and Down step by one") : ""
+        property string _editStart: ""
         signal accepted()
-        function forceFocus() { input.forceActiveFocus() }
-        implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
-        color: Theme.capsule
-        border.color: input.activeFocus ? Theme.focusRing : Theme.hairline
-        border.width: input.activeFocus ? 1 : 1
-        activeFocusOnTab: true
-        onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
+        signal committed()
+        function forceFocus() { if (field.enabled) input.forceActiveFocus() }
+        function cut() { input.cut() }
+        function copy() { input.copy() }
+        function paste() { input.paste() }
+        function selectAll() { input.selectAll() }
+        function pad2(n) { return (n < 10 ? "0" : "") + n }
+        function validDate(t) {
+            var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t)
+            if (!m) return false
+            var y = +m[1], mo = +m[2], d = +m[3]
+            if (mo < 1 || mo > 12 || d < 1) return false
+            var dim = [31, (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0)) ? 29 : 28,
+                       31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]
+            return d <= dim
+        }
+        function validTime(t) {
+            var m = /^(\d{1,2}):(\d{2})$/.exec(t)
+            return !!m && +m[1] < 24 && +m[2] < 60
+        }
+        // Commit on Return/focus-loss only; never while typing.
+        function commit() {
+            if (kind === "number") {
+                var n = parseInt(input.text, 10)
+                if (isNaN(n)) input.text = _editStart.length > 0
+                    ? _editStart : "" + minValue
+                else input.text = "" + Math.max(minValue,
+                                                Math.min(maxValue, n))
+                invalid = false
+            } else if (kind === "date") {
+                invalid = input.text.length > 0 && !validDate(input.text)
+            } else if (kind === "time") {
+                var m = /^(\d{1,2}):(\d{2})$/.exec(input.text)
+                if (m && validTime(input.text))
+                    input.text = pad2(+m[1]) + ":" + m[2]
+                invalid = input.text.length > 0 && !validTime(input.text)
+            }
+            committed()
+        }
+        function stepSegment(delta) {
+            if (kind === "number") {
+                var n = parseInt(input.text, 10)
+                if (isNaN(n)) n = minValue
+                input.text = "" + Math.max(minValue,
+                                           Math.min(maxValue, n + delta))
+                input.selectAll()
+                return
+            }
+            if (kind === "time") {
+                if (!validTime(input.text)) return
+                var tp = input.text.split(":")
+                var segT = input.cursorPosition <= 2 ? 0 : 1
+                if (segT === 0) tp[0] = pad2((+tp[0] + delta + 24) % 24)
+                else tp[1] = pad2((+tp[1] + delta + 60) % 60)
+                input.text = tp[0] + ":" + tp[1]
+                input.select(segT === 0 ? 0 : 3, segT === 0 ? 2 : 5)
+                return
+            }
+            if (kind === "date") {
+                if (!validDate(input.text)) return
+                var dp = input.text.split("-")
+                var y = +dp[0], mo = +dp[1], d = +dp[2]
+                var segD = input.cursorPosition <= 4 ? 0
+                         : input.cursorPosition <= 7 ? 1 : 2
+                if (segD === 0) y += delta
+                else if (segD === 1) {
+                    mo += delta
+                    if (mo > 12) { mo = 1; y++ }
+                    if (mo < 1) { mo = 12; y-- }
+                } else {
+                    var dt = new Date(y, mo - 1, d + delta)
+                    y = dt.getFullYear(); mo = dt.getMonth() + 1
+                    d = dt.getDate()
+                }
+                if (segD !== 2) {
+                    var dim = [31, (y % 4 === 0 && (y % 100 !== 0
+                                    || y % 400 === 0)) ? 29 : 28,
+                               31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]
+                    d = Math.min(d, dim)
+                }
+                input.text = y + "-" + pad2(mo) + "-" + pad2(d)
+                input.select(segD === 0 ? 0 : segD === 1 ? 5 : 8,
+                             segD === 0 ? 4 : segD === 1 ? 7 : 10)
+            }
+        }
+        readonly property bool _reserveClear: clearButton && enabled
+            && !readOnly && input.text.length > 0
+        readonly property bool _showClear: _reserveClear
+            && (input.activeFocus || hoverArea.containsMouse)
+        implicitHeight: Theme.fieldH
+        radius: search ? height / 2 : Theme.radiusField
+        color: !enabled ? Theme.disabledCapsule
+             : input.activeFocus ? Theme.content
+             : hoverArea.containsMouse ? Theme.capsuleHover : Theme.capsule
+        border.color: invalid ? Theme.dangerText
+             : input.activeFocus && enabled ? Theme.appAccent
+             : hoverArea.containsMouse && enabled ? Theme.separator
+             : Theme.hairline
+        border.width: input.activeFocus || invalid ? 2 : 1
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+            && kind === ""
+        LayoutMirroring.childrenInherit: true
+        activeFocusOnTab: field.enabled
+        onActiveFocusChanged: if (activeFocus && enabled)
+                                  input.forceActiveFocus()
+        Component.onCompleted: {
+            if (kind === "date") {
+                if (input.maximumLength <= 0) input.maximumLength = 10
+                if (!input.validator) input.validator = dateValidator
+                if (input.inputMethodHints === 0)
+                    input.inputMethodHints = Qt.ImhDate
+            } else if (kind === "time") {
+                if (input.maximumLength <= 0) input.maximumLength = 5
+                if (!input.validator) input.validator = timeValidator
+                if (input.inputMethodHints === 0)
+                    input.inputMethodHints = Qt.ImhTime
+            } else if (kind === "number") {
+                if (input.maximumLength <= 0) input.maximumLength = 6
+                if (!input.validator) input.validator = numberValidator
+                if (input.inputMethodHints === 0)
+                    input.inputMethodHints = Qt.ImhDigitsOnly
+            }
+        }
+        RegularExpressionValidator { id: dateValidator
+            regularExpression: /[0-9-]{0,10}/ }
+        RegularExpressionValidator { id: timeValidator
+            regularExpression: /[0-9:]{0,5}/ }
+        RegularExpressionValidator { id: numberValidator
+            regularExpression: /[0-9]{0,6}/ }
+        Rectangle { // focus glow, as GlassTextField
+            anchors.fill: parent; anchors.margins: -3
+            radius: field.radius + 3; color: "transparent"
+            border.width: 3
+            border.color: Qt.rgba(Theme.appAccent.r, Theme.appAccent.g,
+                                  Theme.appAccent.b, 0.28)
+            visible: input.activeFocus && field.enabled && !field.invalid
+            z: -1
+        }
+        // Padding press (below the input): the 10px strips focus
+        // and place the caret instead of silently keeping focus
+        // in the previously edited field.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
+            enabled: field.enabled
+            onPressed: mouse => {
+                input.forceActiveFocus()
+                input.cursorPosition = input.positionAt(
+                    mouse.x - input.x, input.height / 2)
+            }
+        }
         TextInput { id: input; anchors.fill: parent
                     anchors.leftMargin: Theme.space10
-                    anchors.rightMargin: Theme.space10
+                    anchors.rightMargin: field._reserveClear ? 28
+                                                               : Theme.space10
                     verticalAlignment: TextInput.AlignVCenter; clip: true
-                    echoMode: field.echoMode
+                    enabled: field.enabled
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
-                    color: Theme.text; font.family: Theme.font
+                    color: field.enabled ? Theme.text : Theme.disabledText
+                    font.family: Theme.font
                     font.pixelSize: Theme.fontSize
+                    objectName: "calendarFieldInput"
+                    LayoutMirroring.enabled: false
                     Accessible.role: Accessible.EditableText
                     Accessible.name: field.label.length > 0
                         ? field.label : field.placeholder
-                    onAccepted: field.accepted() }
+                    Accessible.description: field.invalid ? field.errorText
+                        : field.description.length > 0 ? field.description
+                        : field._formatHint
+                    onTextChanged: if (field.invalid) field.invalid = false
+                    onActiveFocusChanged: {
+                        if (activeFocus) {
+                            field._editStart = text
+                            win.fieldEditCount++
+                        } else {
+                            field.commit()
+                            win.fieldEditCount =
+                                Math.max(0, win.fieldEditCount - 1)
+                        }
+                    }
+                    onAccepted: { field.commit(); field.accepted() }
+                    Keys.onEscapePressed: event => {
+                        input.text = field._editStart
+                        field.invalid = false
+                        input.focus = false
+                        event.accepted = true
+                    }
+                    Keys.onUpPressed: event => {
+                        if (field.kind !== "") {
+                            field.stepSegment(1); event.accepted = true
+                        }
+                    }
+                    Keys.onDownPressed: event => {
+                        if (field.kind !== "") {
+                            field.stepSegment(-1); event.accepted = true
+                        }
+                    } }
         Text { visible: input.text.length === 0
                textFormat: Text.PlainText
                anchors.left: parent.left; anchors.right: parent.right
@@ -757,8 +1036,42 @@ GlassWindow {
                anchors.rightMargin: Theme.space10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
-               text: field.placeholder; color: Theme.muted
+               textFormat: Text.PlainText
+               text: field.placeholder
+               color: field.enabled ? Theme.muted : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        GlassIcon {
+            visible: field._showClear
+            anchors.right: parent.right; anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            name: field._showClear ? "x" : ""
+            width: 12; height: 12; color: Theme.muted
+            MouseArea {
+                anchors.fill: parent; anchors.margins: -6
+                cursorShape: Qt.ArrowCursor
+                onClicked: { input.text = ""; input.forceActiveFocus() }
+            }
+        }
+        // Hover + I-beam over the whole field; right-click opens
+        // the Edit menu. Left presses pass through to the input
+        // (drag-select/double-click stay stock TextInput).
+        MouseArea {
+            id: hoverArea
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.RightButton
+            cursorShape: field.enabled ? Qt.IBeamCursor : Qt.ArrowCursor
+            onClicked: mouse => {
+                if (!field.enabled) return
+                var pos = input.positionAt(mouse.x - input.x,
+                                           input.height / 2)
+                input.forceActiveFocus()
+                if (pos < input.selectionStart || pos > input.selectionEnd)
+                    input.cursorPosition = pos
+                var pt = field.mapToItem(win.contentItem, mouse.x, mouse.y)
+                win.openFieldEditMenu(field, pt.x, pt.y)
+            }
+        }
     }
     component SectionLabel: GlassSectionLabel { }
     component SearchPill: Rectangle {
@@ -2457,17 +2770,22 @@ GlassWindow {
                         Column { width: parent.width; spacing: 6
                         Row { width: parent.width; spacing: 6
                             Field { id: insDate; width: 104; text: evDate.text
-                                label: qsTr("Start date")
+                                kind: "date"; label: qsTr("Start date")
                                 placeholder: "YYYY-MM-DD"
-                                onTextChanged: evDate.text = text }
-                            Field { width: 70; text: evStart.text; placeholder: "09:00"
+                                onTextChanged: evDate.text = text
+                                onAccepted: win.saveInspector() }
+                            Field { id: insStart; width: 70; text: evStart.text
+                                kind: "time"; placeholder: "09:00"
                                 label: qsTr("Start time")
                                 visible: !win.editorAllDay
-                                onTextChanged: evStart.text = text }
-                            Field { width: 70; text: evEnd.text; placeholder: "10:00"
+                                onTextChanged: evStart.text = text
+                                onAccepted: win.saveInspector() }
+                            Field { id: insEnd; width: 70; text: evEnd.text
+                                kind: "time"; placeholder: "10:00"
                                 label: qsTr("End time")
                                 visible: !win.editorAllDay
-                                onTextChanged: evEnd.text = text } }
+                                onTextChanged: evEnd.text = text
+                                onAccepted: win.saveInspector() } }
                         Row { width: parent.width; spacing: 6
                             Text { width: 44; height: 32
                                 verticalAlignment: Text.AlignVCenter
@@ -2475,9 +2793,10 @@ GlassWindow {
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fontSize }
                             Field { id: insEndDate; width: 104; label: qsTr("End date")
-                                text: evEndDate.text
+                                kind: "date"; text: evEndDate.text
                                 placeholder: "YYYY-MM-DD"
-                                onTextChanged: evEndDate.text = text }
+                                onTextChanged: evEndDate.text = text
+                                onAccepted: win.saveInspector() }
                             Text { height: 32
                                 verticalAlignment: Text.AlignVCenter
                                 text: evEndDate.text > evDate.text
@@ -2771,16 +3090,20 @@ GlassWindow {
                             Row { width: parent.width; spacing: 6
                                   visible: win.repeatEnd !== "Never"
                                 Field { id: insRepeatUntil; width: 130
+                                    kind: "date"; label: qsTr("Repeat until")
                                     visible: win.repeatEnd === "On date"
                                     placeholder: "YYYY-MM-DD"
                                     text: win.repeatUntil
-                                    onTextChanged: win.repeatUntil = text }
+                                    onTextChanged: win.repeatUntil = text
+                                    onAccepted: win.saveInspector() }
                                 Field { id: insRepeatCount; width: 70
+                                    kind: "number"; label: qsTr("Repeat count")
                                     visible: win.repeatEnd === "After"
                                     placeholder: "10"
                                     text: "" + win.repeatCount
-                                    onTextChanged: win.repeatCount =
-                                        Math.max(1, parseInt(text) || 1) }
+                                    onCommitted: win.repeatCount =
+                                        parseInt(text, 10)
+                                    onAccepted: win.saveInspector() }
                                 Text { anchors.verticalCenter: parent.verticalCenter
                                     text: win.repeatEnd === "After"
                                           ? qsTr("occurrences") : qsTr("last day")
@@ -3156,6 +3479,8 @@ GlassWindow {
     GlassPopover { id: tzPop; panelWidth: 320; panelHeight: 430
         Column { anchors.fill: parent; spacing: 8
             Field { id: tzSearch; width: parent.width
+                search: true; clearButton: true; maximumLength: 100
+                label: qsTr("Search city or time zone")
                 placeholder: qsTr("Search city or time zone")
                 onTextChanged: win.tzQuery = text
                 onAccepted: {
@@ -3290,17 +3615,21 @@ GlassWindow {
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
         Column { id: editorCol; width: parent.width; spacing: 12
             Field { id: evTitle; width: parent.width
+                    label: qsTr("Event title"); clearButton: true
+                    maximumLength: 200
                     placeholder: qsTr("Event title")
                     onAccepted: win.saveEvent() }
             Row { width: parent.width; spacing: 10
                 Column { width: 140; spacing: 4
                     SectionLabel { text: qsTr("Date") }
                     Field { id: evDate; width: parent.width; label: qsTr("Start date")
-                            placeholder: "YYYY-MM-DD" } }
+                            kind: "date"; placeholder: "YYYY-MM-DD"
+                            onAccepted: win.saveEvent() } }
                 Column { width: 140; spacing: 4
                     SectionLabel { text: qsTr("Ends") }
                     Field { id: evEndDate; width: parent.width; label: qsTr("End date")
-                            placeholder: "YYYY-MM-DD" } }
+                            kind: "date"; placeholder: "YYYY-MM-DD"
+                            onAccepted: win.saveEvent() } }
                 Column { width: parent.width - 300; spacing: 4
                     SectionLabel { text: qsTr("Day") }
                     Text { height: 30; verticalAlignment: Text.AlignVCenter
@@ -3328,15 +3657,19 @@ GlassWindow {
                 Column { width: (parent.width - 10) / 2; spacing: 4
                     SectionLabel { text: qsTr("Starts") }
                     Field { id: evStart; width: parent.width; placeholder: "09:00"
-                            label: qsTr("Start time") } }
+                            kind: "time"; label: qsTr("Start time")
+                            onAccepted: win.saveEvent() } }
                 Column { width: (parent.width - 10) / 2; spacing: 4
                     SectionLabel { text: qsTr("Ends") }
                     Field { id: evEnd; width: parent.width; placeholder: "10:00"
-                            label: qsTr("End time") } } }
+                            kind: "time"; label: qsTr("End time")
+                            onAccepted: win.saveEvent() } } }
             Column { width: parent.width; spacing: 4
                 SectionLabel { text: qsTr("Location") }
                 Field { id: evLocation; width: parent.width
-                        placeholder: qsTr("Add location (optional)") } }
+                        label: qsTr("Location"); maximumLength: 200
+                        placeholder: qsTr("Add location (optional)")
+                        onAccepted: win.saveEvent() } }
             Column { width: parent.width; spacing: 6
                 SectionLabel { text: qsTr("Calendar") }
                 Row { spacing: 8
@@ -3399,10 +3732,11 @@ GlassWindow {
                         text: qsTr("Every"); color: Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     Field { id: evRepeatInterval; width: 56; placeholder: "1"
+                        kind: "number"; maxValue: 366
                         label: qsTr("Repeat interval")
                         text: "" + win.repeatInterval
-                        onTextChanged: win.repeatInterval =
-                            Math.max(1, Math.min(366, parseInt(text) || 1)) }
+                        onCommitted: win.repeatInterval = parseInt(text, 10)
+                        onAccepted: win.saveEvent() }
                     GlassSegmented { equalWidths: false
                         options: [{ label: qsTr("Ends never"), value: "Never" },
                                   { label: qsTr("On date"), value: "On date" },
@@ -3410,14 +3744,17 @@ GlassWindow {
                         value: win.repeatEnd
                         onChanged: value => win.repeatEnd = value }
                     Field { id: evRepeatUntil; width: 110; placeholder: "YYYY-MM-DD"
+                        kind: "date"; label: qsTr("Repeat until")
                         visible: win.repeatEnd === "On date"
                         text: win.repeatUntil
-                        onTextChanged: win.repeatUntil = text }
+                        onTextChanged: win.repeatUntil = text
+                        onAccepted: win.saveEvent() }
                     Field { id: evRepeatCount; width: 56; placeholder: "10"
+                        kind: "number"; label: qsTr("Repeat count")
                         visible: win.repeatEnd === "After"
                         text: "" + win.repeatCount
-                        onTextChanged: win.repeatCount =
-                            Math.max(1, parseInt(text) || 1) } }
+                        onCommitted: win.repeatCount = parseInt(text, 10)
+                        onAccepted: win.saveEvent() } }
                 Row { spacing: 6; width: parent.width
                       visible: win.repeatChoice !== "Never"
                     GlassIcon { name: "repeat"; width: 13; height: 13
@@ -3589,7 +3926,11 @@ GlassWindow {
                 Column { width: parent.width; spacing: 4
                     SectionLabel { text: qsTr("Server") }
                     Field { id: acctServer; width: parent.width; label: qsTr("Server")
-                            placeholder: "https://caldav.example.com" } }
+                            maximumLength: 500; enabled: !Calendar.syncing
+                            inputMethodHints: Qt.ImhUrlCharactersOnly
+                                              | Qt.ImhNoAutoUppercase
+                            placeholder: "https://caldav.example.com"
+                            onAccepted: win.connectAccount() } }
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: acctServer.text.indexOf("http://") === 0
                        text: qsTr("This address uses plain http — the password and your events would travel unencrypted, so Connect will refuse it unless the server is on this device. Use the https address.")
@@ -3599,18 +3940,34 @@ GlassWindow {
                     Column { width: (parent.width - 10) / 2; spacing: 4
                         SectionLabel { text: qsTr("Username") }
                         Field { id: acctUser; width: parent.width; label: qsTr("Username")
-                                placeholder: qsTr("username") } }
+                                maximumLength: 200; enabled: !Calendar.syncing
+                                inputMethodHints: Qt.ImhNoAutoUppercase
+                                                  | Qt.ImhNoPredictiveText
+                                placeholder: qsTr("username")
+                                onAccepted: win.connectAccount() } }
                     Column { width: (parent.width - 10) / 2; spacing: 4
                         SectionLabel { text: qsTr("Email (for invitations)") }
                         Field { id: acctEmail; width: parent.width; label: qsTr("Email")
-                                placeholder: "you@example.com" } } }
+                                maximumLength: 254; enabled: !Calendar.syncing
+                                inputMethodHints: Qt.ImhEmailCharactersOnly
+                                                  | Qt.ImhNoAutoUppercase
+                                placeholder: "you@example.com"
+                                onAccepted: win.connectAccount() } } }
                 Column { width: parent.width; spacing: 4
                     SectionLabel { text: qsTr("Password") }
                     Field { id: acctPassword; width: parent.width; label: qsTr("Password")
                             echoMode: TextInput.Password
+                            maximumLength: 256; enabled: !Calendar.syncing
+                            inputMethodHints: Qt.ImhHiddenText
+                                              | Qt.ImhSensitiveData
+                                              | Qt.ImhNoPredictiveText
+                            description: Calendar.accountConfigured
+                                ? qsTr("Protected password field. Leave blank to keep the current password")
+                                : qsTr("Protected password field")
                             placeholder: Calendar.accountConfigured
                                          ? qsTr("Leave blank to keep the current password")
-                                         : qsTr("Password or app password") }
+                                         : qsTr("Password or app password")
+                            onAccepted: win.connectAccount() }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Password storage: %1.").arg(Calendar.passwordSource)
                            color: Theme.muted; font.family: Theme.font
@@ -3720,6 +4077,9 @@ GlassWindow {
                 Column { width: parent.width; spacing: 6
                     SectionLabel { text: qsTr("iCalendar file (.ics)") }
                     Field { id: icsPath; width: parent.width; label: qsTr("iCalendar file path")
+                            maximumLength: 1024
+                            inputMethodHints: Qt.ImhNoAutoUppercase
+                                              | Qt.ImhNoPredictiveText
                             text: "~/Documents/Vision-Calendar.ics"
                             placeholder: "~/Documents/Vision-Calendar.ics" }
                     Row { spacing: 8
@@ -3745,13 +4105,19 @@ GlassWindow {
                     GlassButton { label: Calendar.syncing ? qsTr("Syncing…")
                                                           : qsTr("Connect & Sync")
                                   primary: true; enabled: !Calendar.syncing
-                                  onClicked: {
-                                      if (Calendar.connectAccount(
-                                              acctServer.text, acctUser.text,
-                                              acctEmail.text, acctPassword.text))
-                                          acctPassword.text = "" } } }
+                                  onClicked: win.connectAccount() } }
             } }
     }
+    GlassContextMenu { id: fieldEditMenu
+        onTriggered: (index, id) => {
+            var f = win._editField
+            if (!f) return
+            f.forceFocus()
+            if (id === "cut") f.cut()
+            else if (id === "copy") f.copy()
+            else if (id === "paste") f.paste()
+            else if (id === "selectAll") f.selectAll()
+        } }
     GlassDialog {
         id: deleteDialog
         destructive: true

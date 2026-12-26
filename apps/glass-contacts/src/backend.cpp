@@ -58,6 +58,32 @@ QVariantList normalizeStoredContacts(const QVariantList& stored) {
     }
     return out;
 }
+// Backend batch813: people type phone numbers as plain digits,
+// but contacts store them formatted ("+91 98765 43210",
+// "+1 (555) 010-1234"), so a raw substring search could not
+// find a number by the digits that identify it -- nor a
+// plain-stored number by its formatted spelling. When the
+// query is phone-shaped (digits plus phone punctuation only,
+// at least three digits), also match on the digit sequence
+// alone. Non-ASCII decimal digits count by value, so a query
+// typed in Devanagari digits finds the ASCII-stored number.
+QString phoneDigits(const QString& text) {
+    QString out;
+    for (const QChar c : text)
+        if (c.isDigit()) out += QChar('0' + c.digitValue());
+    return out;
+}
+bool phoneShapedQuery(const QString& q, QString& digits) {
+    digits = phoneDigits(q);
+    if (digits.size() < 3) return false;
+    for (const QChar c : q)
+        if (!c.isDigit() && !c.isSpace()
+            && c != QLatin1Char('+') && c != QLatin1Char('(')
+            && c != QLatin1Char(')') && c != QLatin1Char('-')
+            && c != QLatin1Char('.'))
+            return false;
+    return true;
+}
 void sortContacts(QVariantList& list) {
     std::stable_sort(list.begin(), list.end(),
         [](const QVariant& a, const QVariant& b) {

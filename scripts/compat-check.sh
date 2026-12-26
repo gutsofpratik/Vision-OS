@@ -14,6 +14,37 @@ case "$name" in *.*) ext=$(printf '%s' "${name##*.}" | tr 'A-Z' 'a-z');; *) ext=
 magic=""; [ -f "$f" ] && magic=$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')
 alt="-"
 have(){ command -v "$1" >/dev/null 2>&1; }
+# ELF identity vs host (batch803, mirrors elfArchBlocker): echoes a
+# refusal reason, or nothing for an executable this host can exec.
+# The old check knew only x86_64/aarch64, so RISC-V/LoongArch/PPC64/
+# s390/MIPS/ARM binaries and ET_REL object files read as native.
+elf_block_reason(){
+  local bytes; bytes=$(od -An -tu1 -N 20 "$f" 2>/dev/null)
+  # shellcheck disable=SC2086
+  set -- $bytes
+  [ $# -lt 20 ] && { echo "ELF header is truncated, so there is no program here to run"; return; }
+  local class=$5 encoding=$6 type machine host
+  if [ "$class" != 1 ] && [ "$class" != 2 ]; then
+    echo "ELF header class byte is not valid, so this is not a runnable program"; return
+  fi
+  case "$encoding" in
+    1) type=$(( ${17} + 256 * ${18} )); machine=$(( ${19} + 256 * ${20} ));;
+    2) type=$(( ${18} + 256 * ${17} )); machine=$(( ${20} + 256 * ${19} ));;
+    *) echo "ELF header encoding byte is not valid, so this is not a runnable program"; return;;
+  esac
+  if [ "$type" != 2 ] && [ "$type" != 3 ]; then
+    echo "ELF is not an executable program (e_type=$type: object file/core dump), nothing to launch"; return
+  fi
+  host=$(uname -m)
+  local runnable=0
+  case "$host:$machine" in
+    x86_64:62|x86_64:3|aarch64:183|aarch64:40|riscv64:243|loongarch64:258|i386:3|i686:3) runnable=1;;
+  esac
+  if [ "$runnable" = 1 ] && [ "$encoding" != 1 ]; then
+    echo "ELF built for a big-endian variant of this CPU (e_machine=$machine, this machine is $host) — it will not run here"; return
+  fi
+  [ "$runnable" = 1 ] || echo "ELF built for another CPU architecture (e_machine=$machine, this machine is $host) — it will not run here"
+}
 lane="unknown"; score=0; verdict="blocked"; reason="unrecognised file type"; cmd="-"; rc=2
 case "$(printf '%s' "$name" | tr 'A-Z' 'a-z')" in
   *.pkg.tar|*.pkg.tar.*) ext="pkg.tar" ;;
@@ -67,6 +98,10 @@ case "$ext" in
     if [ "${magic:0:8}" != "7f454c46" ]; then
       score=5; verdict="blocked"; rc=2
       reason="not an AppImage (no ELF signature) despite the .AppImage name"
+    elif [ -n "$(elf_block_reason)" ]; then
+      score=5; verdict="blocked"; rc=2
+      reason="$(elf_block_reason)"
+      alt="download the $(uname -m) build, or the Flatpak/Arch version"
     elif [ "$(od -An -tx1 -j 8 -N 2 "$f" 2>/dev/null | tr -d ' \n')" != "4149" ]; then
       score=65; verdict="blocked"; rc=2
       reason="ELF without the AppImage AI marker — may be a renamed binary; verdict only here, Store may still launch it"
@@ -76,12 +111,36 @@ case "$ext" in
       reason="needs FUSE (fuse2/fuse3); sandbox permissions vary per AppImage"
     else verdict="lane-missing"; rc=3; reason="no FUSE (pacman -S fuse2 fuse3) or use --appimage-extract"; fi;;
   flatpakref|flatpak)
-    lane="linux/flatpak"; score=95; [ "$ext" = flatpak ] && score=90
-    if [ "$ext" = flatpakref ] && ! head -c 1024 "$f" | grep -q '\[Flatpak Ref\]'; then
-      score=5; verdict="blocked"; rc=2
-      reason="not a Flatpak reference (no [Flatpak Ref] header) despite the .flatpakref name"
+    lane="linux/flatpak"; score=70; [ "$ext" = flatpak ] && score=90
+    if [ "$ext" = flatpakref ]; then
+      # Security batch816: the ref names the app AND the remote
+      # it installs from; installing adds that remote and never
+      # shows sandbox permissions. Parse Name/Url, refuse refs
+      # without a plain app id + https remote (http localhost
+      # only, no embedded credentials), name both in the verdict.
+      ref_name=$(head -c 65536 "$f" | sed -n 's/^Name=//p' | head -n 1 | tr -d '\r')
+      ref_url=$(head -c 65536 "$f" | sed -n 's/^Url=//p' | head -n 1 | tr -d '\r')
+      ref_ok=1
+      head -c 65536 "$f" | grep -q '\[Flatpak Ref\]' || ref_ok=0
+      case "$ref_name" in *[!A-Za-z0-9._-]*|.*|*.|'') ref_ok=0;; *.*) ;; *) ref_ok=0;; esac
+      case "$ref_url" in
+        https://*) ;;
+        http://localhost|http://localhost/*|http://localhost:*) ;;
+        *) ref_ok=0;;
+      esac
+      case "$ref_url" in *' '*|*'"'*|*'<'*|*'>'*) ref_ok=0;; esac
+      ref_authority=$(printf '%s' "$ref_url" | sed 's|^[a-z]*://||; s|/.*||')
+      case "$ref_authority" in ''|*@*) ref_ok=0;; esac
+      if [ "$ref_ok" -ne 1 ]; then
+        score=5; verdict="blocked"; rc=2
+        reason="not a usable Flatpak reference: Name= must be a plain app id and Url= an https remote (http only for localhost, no embedded credentials)"
+        alt="get the reference from the app publisher, or add a source you trust and install from Discover"
+      elif have flatpak; then verdict="installable"; rc=0
+        cmd="flatpak install --user \"$f\""
+        reason="installs $ref_name from remote $ref_url; installing adds that remote (future updates come from it) and sandbox permissions are whatever that remote declares, not shown here"
+      else verdict="lane-missing"; rc=3; reason="flatpak not installed"; fi
     elif have flatpak; then verdict="installable"; rc=0
-      cmd="flatpak install --user \"$f\""; reason="sandboxed; check permissions in the dry-run before confirming"
+      cmd="flatpak install --user \"$f\""; reason="sandbox permissions are declared inside the bundle and are not shown here; only install bundles from a publisher you trust"
     else verdict="lane-missing"; rc=3; reason="flatpak not installed"; fi;;
   deb|rpm)
     lane="linux/conversion"; score=35; verdict="blocked"; rc=2
@@ -115,11 +174,10 @@ case "$ext" in
           reason="bare Mach-O CLI tool, but darling is not installed (AUR-only, experimental, not in ISO) — verdict only, nothing faked"; fi;;
     esac
     if [ "$lane" = unknown ] && [ "${magic:0:8}" = "7f454c46" ]; then
-      # e_machine (LE u16 @18): 62=x86_64, 183=aarch64.
-      machine=$(od -An -tu2 -j 18 -N 2 "$f" 2>/dev/null | tr -d ' '); host=$(uname -m)
-      if { [ "$machine" = 183 ] && [ "$host" != aarch64 ]; } || { [ "$machine" = 62 ] && [ "$host" != x86_64 ]; }; then
+      if [ -n "$(elf_block_reason)" ]; then
         lane="linux/native-elf"; score=5; verdict="blocked"; rc=2
-        reason="ELF built for another CPU architecture (e_machine=$machine, this machine is $host) — it will not run here"
+        reason="$(elf_block_reason)"
+        alt="download the $(uname -m) build, or the Flatpak/Arch version"
       else lane="linux/native-elf"; score=80; verdict="installable"; rc=0
       cmd="chmod +x \"$f\" && \"$f\""; reason="native ELF; library deps may still be missing (check with ldd)"
       fi

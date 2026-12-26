@@ -2220,7 +2220,16 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
     if (fi.isFile()) {
         QFile f(path);
         if (f.open(QIODevice::ReadOnly)) {
-            in.head = f.read(1024);
+            // Security batch816: a .flatpakref's Name/Url must
+            // be parsed from the file (compatroute.h), and a
+            // long Title/GPGKey line can push them past the
+            // 1024-byte magic head. Read a bounded full ref.
+            const qint64 kFlatpakRefHeadBytes = 65536;
+            in.head = f.read(fi.suffix().compare(
+                                 QStringLiteral("flatpakref"),
+                                 Qt::CaseInsensitive) == 0
+                                 ? kFlatpakRefHeadBytes
+                                 : 1024);
             if (f.size() > 512 && f.seek(f.size() - 512))
                 in.trailer = f.read(512);
         }

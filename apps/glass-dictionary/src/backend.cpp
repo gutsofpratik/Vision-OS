@@ -92,6 +92,40 @@ bool saveList(const QString& name, const QVariantList& list) {
     if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
     return f.write(raw) == raw.size();
 }
+
+// Backend batch828: search compared toLower() only, so an
+// unaccented query never found an accented word -- "cafe"
+// missed the user's own "café" and the system wordlist's
+// café/résumé/naïve alike. Fold both sides the way macOS
+// Dictionary lookup does: case-fold, decompose (NFD) and drop
+// combining marks, and expand the letters that have no
+// decomposition (æ/œ/ß/ø/đ/ł/þ/ð). Prefix semantics, the
+// 60-row cap and result order are unchanged.
+QString dictionarySearchKey(const QString& in) {
+    const QString decomposed =
+        in.trimmed().toCaseFolded().normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing)
+            continue;
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        default: out += c; break;
+        }
+    }
+    return out;
+}
 } // namespace
 
 DictionaryBackend::DictionaryBackend(QObject* parent) : QObject(parent) {
@@ -115,20 +149,21 @@ DictionaryBackend::DictionaryBackend(QObject* parent) : QObject(parent) {
     m_userWords = loadList(QStringLiteral("dictionary.json"));
 }
 QVariantList DictionaryBackend::search(const QString& query) const {
-    QString q = query.trimmed().toLower();
+    const QString q = dictionarySearchKey(query);
     QVariantList out;
     if (q.isEmpty()) return out;
     for (const QVariant& v : m_userWords) {
         if (out.size() >= kMaxSearchRows) break;
         QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("word")).toString().toLower().startsWith(q))
+        if (dictionarySearchKey(
+                m.value(QStringLiteral("word")).toString()).startsWith(q))
             out << QVariantMap{{QStringLiteral("word"), m.value(QStringLiteral("word"))},
                 {QStringLiteral("definition"), m.value(QStringLiteral("definition"))},
                 {QStringLiteral("source"), QStringLiteral("Your word")}};
     }
     for (const QString& w : m_words) {
         if (out.size() >= kMaxSearchRows) break;
-        if (w.toLower().startsWith(q))
+        if (dictionarySearchKey(w).startsWith(q))
             out << QVariantMap{{QStringLiteral("word"), w},
                 {QStringLiteral("definition"), QString()},
                 {QStringLiteral("source"), QStringLiteral("System wordlist")}};

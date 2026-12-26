@@ -171,6 +171,73 @@ int main(int argc, char** argv) {
               "empty first description does not block real one");
     }
 
+    // Security batch821: feed fields are server-controlled. Titles
+    // were stored/displayed verbatim (bidi spoof, unbounded: a
+    // >1 MiB channel title saved to subscriptions.json makes the
+    // batch381 bounded load drop every subscription next launch),
+    // episode link/audio kept userinfo (https://trusted@evil/
+    // host disguise + credentials handed to the handler) at any
+    // length (argv to xdg-open), and dates were unbounded.
+    const QString filler(5000, QLatin1Char('x'));
+    const QByteArray hostile = QStringLiteral(
+        "<?xml version=\"1.0\"?><rss version=\"2.0\"><channel>"
+        "<title>Safe\u202e%3</title>"
+        "<item><title>Ep\u202e%1</title>"
+        "<link>https://www.example.com@evil.example/ep?x=1</link>"
+        "<enclosure url=\"https://user:pass@cdn.example/a.mp3\"/>"
+        "<pubDate>%1</pubDate></item>"
+        "<item><title>Huge Link</title>"
+        "<link>https://example.com/%2</link></item>"
+        "</channel></rss>")
+        .arg(filler, QString(9000, QLatin1Char('y')),
+             QString(1200000, QLatin1Char('z'))).toUtf8();
+    QObject::disconnect(&server, nullptr, nullptr, nullptr);
+    QObject::connect(&server, &QTcpServer::newConnection, [&] {
+        QTcpSocket* s = server.nextPendingConnection();
+        QObject::connect(s, &QTcpSocket::readyRead, [s, hostile] {
+            if (!s->readAll().contains("\r\n\r\n")) return;
+            s->write("HTTP/1.1 200 OK\r\nContent-Type: "
+                     "application/rss+xml\r\nContent-Length: "
+                     + QByteArray::number(hostile.size())
+                     + "\r\nConnection: close\r\n\r\n" + hostile);
+            s->disconnectFromHost();
+        });
+    });
+    b.subscribe(base + QStringLiteral("/hostile.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "hostile fetch finishes");
+    check(b.feedTitle().size() <= 512
+              && !b.feedTitle().contains(QChar(0x202e)),
+          "feed title capped, bidi stripped");
+    check(b.episodes().size() == 2, "hostile two episodes");
+    if (b.episodes().size() == 2) {
+        const QVariantMap e1 = b.episodes().at(0).toMap();
+        const QVariantMap e2 = b.episodes().at(1).toMap();
+        const QString t = e1.value(QStringLiteral("title")).toString();
+        check(t.size() <= 512 && !t.contains(QChar(0x202e)),
+              "episode title capped, bidi stripped");
+        check(e1.value(QStringLiteral("link")).toString()
+                  == QStringLiteral("https://evil.example/ep?x=1"),
+              "episode link userinfo stripped, real host kept");
+        check(e1.value(QStringLiteral("audio")).toString()
+                  == QStringLiteral("https://cdn.example/a.mp3"),
+              "enclosure credentials stripped");
+        check(e1.value(QStringLiteral("date")).toString().size() <= 128,
+              "episode date capped");
+        check(!e2.contains(QStringLiteral("link")),
+              "oversize episode link dropped, no dead button");
+    }
+    check(b.subscriptions().size() == 1
+              && b.subscriptions().at(0).toMap()
+                     .value(QStringLiteral("title")).toString().size()
+                     <= 512,
+          "stored subscription title capped");
+    {
+        PodcastsBackend reopened;
+        check(reopened.subscriptions().size() == 1,
+              "subscriptions survive reopen after hostile title");
+    }
+
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

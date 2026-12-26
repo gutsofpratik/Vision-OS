@@ -46,6 +46,42 @@ QColor withAlpha(QColor color, qreal alpha)
     return color;
 }
 
+// batch837 F4: identical semantics to glasspreferences.cpp
+// storedBool/storedAlpha (batch458) -- QVariant::toBool() loads
+// drift like "banana" as true. Local: plugin does not link glass-ui.
+bool storedBool(const QVariant &v, bool fallback)
+{
+    if (v.typeId() == QMetaType::Bool)
+        return v.toBool();
+    if (v.typeId() == QMetaType::QString) {
+        const QString t = v.toString().trimmed().toLower();
+        if (t == QLatin1String("true") || t == QLatin1String("1"))
+            return true;
+        if (t == QLatin1String("false") || t == QLatin1String("0"))
+            return false;
+    }
+    return fallback;
+}
+double storedAlpha(const QVariant &v, double fallback)
+{
+    bool ok = false;
+    const double d = v.toDouble(&ok);
+    if (!ok || !std::isfinite(d))
+        return fallback;
+    return qBound(0.0, d, 1.0);
+}
+// batch837 F8: one corner rule for paint/relayout/blur/outline.
+CornerRadii cornerRadii(bool maximized, Qt::Edges adjacent)
+{
+    CornerRadii r{kCornerRadius, kCornerRadius, kCornerRadius, kCornerRadius};
+    if (maximized || (adjacent & Qt::TopEdge)) { r.tl = 0; r.tr = 0; }
+    if (adjacent & Qt::LeftEdge) { r.tl = 0; r.bl = 0; }
+    if (adjacent & Qt::RightEdge) { r.tr = 0; r.br = 0; }
+    if (adjacent & Qt::BottomEdge) { r.bl = 0; r.br = 0; }
+    return r;
+}
+constexpr qreal kTileMinWidth = 150.0; // F8: tile yields below this
+
 // One shared shadow per (active, scale): DecorationShadow is a
 // 9-slice image, so it never regenerates on resize (the Aurorae
 // v2 stale-shadow-after-resize artifact class cannot occur) and
@@ -147,7 +183,7 @@ void Button::paint(QPainter *painter, const QRectF &repaintArea)
         // same grammar as the first-party titlebar button.
         const bool live = isEnabled()
             && m_decoration->window()->isActive();
-        if (isHovered() && isEnabled()) {
+        if (isHovered() && live) {
             painter->setPen(Qt::NoPen);
             painter->setBrush(withAlpha(
                 m_decoration->darkAppearance()
@@ -201,7 +237,7 @@ void Button::paint(QPainter *painter, const QRectF &repaintArea)
     // Glyphs appear cluster-wide (hovering any disc shows all
     // three), like macOS and first-party TrafficLights -- the
     // per-disc-only glyph was an Aurorae engine limit.
-    if (m_decoration->clusterHovered() && isEnabled()) {
+    if (m_decoration->clusterHovered() && isEnabled() && active) {
         QPen pen(withAlpha(QColor(0, 0, 0), isPressed() ? 0.65 : 0.55),
                  1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         painter->setPen(pen);
@@ -265,31 +301,17 @@ void Decoration::reloadAppearance()
     QSettings shared(QStringLiteral("GlassOS"),
                      QStringLiteral("glass-ui"));
     if (shared.contains(QStringLiteral("appearance/dark")))
-        m_dark = shared.value(QStringLiteral("appearance/dark"), true)
-                     .toBool();
-    if (shared.contains(QStringLiteral("appearance/glassAlpha"))) {
-        const double alpha = shared
-            .value(QStringLiteral("appearance/glassAlpha"), 0.2)
-            .toDouble();
-        if (std::isfinite(alpha))
-            m_glassAlpha = qBound(0.1, alpha, 0.95);
-    }
-    m_reduceTransparency = shared
-        .value(QStringLiteral("a11y/reduceTransparency"), false)
-        .toBool();
-    const QVariant ic = shared.value(
-        QStringLiteral("a11y/a11y-display-increase-contrast"), false);
-    m_increaseContrast = ic.toBool()
-        || ic.toString() == QLatin1String("true")
-        || ic.toString() == QLatin1String("1");
+        m_dark = storedBool(shared.value(QStringLiteral("appearance/dark"), true), true);
+    if (shared.contains(QStringLiteral("appearance/glassAlpha")))
+        m_glassAlpha = storedAlpha(shared.value(QStringLiteral("appearance/glassAlpha"), 0.2), m_glassAlpha);
+    m_reduceTransparency = storedBool(shared.value(QStringLiteral("a11y/reduceTransparency"), false), false);
+    m_increaseContrast = storedBool(shared.value(QStringLiteral("a11y/a11y-display-increase-contrast"), false), false);
     if (!shared.contains(QStringLiteral("appearance/dark"))) {
         const QString config = QStandardPaths::locate(
             QStandardPaths::ConfigLocation, QStringLiteral("kwinrc"));
         if (!config.isEmpty()) {
             QSettings kwin(config, QSettings::IniFormat);
-            m_dark = kwin.value(
-                QStringLiteral("Effect-glass/DarkAppearance"), true)
-                         .toBool();
+            m_dark = storedBool(kwin.value(QStringLiteral("Effect-glass/DarkAppearance"), true), true);
         }
     }
 }
@@ -307,10 +329,13 @@ QColor Decoration::titleBarColor() const
     // behind shows; Tinted (0.78) firms up. Inactive windows
     // recede. Alpha floor keeps caption/discs legible over a
     // bright wallpaper.
+    // batch837 F5: Clear floor 0.62 was a near-solid slab beside
+    // truly-clear first-party panels; 0.30 over blur is clear
+    // glass, Tinted firms to 0.92, inactive recedes less.
     const qreal tint = qBound(0.0, (m_glassAlpha - 0.2) / 0.58, 1.0);
-    qreal alpha = 0.62 + 0.30 * tint;
+    qreal alpha = 0.30 + 0.62 * tint;
     if (!active)
-        alpha -= 0.14;
+        alpha -= 0.06;
     return withAlpha(m_dark ? QColor(0x1e, 0x1e, 0x22)
                             : QColor(0xf2, 0xf2, 0xf5),
                      alpha);
@@ -319,9 +344,10 @@ QColor Decoration::titleBarColor() const
 QColor Decoration::captionColor() const
 {
     const bool active = window()->isActive();
+    // batch837 F5: Increase Contrast strengthens caption too.
     if (m_dark)
-        return withAlpha(QColor(0xf5, 0xf5, 0xf7), active ? 0.95 : 0.55);
-    return withAlpha(QColor(0x1c, 0x1c, 0x20), active ? 0.92 : 0.50);
+        return withAlpha(QColor(0xf5, 0xf5, 0xf7), m_increaseContrast ? 1.0 : (active ? 0.95 : 0.72));
+    return withAlpha(QColor(0x1c, 0x1c, 0x20), m_increaseContrast ? 1.0 : (active ? 0.92 : 0.68));
 }
 
 std::shared_ptr<KDecoration3::DecorationShadow>
@@ -333,12 +359,32 @@ Decoration::shadowFor(bool active) const
 void Decoration::refreshButtons()
 {
     const bool titled = style() == KDecoration3::Style::Titled;
-    for (Button *button : m_buttons)
-        button->setVisible(titled);
-    if (m_tileButton) {
-        m_tileButton->setVisible(titled);
-        m_tileButton->setEnabled(window()->isResizeable());
+    auto *win = window();
+    // batch837 F2: sync verb state paint depends on (grey disc
+    // fixed-size, restore glyph maximised); never assume KWin did.
+    const bool verbs[3] = {win->isCloseable(), win->isMinimizeable(), win->isMaximizeable()};
+    for (int i = 0; i < m_buttons.size(); ++i) {
+        m_buttons.at(i)->setVisible(titled);
+        m_buttons.at(i)->setEnabled(verbs[i]);
     }
+    if (m_buttons.size() == 3)
+        m_buttons.at(2)->setChecked(win->isMaximized());
+    if (m_tileButton) {
+        // batch837 F3/F8: tile acts on ACTIVE window, live only
+        // there and wide enough -- never another window's menu.
+        m_tileButton->setVisible(titled && size().width() >= kTileMinWidth);
+        m_tileButton->setEnabled(win->isResizeable() && window()->isActive());
+    }
+}
+
+void Decoration::applyOutline(const CornerRadii &r)
+{
+    // batch837 F6: one outline, both styles. F5: IC strengthens.
+    const qreal a = m_increaseContrast ? 0.45
+        : (window()->isActive() ? (m_dark ? 0.20 : 0.16) : (m_dark ? 0.10 : 0.08));
+    setBorderOutline(KDecoration3::BorderOutline(
+        1.0, withAlpha(m_dark ? QColor(255,255,255) : QColor(0,0,0), a),
+        KDecoration3::BorderRadius(r.tl, r.tr, r.br, r.bl)));
 }
 
 void Decoration::relayout()
@@ -359,9 +405,10 @@ void Decoration::relayout()
                         kResizeMargin)
             : QMarginsF(0, 0, 0, 0));
         setTitleBar(QRectF());
-        setBorderRadius(maximized
-            ? KDecoration3::BorderRadius(0, 0, 0, 0)
-            : KDecoration3::BorderRadius(kCornerRadius));
+        CornerRadii r = cornerRadii(maximized, adjacent);
+        if (maximized) r = {0, 0, 0, 0}; // CSD maximised: square all
+        setBorderRadius(KDecoration3::BorderRadius(r.tl, r.tr, r.br, r.bl));
+        applyOutline(r);
         setShadow(maximized ? nullptr : shadowFor(win->isActive()));
         setBlurRegion(QRegion());
         setOpaque(false);
@@ -386,38 +433,16 @@ void Decoration::relayout()
         : QMarginsF(0, 0, 0, 0));
     // Title bar interaction area starts below the top resize
     // strip so the top edge/corner resize instead of move.
-    setTitleBar(QRectF(0, kResizeMargin, size().width(),
-                       kTitleBarHeight - kResizeMargin));
+    setTitleBar(QRectF(0, 3.0, size().width(), kTitleBarHeight - 3.0)); // F8 3px strip
 
     // Corners: rounded everywhere normally; maximised keeps the
     // bottom radius (flush under the menu bar, Dock visible --
     // first-party GlassWindow grammar); a corner touching a
     // screen edge goes square on that side.
-    qreal tl = kCornerRadius, tr = kCornerRadius;
-    qreal br = kCornerRadius, bl = kCornerRadius;
-    if (maximized || (adjacent & Qt::TopEdge)) {
-        tl = 0;
-        tr = 0;
-    }
-    if (adjacent & Qt::LeftEdge) {
-        tl = 0;
-        bl = 0;
-    }
-    if (adjacent & Qt::RightEdge) {
-        tr = 0;
-        br = 0;
-    }
-    if (adjacent & Qt::BottomEdge) {
-        bl = 0;
-        br = 0;
-    }
+    const CornerRadii radii = cornerRadii(maximized, adjacent);
+    const qreal tl = radii.tl, tr = radii.tr, br = radii.br, bl = radii.bl;
     setBorderRadius(KDecoration3::BorderRadius(tl, tr, br, bl));
-    const QColor outline = m_dark
-        ? withAlpha(QColor(255, 255, 255),
-                    win->isActive() ? 0.20 : 0.10)
-        : withAlpha(QColor(0, 0, 0), win->isActive() ? 0.16 : 0.08);
-    setBorderOutline(KDecoration3::BorderOutline(
-        1.0, outline, KDecoration3::BorderRadius(tl, tr, br, bl)));
+    applyOutline(radii);
     setShadow(maximized ? nullptr : shadowFor(win->isActive()));
     setOpaque(m_reduceTransparency || m_increaseContrast);
 
@@ -458,22 +483,29 @@ bool Decoration::init()
         connect(button, &KDecoration3::DecorationButton::pressedChanged,
                 this, [this] { update(); });
     }
-    connect(m_buttons.at(0),
-            &KDecoration3::DecorationButton::clicked, this,
-            [this] { requestClose(); });
-    connect(m_buttons.at(1),
-            &KDecoration3::DecorationButton::clicked, this,
-            [this] { requestMinimize(); });
-    connect(m_buttons.at(2),
-            &KDecoration3::DecorationButton::clicked, this,
+    // batch837 F1: left only like mac -- right/middle never act.
+    connect(m_buttons.at(0), &KDecoration3::DecorationButton::clicked, this,
+            [this](Qt::MouseButton button) { if (button == Qt::LeftButton) requestClose(); });
+    connect(m_buttons.at(1), &KDecoration3::DecorationButton::clicked, this,
+            [this](Qt::MouseButton button) { if (button == Qt::LeftButton) requestMinimize(); });
+    connect(m_buttons.at(2), &KDecoration3::DecorationButton::clicked, this,
             [this](Qt::MouseButton button) {
-                requestToggleMaximization(Qt::MouseButtons(button));
+                if (button == Qt::LeftButton)
+                    requestToggleMaximization(Qt::MouseButtons(button));
             });
+    // batch837 F9: AT/tooltip names via property bag.
+    const char *names[3] = {"Close window", "Minimise window", "Zoom window"};
+    for (int i = 0; i < 3; ++i) {
+        m_buttons.at(i)->setProperty("accessibleName", QString::fromLatin1(names[i]));
+        m_buttons.at(i)->setProperty("toolTip", QString::fromLatin1(names[i]));
+    }
     // Columns3 Tile button, titlebar right. Click fires the
     // glass-tile-menu KWin action: the tile manager reports
     // this window's anchor and the shell opens its Tile menu
     // there (same menu as first-party windows + Window > Tile).
     m_tileButton = new Button(Type::Custom, this);
+    m_tileButton->setProperty("accessibleName", QStringLiteral("Tile window"));
+    m_tileButton->setProperty("toolTip", QStringLiteral("Tile window"));
     connect(m_tileButton,
             &KDecoration3::DecorationButton::pointerEntered,
             this, [this] { update(); });
@@ -485,7 +517,9 @@ bool Decoration::init()
             this, [this] { update(); });
     connect(m_tileButton,
             &KDecoration3::DecorationButton::clicked, this,
-            [this](Qt::MouseButton) {
+            [this](Qt::MouseButton button) {
+                if (button != Qt::LeftButton || !window()->isActive())
+                    return;
                 QDBusMessage call = QDBusMessage::createMethodCall(
                     QStringLiteral("org.kde.kglobalaccel"),
                     QStringLiteral("/component/kwin"),
@@ -526,6 +560,9 @@ bool Decoration::init()
             this, relayoutAndUpdate);
     connect(win, &KDecoration3::DecoratedWindow::resizeableChanged,
             this, relayoutAndUpdate);
+    connect(win, &KDecoration3::DecoratedWindow::closeableChanged, this, relayoutAndUpdate);
+    connect(win, &KDecoration3::DecoratedWindow::minimizeableChanged, this, relayoutAndUpdate);
+    connect(win, &KDecoration3::DecoratedWindow::maximizeableChanged, this, relayoutAndUpdate);
     if (auto settings = this->settings()) {
         connect(settings.get(),
                 &KDecoration3::DecorationSettings::reconfigured, this,
@@ -557,18 +594,12 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintArea)
 
     const bool maximized = win->isMaximized();
     const Qt::Edges adjacent = win->adjacentScreenEdges();
-    qreal tl = kCornerRadius, tr = kCornerRadius;
-    if (maximized || (adjacent & Qt::TopEdge)
-        || (adjacent & Qt::LeftEdge))
-        tl = 0;
-    if (maximized || (adjacent & Qt::TopEdge)
-        || (adjacent & Qt::RightEdge))
-        tr = 0;
+    const CornerRadii radii = cornerRadii(maximized, adjacent);
+    const qreal tl = radii.tl, tr = radii.tr;
     const bool shaded = win->isShaded();
     const QRectF bar(0, 0, w, kTitleBarHeight);
-    const QPainterPath path = titleBarPath(
-        bar, tl, tr, shaded ? kCornerRadius : 0.0,
-        shaded ? kCornerRadius : 0.0);
+    const QPainterPath path = titleBarPath(bar, tl, tr,
+        shaded ? radii.br : 0.0, shaded ? radii.bl : 0.0);
     QLinearGradient gradient(bar.topLeft(), bar.bottomLeft());
     const QColor base = titleBarColor();
     gradient.setColorAt(0.0, base.lighter(m_dark ? 112 : 103));
@@ -594,27 +625,27 @@ void Decoration::paint(QPainter *painter, const QRectF &repaintArea)
                           QPointF(w, kTitleBarHeight - 0.5));
     }
 
-    // Caption centred in the space right of the discs; elided,
-    // never under the discs. Narrow windows left-align after the
-    // cluster instead of centring into it.
-    const QString caption = win->caption();
-    if (!caption.isEmpty()) {
+    // batch837 F7/F8: centred on WINDOW (symmetric margins),
+    // newlines stripped, user font size honoured, caption yields
+    // narrow. Empty caption: no app-name API, honest blank.
+    QString captionClean = win->caption();
+    captionClean.replace(QLatin1Char('\n'), QLatin1Char(' '));
+    captionClean.replace(QLatin1Char('\r'), QLatin1Char(' '));
+    captionClean.replace(QLatin1Char('\t'), QLatin1Char(' '));
+    captionClean = captionClean.trimmed();
+    const qreal symMargin = kButtonLeft + 3 * kButtonCell + 8.0;
+    if (!captionClean.isEmpty() && w > 2 * symMargin + 24.0) {
         QFont font = settings() ? settings()->font() : QFont();
         font.setFamily(QStringLiteral("Inter"));
-        font.setPixelSize(13);
+        const int userPx = font.pixelSize();
+        font.setPixelSize(userPx > 0 ? qBound(11, userPx, 16) : 13);
         font.setWeight(QFont::DemiBold);
         painter->setFont(font);
         painter->setPen(captionColor());
-        const qreal left = kButtonLeft + 3 * kButtonCell + 8.0;
-        const QRectF textRect(left, 0, qMax(0.0, w - left - 46.0),
-                              kTitleBarHeight);
+        const QRectF textRect(symMargin, 0, w - 2 * symMargin, kTitleBarHeight);
         const QFontMetricsF metrics(font);
-        const QString elided = metrics.elidedText(
-            caption, Qt::ElideMiddle, textRect.width());
-        const Qt::Alignment align = w < 320.0
-            ? (Qt::AlignLeft | Qt::AlignVCenter)
-            : (Qt::AlignHCenter | Qt::AlignVCenter);
-        painter->drawText(textRect, align, elided);
+        painter->drawText(textRect, Qt::AlignHCenter | Qt::AlignVCenter,
+            metrics.elidedText(captionClean, Qt::ElideMiddle, textRect.width()));
     }
 
     for (Button *button : m_buttons)

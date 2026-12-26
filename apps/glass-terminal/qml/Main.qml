@@ -3,6 +3,9 @@ import QtQml
 import QtQuick.Window
 import GlassUI
 import GlassTerminal
+// Security batch836: OSC title/cwd and every other chrome
+// string are plain text, never AutoText markup (tab title is
+// remote-controlled OSC 0/2 payload verbatim).
 // Terminal — reference chrome: slim 36px titlebar (white in light,
 // dark grey in dark), traffic lights left, folder glyph + bold
 // "user — shell — cols×rows" title centred, dark navy content
@@ -1020,7 +1023,7 @@ GlassWindow {
             GlassIcon { name: "folder"; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
                         color: Theme.dark ? "#98989f" : "#8e8e93" }
-            Text { anchors.verticalCenter: parent.verticalCenter
+            Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                    text: (win.revision, win.width, win.height,
                           win.fontSize, win.current, win.titleText())
                    color: win.titlebarText; font.family: Theme.font
@@ -1079,7 +1082,7 @@ GlassWindow {
         Row { id: capsuleRow; spacing: 4
               anchors.right: parent.right; anchors.rightMargin: 6
               anchors.verticalCenter: parent.verticalCenter
-            Text { visible: win.statusText.length > 0
+            Text { textFormat: Text.PlainText; visible: win.statusText.length > 0
                    text: win.statusText
                    // Profile accent, not Midnight blue on
                    // Paper/Forest capsules.
@@ -1091,7 +1094,7 @@ GlassWindow {
                    Accessible.role: Accessible.AlertMessage // F14 live
                    Accessible.name: win.statusText
                    anchors.verticalCenter: parent.verticalCenter }
-            Text { visible: win.statusText.length === 0
+            Text { textFormat: Text.PlainText; visible: win.statusText.length === 0
                             && (win.revision, win.lastExit() >= 0)
                    text: (win.revision, qsTr("exit %1").arg(win.lastExit()))
                    color: (win.revision, win.lastExit() === 0)
@@ -1099,7 +1102,7 @@ GlassWindow {
                        : (win.profileLight ? "#c92a2a" : "#ff7a72")
                    font.family: Theme.monoFont; font.pixelSize: Theme.subhead
                    anchors.verticalCenter: parent.verticalCenter }
-            Text { visible: win.statusText.length === 0
+            Text { textFormat: Text.PlainText; visible: win.statusText.length === 0
                             && win.width >= 780
                                 + Math.max(0, win.tabs.length - 1) * 150
                             && (win.revision, win.tab && win.tab.cwd.length > 0)
@@ -1175,7 +1178,7 @@ GlassWindow {
                                            : (win.profileLight
                                               ? Qt.rgba(0, 0, 0, 0.35)
                                               : Qt.rgba(1, 1, 1, 0.4)) }
-                        Text { id: tabLabel; anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; id: tabLabel; anchors.left: parent.left
                                anchors.leftMargin: 20
                                anchors.verticalCenter: parent.verticalCenter
                                text: (win.revision >= 0 && win.tabs[tabPill.index]
@@ -1334,7 +1337,7 @@ GlassWindow {
                  width: parent.width
                  spacing: 12
             Row { width: parent.width
-                Text { id: profTitle; text: qsTr("Profiles"); color: win.panelText
+                Text { textFormat: Text.PlainText; id: profTitle; text: qsTr("Profiles"); color: win.panelText
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
@@ -1381,7 +1384,7 @@ GlassWindow {
                                         name: "terminal"
                                         width: 10; height: 10
                                         color: chip.modelData.accent } }
-                        Text { id: chipLabel; anchors.left: parent.left
+                        Text { textFormat: Text.PlainText; id: chipLabel; anchors.left: parent.left
                                anchors.leftMargin: 28
                                anchors.verticalCenter: parent.verticalCenter
                                text: chip.modelData.name
@@ -1411,14 +1414,14 @@ GlassWindow {
             // Aligned preference rows: 76px label column, controls on
             // one left edge (mac Settings grammar).
             Row { spacing: 8
-                Text { text: qsTr("Text size"); width: 76
+                Text { textFormat: Text.PlainText; text: qsTr("Text size"); width: 76
                        color: win.panelMuted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
                           enabled: win.fontSize > 11
                           onClicked: win.setFontSize(win.fontSize - 1) }
-                Text { text: win.fontSize; width: 28
+                Text { textFormat: Text.PlainText; text: win.fontSize; width: 28
                        horizontalAlignment: Text.AlignHCenter
                        color: win.panelText; font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
@@ -1427,7 +1430,7 @@ GlassWindow {
                           enabled: win.fontSize < 18
                           onClicked: win.setFontSize(win.fontSize + 1) } }
             Row { spacing: 8
-                Text { text: qsTr("Font"); width: 76
+                Text { textFormat: Text.PlainText; text: qsTr("Font"); width: 76
                        color: win.panelMuted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
@@ -1462,7 +1465,7 @@ GlassWindow {
                                 // chevron promised a menu.
                                 name: "repeat"; width: 12; height: 12
                                 color: win.panelMuted }
-                    Text { id: fontLabel; anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; id: fontLabel; anchors.centerIn: parent
                            width: parent.width - 36; elide: Text.ElideRight
                            horizontalAlignment: Text.AlignHCenter
                            text: win.effectiveFont; color: win.panelText
@@ -1483,7 +1486,7 @@ GlassWindow {
                     Accessible.focusable: win.profileOpen
                     Accessible.onPressAction: fontChipArea.cycle() } }
             Row { spacing: 8
-                Text { text: qsTr("Cursor"); width: 76
+                Text { textFormat: Text.PlainText; text: qsTr("Cursor"); width: 76
                        color: win.panelMuted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
@@ -1519,7 +1522,7 @@ GlassWindow {
                         Keys.onEnterPressed: function(event) { if (!event.isAutoRepeat) curChipArea.pick() }
                         Behavior on border.color { ColorAnimation {
                             duration: Theme.fadeMs } }
-                        Text { id: curLabel; anchors.centerIn: parent
+                        Text { textFormat: Text.PlainText; id: curLabel; anchors.centerIn: parent
                                text: curChip.modelData === "block" ? qsTr("Block")
                                    : curChip.modelData === "bar"
                                    ? qsTr("Bar") : qsTr("Underline")
@@ -1541,7 +1544,7 @@ GlassWindow {
                         Accessible.focusable: win.profileOpen
                         Accessible.onPressAction: curChipArea.pick()
                         } } }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
                    text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting (SGR, urxvt and X10 encodings; Shift-drag still selects), bracketed paste and a multi-line paste warning are built in. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } } }
@@ -1580,7 +1583,7 @@ GlassWindow {
                              onTextChanged: { win.findIndex = -1
                                               win.findStatus = "" }
                              onAccepted: win.findStep(1) }
-            Text { visible: win.findStatus.length > 0
+            Text { textFormat: Text.PlainText; visible: win.findStatus.length > 0
                    text: win.findStatus; color: win.panelMuted
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    anchors.verticalCenter: parent.verticalCenter }
@@ -1610,7 +1613,7 @@ GlassWindow {
         Connections { target: win
                       function onWidthChanged() { win.tipShown = false }
                       function onHeightChanged() { win.tipShown = false } }
-        Text { id: tipLabel; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: tipLabel; anchors.centerIn: parent
                width: Math.min(implicitWidth, 260)
                elide: Text.ElideRight
                text: toolTip.opacity > 0.01 ? win.tipText : ""

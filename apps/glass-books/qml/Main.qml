@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Window
 import GlassUI
 import GlassBooks
+// Security batch831: book body/title/path/error are plain text,
+// never AutoText markup (a .txt book is verbatim file content).
 GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Books")
@@ -149,7 +151,7 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.visibility === Window.Maximized
                             ? win.showNormal() : win.showMaximized() }
-        Text { anchors.left: parent.left; anchors.leftMargin: 104
+        Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 104
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.width >= 560
                 width: Math.max(0, win.width - win.searchWidth - 260)

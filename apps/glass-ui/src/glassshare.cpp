@@ -524,6 +524,9 @@ QVariantList GlassShare::targetsFor(const QString& kind,
         if (out.size() >= 14) break;
         QVariantMap m;
         m[QStringLiteral("id")] = r.app.id;
+        // Security batch811: the .desktop Name goes to the
+        // share popover verbatim; GlassSharePopover renders
+        // label/detail/title as PlainText, never markup.
         m[QStringLiteral("label")] = r.app.name;
         m[QStringLiteral("icon")] = r.kind == QStringLiteral("mail")
                 ? QStringLiteral("mail")

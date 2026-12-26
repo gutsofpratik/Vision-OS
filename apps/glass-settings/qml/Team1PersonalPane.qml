@@ -350,7 +350,8 @@ Flickable {
         // swallows clicks and Tab stops.
         readonly property bool _usable: pk.options.length > 0
         signal picked(string v)
-        implicitWidth: Math.min(pkText.implicitWidth + 38, 264)
+        implicitWidth: Math.min(pkText.implicitWidth + 38, 264,
+            pk.Window ? pk.Window.width * 0.45 : 264)
         implicitHeight: 28
         // Video Settings grammar (f-1145 Wi-Fi): plain label +
         // circular double-chevron badge, NO grey pill/border/
@@ -363,7 +364,7 @@ Flickable {
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
-        Text { id: pkText
+        Text { textFormat: Text.PlainText; id: pkText
                anchors.left: parent.left; anchors.leftMargin: 4
                anchors.right: pkChev.left; anchors.rightMargin: 8
                anchors.verticalCenter: parent.verticalCenter
@@ -447,9 +448,9 @@ Flickable {
                     cursorShape: Qt.ArrowCursor
                     onClicked: pk.openMenu() }
         activeFocusOnTab: pk.enabled && pk._usable
-        Keys.onSpacePressed: pk.openMenu()
-        Keys.onReturnPressed: pk.openMenu()
-        Keys.onEnterPressed: pk.openMenu()
+        Keys.onSpacePressed: (event) => { if (!event.isAutoRepeat) pk.openMenu() }
+        Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat) pk.openMenu() }
+        Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat) pk.openMenu() }
         scale: pkArea.pressed && !Theme.reduceMotion
                ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation {
@@ -554,18 +555,22 @@ Flickable {
                 PersonalInput.refresh()
         }
         width: parent ? parent.width : 520
-        implicitHeight: Math.max(40, rwText.implicitHeight + 12)
+        visible: !rw.emptyRow
+        LayoutMirroring.enabled: rw.rtl
+        LayoutMirroring.childrenInherit: true
+        implicitHeight: rw.emptyRow ? 0
+            : Math.max(44, rwText.implicitHeight + 16)
         readonly property bool navRow: rw.kind === "nav"
                                        || rw.kind === "action"
         activeFocusOnTab: rw.navRow
-        Keys.onSpacePressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
-        Keys.onReturnPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
-        Keys.onEnterPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Keys.onSpacePressed: (event) => { if (!event.isAutoRepeat && rw.navRow) rw.activateNav() }
+        Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat && rw.navRow) rw.activateNav() }
+        Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat && rw.navRow) rw.activateNav() }
         Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                    color: rwArea.pressed ? Theme.selection
+                    color: rwArea.pressed && rwArea.containsMouse ? Theme.selection
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
-                    border.width: rw.activeFocus ? 1 : 0
+                    border.width: rw.activeFocus ? Theme.focusRingWidth : 0
                     border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
@@ -670,21 +675,15 @@ Flickable {
             border.color: Qt.rgba(1, 1, 1, 0.28); border.width: 1
             GlassIcon { anchors.centerIn: parent; name: rw.icon
                         width: 16; height: 16; color: "white" } }
-        Rectangle { id: rwHover; z: -1
-            anchors.fill: parent; anchors.margins: 3; radius: 9
-            color: rwArea.pressed ? Theme.capsuleHover
-                   : rwArea.containsMouse ? Theme.hover : "transparent"
-            Behavior on color { ColorAnimation {
-                duration: Theme.fadeMs } } }
         Column { id: rwText
             anchors.left: parent.left
             anchors.leftMargin: rw.icon.length > 0 ? 52 : 14
             anchors.right: rwControl.left; anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter; spacing: 1
-            Text { width: parent.width; text: rw.label; color: Theme.text
+            Text { textFormat: Text.PlainText; width: parent.width; text: rw.label; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    elide: Text.ElideRight }
-            Text { visible: rw.detail.length > 0; width: parent.width
+            Text { textFormat: Text.PlainText; visible: rw.detail.length > 0; width: parent.width
                    text: rw.detail; color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    wrapMode: Text.WordWrap; maximumLineCount: 3
@@ -696,6 +695,7 @@ Flickable {
             Loader { active: rw.kind === "toggle"
                      sourceComponent: Component {
             GlassToggle { visible: rw.kind === "toggle"
+                label: rw.label
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "toggle"
                     ? rw.getPref(rw.def) : false }
@@ -706,6 +706,7 @@ Flickable {
             Loader { active: rw.kind === "realToggle"
                      sourceComponent: Component {
             GlassToggle { visible: rw.kind === "realToggle"
+                label: rw.label
                 on: rw.key === "wifi" ? Backend.wifiEnabled
                   : rw.key === "bt" ? Backend.bluetoothPowered
                   : rw.key === "btdisc" ? Backend.bluetoothDiscoverable
@@ -799,7 +800,7 @@ Flickable {
                       ? PersonalInput.headPointer
                   : rw.key === "reduceMotion" ? Prefs.reduceMotion
                   : rw.key === "reduceTransparency" ? Prefs.reduceTransparency
-                  : Backend.inputMuted
+                  : rw.key === "soundInMute" ? Backend.inputMuted : false
                 onToggled: v => {
                     if (rw.key === "wifi") Backend.setWifiEnabled(v)
                     else if (rw.key === "bt") Backend.setBluetoothPowered(v)
@@ -888,11 +889,12 @@ Flickable {
                     else if (rw.key === "reduceTransparency") {
                         Prefs.reduceTransparency = v
                         Theme.reduceTransparency = v }
-                    else Backend.setInputMuted(v) } }
+                    else if (rw.key === "soundInMute") Backend.setInputMuted(v) } }
                      } }
             Loader { active: rw.kind === "sharedToggle"
                      sourceComponent: Component {
             GlassToggle { visible: rw.kind === "sharedToggle"
+                label: rw.label
                 on: rw.kind === "sharedToggle"
                     ? Backend.sharedGet("notifications/" + rw.key, rw.def)
                     : false
@@ -949,11 +951,12 @@ Flickable {
                     ? [qsTr("Off"), qsTr("Sunset to Sunrise"),
                        qsTr("Custom times"), qsTr("Always on")]
                     : (rw.def && rw.def.length > 0) ? rw.def
-                    : ["Asia/Kolkata", "Asia/Dubai", "Europe/London",
+                    : rw.key === "timeZone" ? ["Asia/Kolkata", "Asia/Dubai", "Europe/London",
                        "Europe/Berlin", "America/New_York",
                        "America/Chicago", "America/Denver",
                        "America/Los_Angeles", "Australia/Sydney",
                        "Asia/Singapore", "Asia/Tokyo", "UTC"]
+                    : (rw.def && rw.def.length > 0) ? rw.def : []
                 value: rw.key === "nightSchedule"
                     ? Backend.nightShiftSchedule
                     : rw.key === "screenSaverIdle"
@@ -1007,8 +1010,10 @@ Flickable {
                            : Backend.bluetoothDiscoverable
                                ? qsTr("Everyone for 10 Minutes")
                                : qsTr("Contacts Only"))
-                    : (Backend.timeZoneName.length > 0
-                       ? Backend.timeZoneName : Backend.timeZone)
+                    : rw.key === "timeZone"
+                        ? (Backend.timeZoneName.length > 0
+                           ? Backend.timeZoneName : Backend.timeZone)
+                        : qsTr("Unknown")
                 onPicked: v => {
                     if (rw.key === "nightSchedule")
                         Backend.setNightShiftSchedule(v)
@@ -1064,11 +1069,13 @@ Flickable {
                         PersonalInput.setReceiveFrom(v)
                         Backend.refreshBluetooth()
                         Backend.refreshNetwork() }
-                    else Backend.setTimeZone(v) } }
+                    else if (rw.key === "timeZone") Backend.setTimeZone(v) } }
                      } }
             Loader { active: rw.kind === "slider"
                      sourceComponent: Component {
-            GlassSlider { visible: rw.kind === "slider"; width: 150
+            GlassSlider { visible: rw.kind === "slider"
+                width: Math.min(150, rw.width * 0.45)
+                label: rw.label
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
                     return rw.kind === "slider"
@@ -1080,7 +1087,9 @@ Flickable {
                      } }
             Loader { active: rw.kind === "realSlider"
                      sourceComponent: Component {
-            GlassSlider { visible: rw.kind === "realSlider"; width: 150
+            GlassSlider { visible: rw.kind === "realSlider"
+                width: Math.min(150, rw.width * 0.45)
+                label: rw.label
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
                     ? Math.max(0, Backend.outputVolume)
@@ -1095,7 +1104,7 @@ Flickable {
                     : rw.key === "mouseScroll"
                         ? Backend.mouseScrollSpeed
                     : rw.key === "zoomStep" ? PersonalInput.zoomStep
-                      : Math.max(0, Backend.inputVolume)
+                      : rw.key === "soundIn" ? Math.max(0, Backend.inputVolume) : 0
                 Component.onCompleted: value = shown
                 onShownChanged: value = shown
                 onMoved: v => { if (rw.key === "soundOut")
@@ -1116,15 +1125,15 @@ Flickable {
                                     Backend.setMouseScrollSpeed(v)
                                 else if (rw.key === "zoomStep")
                                     PersonalInput.setZoomStep(v)
-                                else Backend.setInputVolume(v) } }
+                                else if (rw.key === "soundIn") Backend.setInputVolume(v) } }
                      } }
             Loader { active: rw.kind === "check"
                      sourceComponent: Component {
             Rectangle { visible: rw.kind === "check"
                 activeFocusOnTab: visible
-                Keys.onSpacePressed: checkArea.clicked(null)
-                Keys.onReturnPressed: checkArea.clicked(null)
-                Keys.onEnterPressed: checkArea.clicked(null)
+                Keys.onSpacePressed: (event) => { if (!event.isAutoRepeat) checkArea.clicked(null) }
+                Keys.onReturnPressed: (event) => { if (!event.isAutoRepeat) checkArea.clicked(null) }
+                Keys.onEnterPressed: (event) => { if (!event.isAutoRepeat) checkArea.clicked(null) }
                 Accessible.role: Accessible.CheckBox
                 Accessible.name: rw.label
                 Accessible.checkable: true
@@ -1135,17 +1144,19 @@ Flickable {
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "check"
                     ? rw.getPref(rw.def) : false }
-                color: val ? Theme.accent
-                       : activeFocus ? Theme.hover : "transparent"
+                color: val ? (checkArea.pressed ? Theme.selection : Theme.accent)
+                       : checkArea.pressed ? Theme.selection
+                       : checkArea.containsMouse || activeFocus
+                         ? Theme.hover : "transparent"
                 border.color: activeFocus || val ? Theme.focusRing
                                                  : Theme.hairline
-                border.width: activeFocus ? 1 : 1
+                border.width: activeFocus ? Theme.focusRingWidth : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
                     width: 12; height: 12; color: Theme.accentInk
                     visible: parent.val }
                 MouseArea { id: checkArea; anchors.fill: parent
-                    anchors.margins: -6; hoverEnabled: true
+                    hoverEnabled: true; cursorShape: Qt.ArrowCursor
                     onClicked: {
                         rw.setPref(!parent.val) } } }
                      } }
@@ -1157,7 +1168,7 @@ Flickable {
                 implicitWidth: pendText.implicitWidth + 18
                 implicitHeight: 22; radius: 11; color: Theme.capsule
                 border.color: Theme.hairline; border.width: 1
-                Text { id: pendText; anchors.centerIn: parent
+                Text { textFormat: Text.PlainText; id: pendText; anchors.centerIn: parent
                        text: qsTr("Backend pending"); color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead
@@ -1165,7 +1176,7 @@ Flickable {
                      } }
             Loader { active: rw.kind === "realInfo" || rw.kind === "info"
                      sourceComponent: Component {
-            Text { visible: rw.kind === "realInfo"
+            Text { textFormat: Text.PlainText; visible: rw.kind === "realInfo"
                             || (rw.kind === "info"
                                 && rw.def !== "Backend pending")
                 anchors.verticalCenter: parent.verticalCenter
@@ -1173,19 +1184,28 @@ Flickable {
                     : (typeof rw.def === "string" ? rw.def : "")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.fontSize
-                width: Math.min(implicitWidth, 280); elide: Text.ElideRight
-                horizontalAlignment: Text.AlignRight }
+                width: Math.min(implicitWidth, 280, rw.width * 0.45)
+                elide: Text.ElideMiddle
+                horizontalAlignment: rw.rtl ? Text.AlignLeft : Text.AlignRight }
                      } }
+            Loader { active: !rw.knownKind
+                     sourceComponent: Component {
+            Text { textFormat: Text.PlainText; text: qsTr("Unknown")
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.fontSize } } }
             Loader { active: rw.kind === "nav" || rw.kind === "action"
                      sourceComponent: Component {
             GlassIcon { visible: rw.kind === "nav"
                                  || rw.kind === "action"
                 anchors.verticalCenter: parent.verticalCenter
-                name: "chevron-right"; width: 13; height: 13
+                name: rw.rtl ? "chevron-left" : "chevron-right"
+                width: 13; height: 13
                 color: Theme.muted
                 // Translate, not x: the Row owns x positioning.
                 transform: Translate {
-                    x: rwArea.containsMouse && !Theme.reduceMotion ? 2 : 0
+                    x: rwArea.containsMouse && !Theme.reduceMotion
+                       ? (rw.rtl ? -2 : 2) : 0
                     Behavior on x { NumberAnimation {
                         duration: Theme.reduceMotion ? 0
                                               : Theme.fadeMs
@@ -1197,11 +1217,19 @@ Flickable {
         MouseArea { id: rwArea; anchors.fill: parent
             enabled: rw.kind === "nav" || rw.kind === "action"
             hoverEnabled: enabled
-            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: rw.navClicked(rw.label, rw.target) }
-        Accessible.role: Accessible.ListItem; Accessible.name: rw.label
-        Accessible.onPressAction: if (rw.navRow)
-                                      rw.navClicked(rw.label, rw.target)
+            cursorShape: Qt.ArrowCursor
+            onClicked: rw.activateNav() }
+        Accessible.role: rw.navRow ? Accessible.Button
+                                   : Accessible.ListItem
+        Accessible.name: rw.kind === "realInfo"
+            ? rw.label + ", " + rw.realValue(rw.key)
+            : rw.kind === "info" && typeof rw.def === "string"
+              && rw.def.length > 0 ? rw.label + ", " + rw.def
+                                    : rw.label
+        Accessible.description: rw.detail
+        Accessible.ignored: !rw.navRow && rw.kind !== "info"
+            && rw.kind !== "realInfo" && rw.knownKind
+        Accessible.onPressAction: if (rw.navRow) rw.activateNav()
     }
 
     // Login items (Backend: ~/.config/autostart, system items from
@@ -1453,7 +1481,7 @@ Flickable {
                             visible: li.index
                                 < (Backend.loginItems || []).length - 1 } } }
                 Item { width: parent.width; implicitHeight: 52
-                    Text { anchors.left: parent.left; anchors.leftMargin: 14
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 14
                            anchors.verticalCenter: parent.verticalCenter
                            text: qsTr("Add item")
                            color: loginSec._live ? Theme.text

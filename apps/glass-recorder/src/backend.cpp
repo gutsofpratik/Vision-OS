@@ -259,7 +259,14 @@ void RecorderBackend::startRecording() {
             m_currentPath = candidate;
             break;
         }
-        if (!QFileInfo::exists(candidate)) {
+        // Backend batch838: a dangling symlink at the candidate
+        // name is taken, like a real file. exists() follows
+        // links, so it read the planted link as free and the
+        // NewOnly refusal became a hard "could not create"
+        // instead of the next suffix (the link target was
+        // never written through; recording just never started).
+        if (!QFileInfo::exists(candidate)
+                && !QFileInfo(candidate).isSymLink()) {
             m_error = QStringLiteral("Could not create a recording in ")
                 + folder() + QStringLiteral(": ") + reserve.errorString();
             emit changed(); return;

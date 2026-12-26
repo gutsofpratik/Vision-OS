@@ -149,9 +149,14 @@ void PodcastsBackend::load() {
     for (const QJsonValue& v : arr) {
         QJsonObject o = v.toObject();
         if (o.value(QStringLiteral("url")).toString().isEmpty()) continue;
+        // batch821: a pre-fix store can hold a spoofing/oversize
+        // feed title; clean on load so it never reaches the
+        // sidebar or the next save.
         m_subs << QVariantMap{
             {QStringLiteral("url"), o.value(QStringLiteral("url")).toString()},
-            {QStringLiteral("title"), o.value(QStringLiteral("title")).toString()}};
+            {QStringLiteral("title"),
+             FeedParse::cleanText(
+                 o.value(QStringLiteral("title")).toString(), 512)}};
     }
 }
 
@@ -193,12 +198,23 @@ void PodcastsBackend::unsubscribe(const QString& url) {
 }
 
 void PodcastsBackend::openLink(const QString& url) {
-    QUrl u(url);
-    if (u.scheme() == QStringLiteral("http") || u.scheme() == QStringLiteral("https")) {
-        if (!openUrlTrustedHandler(u)) {
-            m_error = QStringLiteral("No browser could be opened for that link.");
-            emit changed();
-        }
+    // batch821 defense in depth (feedparse already cleans): never
+    // hand the handler a credentialed/host-disguised or feed-sized
+    // URL, whatever the caller passes.
+    QUrl u(url.trimmed());
+    const bool openable = url.trimmed().size() <= 8192
+        && u.isValid() && !u.host().isEmpty()
+        && (u.scheme() == QStringLiteral("http")
+            || u.scheme() == QStringLiteral("https"));
+    if (!openable) {
+        m_error = QStringLiteral("That episode link could not be opened.");
+        emit changed();
+        return;
+    }
+    u.setUserInfo(QString());
+    if (!openUrlTrustedHandler(u)) {
+        m_error = QStringLiteral("No browser could be opened for that link.");
+        emit changed();
     } else {
         m_error = QStringLiteral("That episode link is not an http(s) "
                                  "link, so it was not opened.");

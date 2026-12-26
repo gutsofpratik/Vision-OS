@@ -8,6 +8,7 @@
 #include <QSet>
 #include <QVariantMap>
 #include <algorithm>
+#include <functional>
 #include <cmath>
 
 namespace GlassAutoLibrary {
@@ -34,29 +35,70 @@ bool isImagePath(const QString& path) {
 }
 
 QStringList dedupeCandidates(const QVector<Candidate>& candidates) {
-    QVector<Candidate> kept;
     auto better = [](const Candidate& a, const Candidate& b) {
         if (a.priority != b.priority) return a.priority < b.priority;
         if (a.path.size() != b.path.size())
             return a.path.size() < b.path.size();
         return a.path < b.path;
     };
-    for (const Candidate& c : candidates) {
-        if (c.path.isEmpty()) continue;
-        int dup = -1;
-        for (int i = 0; i < kept.size(); ++i) {
-            const Candidate& k = kept[i];
-            const bool samePath = !c.canonical.isEmpty()
-                && c.canonical == k.canonical;
-            const bool sameContent = !c.hash.isEmpty()
-                && c.hash == k.hash && c.size == k.size && c.size > 0;
-            if (samePath || sameContent) { dup = i; break; }
+    QVector<Candidate> live;
+    for (const Candidate& c : candidates)
+        if (!c.path.isEmpty()) live << c;
+    // Backend batch808: identity is transitive, so group with
+    // union-find instead of comparing each candidate only with
+    // the kept winner. A Pictures symlink to Desktop/b.jpg whose
+    // hash could not be read is the same photo as Desktop/b.jpg
+    // (canonical path), which is the same photo as a readable
+    // Downloads copy (content hash) -- but the old scan dropped
+    // the Desktop row against the symlink, kept the symlink's
+    // empty hash as the group's only identity, and then listed
+    // the Downloads copy as a second photo. A late candidate
+    // bridging two kept groups likewise merged only the first.
+    QVector<int> parent(live.size());
+    for (int i = 0; i < live.size(); ++i) parent[i] = i;
+    std::function<int(int)> find = [&](int i) {
+        int root = i;
+        while (parent[root] != root) root = parent[root];
+        while (parent[i] != root) {
+            const int next = parent[i];
+            parent[i] = root;
+            i = next;
         }
-        if (dup < 0) kept << c;
-        else if (better(c, kept[dup])) kept[dup] = c;
+        return root;
+    };
+    auto unite = [&](int a, int b) {
+        a = find(a); b = find(b);
+        if (a != b) parent[b] = a;
+    };
+    QHash<QString, int> byCanonical, byContent;
+    for (int i = 0; i < live.size(); ++i) {
+        const Candidate& c = live[i];
+        if (!c.canonical.isEmpty()) {
+            const auto it = byCanonical.constFind(c.canonical);
+            if (it == byCanonical.constEnd())
+                byCanonical.insert(c.canonical, i);
+            else
+                unite(i, it.value());
+        }
+        if (!c.hash.isEmpty() && c.size > 0) {
+            const QString key = c.hash + QLatin1Char('\n')
+                + QString::number(c.size);
+            const auto it = byContent.constFind(key);
+            if (it == byContent.constEnd())
+                byContent.insert(key, i);
+            else
+                unite(i, it.value());
+        }
+    }
+    QHash<int, int> winner; // group root -> live index
+    for (int i = 0; i < live.size(); ++i) {
+        const int root = find(i);
+        const auto it = winner.constFind(root);
+        if (it == winner.constEnd() || better(live[i], live[it.value()]))
+            winner.insert(root, i);
     }
     QStringList out;
-    for (const Candidate& c : kept) out << c.path;
+    for (const int i : winner) out << live[i].path;
     out.sort(Qt::CaseInsensitive);
     return out;
 }

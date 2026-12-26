@@ -742,6 +742,13 @@ void MonitorBackend::quitProcess(int pid, bool force) {
 }
 
 int MonitorBackend::ownUid() const { return int(::getuid()); }
+// Security batch826 consumer contract: process-controlled text
+// (row name from argv0/.desktop Name, inspector command = full
+// /proc cmdline verbatim, mount/interface/thermal/status text)
+// is untrusted markup-shaped data. Main.qml pins every Text
+// sink to textFormat: Text.PlainText so AutoText never parses
+// or fetches <img> sources from it; keep that pin on any new
+// sink, and never return pre-formatted rich text from here.
 QVariantMap MonitorBackend::processInfo(int pid) const {
     QVariantMap m;
     const QString base = QStringLiteral("/proc/") + QString::number(pid);

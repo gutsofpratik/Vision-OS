@@ -4,6 +4,7 @@
 #include "languages.h"
 #include "speech.h"
 #include <QClipboard>
+#include <QMimeData>
 #include <QDateTime>
 #include <QDebug>
 #include <QCoreApplication>
@@ -2415,6 +2416,39 @@ QVariantList correctionsFor(const QString& core, const QString& lang) {
 }
 } // namespace
 
+// Security batch806: is this clipboard payload marked concealed
+// by its source? Password managers attach
+// application/x-kde-passwordManagerHint to a copied secret so
+// clipboard consumers do not store it; org.nspasteboard
+// Concealed/Transient types carry the same meaning, and
+// application/x-vision-concealed is the first-party marker
+// (Wi-Fi PSK / verification-code copies). Clipboard watch
+// ingested clip->text() regardless: QML loads it as the
+// source, run() can send it to the online translation
+// service, and the history timer persists it in QSettings.
+// Judged on the format list alone, case-insensibly (same set
+// as the shell consumer, batch616): a false positive only
+// skips auto-loading one copy; explicit Paste stays the
+// user's own action and is untouched.
+bool clipboardConcealed(const QMimeData* mime) {
+    if (!mime) return false;
+    for (const QString& f : mime->formats()) {
+        const QString lf = f.toLower();
+        if (lf.contains(QStringLiteral("passwordmanagerhint"))
+            || lf.contains(QStringLiteral("concealedtype"))
+            || lf.contains(QStringLiteral("transienttype"))
+            || lf == QStringLiteral("application/x-vision-concealed"))
+            return true;
+    }
+    return false;
+}
+// Watch seed: never retain a concealed secret just to dedupe.
+QString clipboardWatchSeed() {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip || clipboardConcealed(clip->mimeData()))
+        return QString();
+    return clip->text();
+}
 TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
     QSettings st;
     auto load = [&](const QString& key) {
@@ -2486,11 +2520,12 @@ TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
     m_paneFontSize = qBound(14,
         st.value(QStringLiteral("paneFontSize"), 20).toInt(), 28);
     if (QClipboard* clip = QGuiApplication::clipboard()) {
-        m_lastClipboard = clip->text();
+        m_lastClipboard = clipboardWatchSeed();
         connect(clip, &QClipboard::dataChanged, this, [this] {
             if (!m_clipboardWatch) return;
             QClipboard* c = QGuiApplication::clipboard();
-            const QString text = c ? c->text() : QString();
+            if (!c || clipboardConcealed(c->mimeData())) return;
+            const QString text = c->text();
             if (text.trimmed().isEmpty() || text == m_lastCopied
                 || text == m_lastClipboard)
                 return;
@@ -3700,7 +3735,7 @@ QString TranslateBackend::clipboardText() const {
 void TranslateBackend::setClipboardWatch(bool on) {
     if (m_clipboardWatch == on) return;
     m_clipboardWatch = on;
-    if (on) m_lastClipboard = clipboardText();
+    if (on) m_lastClipboard = clipboardWatchSeed();
     save(); emit changed();
 }
 bool TranslateBackend::addGlossaryEntry(const QString& en,

@@ -34,6 +34,7 @@ GlassWindow {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         if (typeof shotStep !== "undefined") win.step = shotStep
         if (typeof shotDisk !== "undefined") win.diskPath = shotDisk
@@ -44,6 +45,7 @@ GlassWindow {
             if (Installer.locales[i].code === win.language)
                 win.languageLabel = Installer.locales[i].english
         win.timezone = Installer.systemTimezone
+        revealSelected()
     }
     property int step: 0
     property int prevStep: 0
@@ -109,23 +111,65 @@ GlassWindow {
         qsTr("Review everything before anything is written."),
         qsTr("Your computer will restart when installation finishes."),
         qsTr("Remove the install media, then restart.")]
+    // batch822-search-helpers-begin
+    // Search normaliser (batch819 F5/F6): fold diacritics so
+    // "espanol" finds Espanol, treat _ - / as spaces so typing
+    // the displayed "new york" matches America/New_York, and
+    // require every query token to match (word order free).
+    function foldSearch(v) {
+        return (v || "").toString().normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "").toLowerCase()
+            .replace(/[_\-\/]+/g, " ").replace(/\s+/g, " ").trim()
+    }
+    function searchTokens(q) {
+        var f = foldSearch(q)
+        return f.length > 0 ? f.split(" ") : []
+    }
+    function searchMatches(haystacks, q) {
+        var toks = searchTokens(q)
+        if (toks.length === 0) return true
+        var hay = " " + haystacks.map(function(h) {
+            return foldSearch(h) }).join(" ") + " "
+        for (var i = 0; i < toks.length; i++)
+            if (hay.indexOf(toks[i]) < 0) return false
+        return true
+    }
+    // Rank: exact code, then native prefix, english prefix,
+    // country prefix, then any other match (batch819 F6) --
+    // short queries no longer flood in list order.
+    function localeRank(l, q) {
+        var f = foldSearch(q)
+        if (f.length === 0) return 4
+        if (foldSearch(l.code) === f) return 0
+        if (foldSearch(l.native).indexOf(f) === 0) return 1
+        if (foldSearch(l.english).indexOf(f) === 0) return 2
+        if (foldSearch(l.country).indexOf(f) === 0) return 3
+        return 4
+    }
+    // batch822-search-helpers-end
     readonly property var filteredLocales: {
-        var q = langQuery.trim().toLowerCase(), out = []
+        var scored = []
         for (var i = 0; i < Installer.locales.length; i++) {
             var l = Installer.locales[i]
-            if (!q || l.native.toLowerCase().indexOf(q) >= 0
-                    || l.english.toLowerCase().indexOf(q) >= 0
-                    || l.country.toLowerCase().indexOf(q) >= 0
-                    || l.code.toLowerCase().indexOf(q) >= 0)
-                out.push(l)
+            if (searchMatches([l.native, l.english, l.country, l.code],
+                              langQuery))
+                scored.push({ item: l, rank: localeRank(l, langQuery),
+                              order: i })
         }
-        return out
+        if (searchTokens(langQuery).length > 0)
+            scored.sort(function(a, b) {
+                return a.rank !== b.rank ? a.rank - b.rank
+                                         : a.order - b.order })
+        return scored.map(function(e) { return e.item })
     }
     readonly property var filteredZones: {
-        var q = tzQuery.trim().toLowerCase(), out = []
-        for (var i = 0; i < Installer.timezones.length; i++)
-            if (!q || Installer.timezones[i].toLowerCase().indexOf(q) >= 0)
-                out.push(Installer.timezones[i])
+        var out = []
+        for (var i = 0; i < Installer.timezones.length; i++) {
+            var z = Installer.timezones[i]
+            // Match the raw id AND the displayed form (F5).
+            if (searchMatches([z, z.split("_").join(" ")], tzQuery))
+                out.push(z)
+        }
         return out
     }
     readonly property int strength: password.length === 0 ? 0
@@ -153,7 +197,43 @@ GlassWindow {
                 hint, avatarColor, timezone, language, keyboard)
         } else if (step < 5) step++
     }
-    onStepChanged: { enterAnim.restart(); prevStep = step }
+    onStepChanged: { enterAnim.restart(); prevStep = step
+                     revealSelected() }
+    // batch819 F8: selected language/zone starts revealed, not
+    // filtered out or off-screen; stale queries are kept (Back
+    // returns to the same search) but the current row is synced
+    // to the selection whenever it is in the filtered list.
+    function revealSelected() {
+        if (step === 0) {
+            for (var i = 0; i < filteredLocales.length; i++)
+                if (filteredLocales[i].code === language) {
+                    langList.currentIndex = i
+                    langList.positionViewAtIndex(i, ListView.Center)
+                    return
+                }
+            langList.currentIndex = filteredLocales.length > 0 ? 0 : -1
+        } else if (step === 4) {
+            for (var j = 0; j < filteredZones.length; j++)
+                if (filteredZones[j] === timezone) {
+                    tzList.currentIndex = j
+                    tzList.positionViewAtIndex(j, ListView.Center)
+                    return
+                }
+            tzList.currentIndex = filteredZones.length > 0 ? 0 : -1
+        }
+    }
+    function selectCurrentLanguage() {
+        if (langList.currentIndex >= 0
+                && langList.currentIndex < filteredLocales.length) {
+            var l = filteredLocales[langList.currentIndex]
+            language = l.code; languageLabel = l.english
+        }
+    }
+    function selectCurrentZone() {
+        if (tzList.currentIndex >= 0
+                && tzList.currentIndex < filteredZones.length)
+            timezone = filteredZones[tzList.currentIndex]
+    }
     Connections {
         target: Installer
         function onStateChanged() {
@@ -198,6 +278,7 @@ GlassWindow {
                 color: Theme.dark ? "#1c1c1e" : "#f5f5f7" }
 
     component PillButton: Rectangle {
+        id: pillRoot
         property string label: ""
         property bool primary: false
         property bool danger: false
@@ -217,8 +298,8 @@ GlassWindow {
              : primary ? (pillArea.containsMouse ? Qt.lighter(Theme.accent, 1.12)
                                                  : Theme.accent)
              : (pillArea.containsMouse ? Theme.capsuleHover : Theme.capsule)
-        border.width: 1
-        border.color: primary || danger ? "transparent" : Theme.hairline
+        border.color: activeFocus && enabled ? Theme.accent
+                    : primary || danger ? "transparent" : Theme.hairline
         Text { id: pillText; anchors.centerIn: parent; text: parent.label
                color: !parent.enabled ? Theme.disabledText
                     : (parent.primary || parent.danger) ? "white" : Theme.text
@@ -229,30 +310,113 @@ GlassWindow {
                     cursorShape: parent.enabled ? Qt.PointingHandCursor
                                                 : Qt.ArrowCursor
                     onClicked: parent.clicked() }
+        // batch819 F1: footer buttons are keyboard/AT reachable,
+        // not mouse-only -- Tab lands here, Space/Return press.
+        activeFocusOnTab: enabled && visible
+        border.width: activeFocus && enabled ? 2 : 1
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.focusable: enabled && visible
+        Accessible.onPressAction: if (enabled) clicked()
+        Keys.onSpacePressed: if (enabled) clicked()
+        Keys.onReturnPressed: if (enabled) clicked()
+        Keys.onEnterPressed: if (enabled) clicked()
     }
     component SearchField: Rectangle {
+        id: searchRoot
         property alias text: searchInput.text
         property string placeholder: ""
-        height: 44; radius: 22; color: Theme.capsule
-        border.width: searchInput.activeFocus ? 1 : 1
-        border.color: searchInput.activeFocus ? Theme.focusRing : Theme.hairline
+        // batch819 F2: AT name per call site (language vs zone
+        // must be distinguishable); placeholder is visual only.
+        property string accessibleName: placeholder
+        signal moveRequested(int delta)
+        signal confirmRequested()
+        // batch819 F3: clear is focus-or-hover only (mac /
+        // GlassTextField grammar), space stays reserved.
+        readonly property bool _showClear: searchInput.text.length > 0
+            && searchRoot.enabled
+            && (searchInput.activeFocus || hoverArea.containsMouse)
+        function clearSearch() {
+            searchInput.text = ""
+            searchInput.forceActiveFocus()
+        }
+        // Edit-menu compat: GlassWindow Edit fallback calls these
+        // on the focused item (batch819 F4).
+        function copy() { searchInput.copy() }
+        function cut() { searchInput.cut() }
+        function paste() { searchInput.paste() }
+        function selectAll() { searchInput.selectAll() }
+        function undo() { searchInput.undo() }
+        function redo() { searchInput.redo() }
+        height: 44; radius: 22; clip: true
+        // batch819 F7: mirror magnifier/margins/clear in RTL.
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+        color: !searchRoot.enabled ? Theme.disabledCapsule
+             : searchInput.activeFocus ? Theme.content
+             : hoverArea.containsMouse ? Theme.capsuleHover
+                                       : Theme.capsule
+        // batch819 F8: real 2px focus ring + glow (GlassTextField
+        // grammar), not the old dead 1:1 ternary.
+        border.width: searchInput.activeFocus && searchRoot.enabled ? 2 : 1
+        border.color: searchInput.activeFocus && searchRoot.enabled
+                      ? Theme.accent : Theme.hairline
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
+        Rectangle { anchors.fill: parent; anchors.margins: 2
+                    radius: searchRoot.radius - 2; color: "transparent"
+                    border.width: 3
+                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                          Theme.accent.b, 0.28)
+                    visible: searchInput.activeFocus && searchRoot.enabled
+                    z: -1 }
         Rectangle { x: 17; anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: -2
                     width: 13; height: 13; radius: 7; color: "transparent"
-                    border.width: 2; border.color: Theme.muted }
+                    border.width: 2
+                    border.color: searchRoot.enabled ? Theme.muted
+                                                     : Theme.disabledText }
         Rectangle { x: 28; y: parent.height / 2 + 4
-                    width: 8; height: 2; radius: 1; color: Theme.muted
+                    width: 8; height: 2; radius: 1
+                    color: searchRoot.enabled ? Theme.muted
+                                              : Theme.disabledText
                     rotation: 45; transformOrigin: Item.Left }
         TextInput { id: searchInput; anchors.fill: parent
                     anchors.leftMargin: 44; anchors.rightMargin: 40
                     verticalAlignment: TextInput.AlignVCenter; clip: true
-                    color: Theme.text; font.family: Theme.font
-                    font.pixelSize: 15; activeFocusOnTab: true }
-        Rectangle { visible: searchInput.text.length > 0
+                    enabled: searchRoot.enabled
+                    selectByMouse: true
+                    maximumLength: 128
+                    color: searchRoot.enabled ? Theme.text
+                                              : Theme.disabledText
+                    font.family: Theme.font
+                    font.pixelSize: 15; activeFocusOnTab: searchRoot.enabled
+                    selectionColor: Theme.selection
+                    selectedTextColor: Theme.text
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: searchRoot.accessibleName
+                    // batch819 F1/F3: Down/Up move into results,
+                    // Return confirms, Esc clears then defocuses.
+                    Keys.onDownPressed: searchRoot.moveRequested(1)
+                    Keys.onUpPressed: searchRoot.moveRequested(-1)
+                    Keys.onEscapePressed: {
+                        if (searchInput.text.length > 0)
+                            searchRoot.clearSearch()
+                        else
+                            searchInput.focus = false
+                    }
+                    onAccepted: searchRoot.confirmRequested() }
+        Rectangle { id: clearDisc
+                    visible: searchRoot._showClear
                     anchors.right: parent.right; anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 24; height: 24; radius: 12; color: Theme.off
+                    width: 24; height: 24; radius: 12
+                    // batch819 F8: clear strengthens under IC.
+                    color: Theme.increaseContrast
+                           ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.38)
+                                         : Qt.rgba(0, 0, 0, 0.28))
+                           : Theme.off
                     opacity: clearArea.containsMouse ? 1 : 0.75
                     scale: clearArea.pressed && !Theme.reduceMotion
                            ? Theme.pressScale : 1
@@ -261,17 +425,36 @@ GlassWindow {
                     Behavior on scale { NumberAnimation {
                         duration: Theme.pressMs
                         easing.type: Easing.OutCubic } }
-            Text { anchors.centerIn: parent; text: "✕"; color: Theme.text
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Clear search")
+                    Accessible.focusable: searchRoot._showClear
+                    Accessible.onPressAction: searchRoot.clearSearch()
+            Text { anchors.centerIn: parent; text: "\u2715"
+                   Accessible.ignored: true
+                   color: Theme.text
                    font.family: Theme.font; font.pixelSize: 11; font.weight: Font.Bold }
             MouseArea { id: clearArea; anchors.fill: parent
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: searchInput.text = "" } }
+                        cursorShape: Qt.ArrowCursor
+                        onClicked: searchRoot.clearSearch() } }
         Text { visible: searchInput.text.length === 0
                anchors.left: parent.left; anchors.leftMargin: 44
+               anchors.right: parent.right; anchors.rightMargin: 40
                anchors.verticalCenter: parent.verticalCenter
-               text: parent.placeholder; color: Theme.muted
+               elide: Text.ElideRight
+               Accessible.ignored: true
+               text: searchRoot.placeholder
+               color: searchRoot.enabled ? Theme.muted
+                                         : Theme.disabledText
                font.family: Theme.font; font.pixelSize: 15 }
+        // batch819 F4: whole capsule is I-beam + hover; press
+        // falls through to the input (NoButton) so clicking the
+        // magnifier/padding focuses and places the caret.
+        MouseArea { id: hoverArea; anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.NoButton
+                    cursorShape: searchRoot.enabled ? Qt.IBeamCursor
+                                                    : Qt.ArrowCursor }
     }
     // Grouped card (testing499 F1-F6): rounded clip + hairline
     // live HERE so all 9 call sites inherit them. QML clip is
@@ -559,43 +742,128 @@ GlassWindow {
     component Check: Item {
         id: checkRoot
         property string label: ""
+        property string requiredHint: ""
         property bool checked: false
+        property bool enabled: true
         signal toggled(bool value)
-        width: checkRow.implicitWidth; height: 24
+        // batch807 (Testing batch804 F1-F8): mac Setup Assistant
+        // checkbox grammar on the flat opaque installer surface.
+        // Keyboard/AT can agree (F1), IC loads + accentInk (F2),
+        // long/RTL labels wrap/mirror (F3), press/drag-off/double
+        // semantics read (F4), arrow cursor + 32px hit row (F5),
+        // RM gates every Behavior (F6), disabled + required hint
+        // (F7), flat solid tokens independent of glassAlpha so
+        // Clear/Tinted never shifts the box (F8).
+        readonly property bool pressedArmed: checkArea.pressed
+                                            && checkArea.containsMouse
+                                            && enabled
+        readonly property bool showHint: requiredHint.length > 0
+                                         && !checked && enabled
+        readonly property color flatFill: !enabled ? Theme.disabledFill
+            : pressedArmed ? (Theme.dark ? "#3a3a3c" : "#e3e3e8")
+            : checkArea.containsMouse && enabled
+              ? (Theme.dark ? "#333335" : "#ececf0")
+              : (Theme.dark ? "#2c2c2e" : "#ffffff")
+        property double lastToggleMs: 0
+        function toggle() { if (enabled) toggled(!checked) }
+        width: Math.min(checkRow.implicitWidth, win.contentW)
+        height: Math.max(32, checkLabel.implicitHeight + 8)
+        activeFocusOnTab: checkRoot.enabled
+        LayoutMirroring.enabled: Qt.locale().textDirection
+                                 === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+        Keys.onSpacePressed: event => {
+            if (!event.isAutoRepeat) toggle(); event.accepted = true }
+        Keys.onReturnPressed: event => {
+            if (!event.isAutoRepeat) toggle(); event.accepted = true }
+        Keys.onEnterPressed: event => {
+            if (!event.isAutoRepeat) toggle(); event.accepted = true }
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: label.length > 0 ? label : qsTr("Checkbox")
+        Accessible.checked: checkRoot.checked
+        Accessible.description: showHint ? requiredHint : ""
+        Accessible.onPressAction: toggle()
+        Rectangle { anchors.fill: parent; anchors.margins: -4
+                    radius: 10; color: "transparent"; z: 2
+                    border.width: Theme.increaseContrast ? 2 : 1
+                    border.color: Theme.focusRing
+                    visible: checkRoot.activeFocus && checkRoot.enabled }
+        Rectangle { anchors.fill: parent; radius: 8
+                    color: Theme.hover
+                    visible: checkArea.containsMouse && checkRoot.enabled
+                             && !checkRoot.pressedArmed }
         Row { id: checkRow; spacing: 12
+              anchors.left: parent.left
               anchors.verticalCenter: parent.verticalCenter
             Rectangle { width: 24; height: 24; radius: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        color: checkRoot.checked ? Theme.accent
-                               : checkArea.containsMouse ? Theme.capsuleHover
-                                                         : Theme.capsule
-                        border.width: 1
-                        border.color: checkRoot.checked ? "transparent"
-                                                     : Theme.hairline
-                        scale: checkArea.pressed && !Theme.reduceMotion
+                        color: !checkRoot.enabled ? Theme.disabledFill
+                               : checkRoot.checked
+                                 ? (checkRoot.pressedArmed
+                                    ? Qt.darker(Theme.accent, 1.15)
+                                    : checkArea.containsMouse
+                                      ? Qt.lighter(Theme.accent, 1.12)
+                                      : Theme.accent)
+                                 : checkRoot.flatFill
+                        border.width: Theme.increaseContrast ? 2 : 1
+                        border.color: checkRoot.checked && checkRoot.enabled
+                                      ? Qt.darker(Theme.accent, 1.2)
+                                      : (Theme.reduceTransparency || Theme.increaseContrast)
+                                        ? (Theme.dark ? Qt.rgba(1,1,1,0.55)
+                                                      : Qt.rgba(0,0,0,0.45))
+                                        : (Theme.dark ? Qt.rgba(1,1,1,0.32)
+                                                      : Qt.rgba(0,0,0,0.28))
+                        scale: checkRoot.pressedArmed && !Theme.reduceMotion
                                ? Theme.pressScale : 1
                         Behavior on color { ColorAnimation {
-                            duration: Theme.hoverMs } }
+                            duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
                         Behavior on scale { NumberAnimation {
-                            duration: Theme.pressMs
+                            duration: Theme.reduceMotion ? 0 : Theme.pressMs
                             easing.type: Easing.OutCubic } }
-                Text { anchors.centerIn: parent; text: "✓"; color: "white"
+                Text { anchors.centerIn: parent; text: "✓"
+                       color: checkRoot.enabled ? Theme.accentInk
+                                                : Theme.disabledText
                        font.family: Theme.font
                        opacity: checkRoot.checked ? 1 : 0
                        scale: checkRoot.checked || Theme.reduceMotion
                               ? 1 : 0.6
                        Behavior on opacity { NumberAnimation {
-                           duration: Theme.fadeMs } }
+                           duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.fadeMs } }
                        Behavior on scale { NumberAnimation {
-                           duration: Theme.springMs
+                           duration: Theme.reduceMotion ? 0 : Theme.springMs
                            easing.type: Easing.OutCubic } }
                        font.pixelSize: 13; font.weight: Font.Bold } }
-            Text { text: checkRoot.label; color: Theme.text
+            Text { id: checkLabel; text: checkRoot.label
+                   textFormat: Text.PlainText
+                   wrapMode: Text.WordWrap
+                   width: Math.min(implicitWidth,
+                                   win.contentW - 36
+                                   - (checkRoot.showHint
+                                      ? hintLabel.implicitWidth + 20 : 0))
+                   color: !checkRoot.enabled ? Theme.disabledText
+                          : Theme.text
+                   opacity: checkRoot.pressedArmed ? 0.7 : 1
                    anchors.verticalCenter: parent.verticalCenter
-                   font.family: Theme.font; font.pixelSize: 14 } }
+                   font.family: Theme.font; font.pixelSize: 14 }
+            Text { id: hintLabel; visible: checkRoot.showHint
+                   text: checkRoot.requiredHint
+                   textFormat: Text.PlainText
+                   color: Theme.muted
+                   anchors.verticalCenter: parent.verticalCenter
+                   font.family: Theme.font; font.pixelSize: 12 } }
         MouseArea { id: checkArea; anchors.fill: parent; hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: checkRoot.toggled(!checkRoot.checked) }
+                    enabled: checkRoot.enabled
+                    acceptedButtons: Qt.LeftButton
+                    cursorShape: Qt.ArrowCursor
+                    onWheel: wheel => { wheel.accepted = false }
+                    onClicked: {
+                        checkRoot.forceActiveFocus()
+                        // Double-click must not flip twice and flicker
+                        // Agree and Continue (F4).
+                        var now = Date.now()
+                        if (now - checkRoot.lastToggleMs < 300) return
+                        checkRoot.lastToggleMs = now
+                        checkRoot.toggle() } }
     }
 
     // ---- centred panel: opaque flat, NOT frosted glass ----
@@ -711,7 +979,25 @@ GlassWindow {
                 }
                 SearchField { width: parent.width
                     placeholder: qsTr("Search languages and regions…")
-                    onTextChanged: win.langQuery = text }
+                    accessibleName: qsTr("Search languages and regions")
+                    onTextChanged: { win.langQuery = text
+                                     langList.currentIndex =
+                                         langList.count > 0 ? 0 : -1 }
+                    onMoveRequested: delta => {
+                        if (langList.count > 0) {
+                            langList.currentIndex = Math.max(0, Math.min(
+                                langList.count - 1,
+                                (langList.currentIndex < 0 ? 0
+                                     : langList.currentIndex) + delta))
+                            langList.positionViewAtIndex(
+                                langList.currentIndex, ListView.Contain)
+                            langList.forceActiveFocus()
+                        }
+                    }
+                    onConfirmRequested: {
+                        win.selectCurrentLanguage()
+                        continueButton.forceActiveFocus()
+                    } }
                 Text { text: qsTr("%1 languages and regions — scroll or search")
                                  .arg(win.filteredLocales.length)
                        color: Theme.muted; font.family: Theme.font
@@ -725,14 +1011,40 @@ GlassWindow {
                         id: langList; anchors.fill: parent; clip: true
                         model: win.filteredLocales
                         boundsBehavior: Flickable.StopAtBounds
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.List
+                        Accessible.name: qsTr("Languages and regions")
+                        Keys.onSpacePressed: win.selectCurrentLanguage()
+                        Keys.onReturnPressed: {
+                            win.selectCurrentLanguage()
+                            continueButton.forceActiveFocus()
+                        }
+                        Keys.onEnterPressed: {
+                            win.selectCurrentLanguage()
+                            continueButton.forceActiveFocus()
+                        }
                         delegate: Rectangle {
                             required property var modelData
                             required property int index
                             width: langList.width; height: win.rowH
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: modelData.native + ", "
+                                             + modelData.english + ", "
+                                             + modelData.country
+                            Accessible.selected:
+                                win.language === modelData.code
+                            Accessible.onPressAction: {
+                                win.language = modelData.code
+                                win.languageLabel = modelData.english
+                                langList.currentIndex = index
+                            }
                             color: win.language === modelData.code
                                    ? Theme.selection
                                    : (langArea.containsMouse ? Theme.hover
                                                              : "transparent")
+                            border.width: ListView.isCurrentItem
+                                          && langList.activeFocus ? 2 : 0
+                            border.color: Theme.accent
                             opacity: langArea.pressed ? 0.75 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
@@ -780,6 +1092,7 @@ GlassWindow {
                                         onClicked: {
                                             win.language = modelData.code
                                             win.languageLabel = modelData.english
+                                            langList.currentIndex = index
                                         } }
                         }
                         Rectangle { anchors.right: parent.right
@@ -792,6 +1105,11 @@ GlassWindow {
                                     visible: langList.contentHeight > parent.height }
                     }
                     Text { anchors.centerIn: parent
+                           width: parent.width - win.inset * 2
+                           horizontalAlignment: Text.AlignHCenter
+                           wrapMode: Text.WordWrap
+                           elide: Text.ElideRight
+                           maximumLineCount: 3
                            visible: langList.count === 0
                            text: qsTr("No language matches “%1”").arg(win.langQuery)
                            color: Theme.muted; font.family: Theme.font
@@ -833,8 +1151,8 @@ GlassWindow {
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: 16; font.weight: Font.DemiBold }
                 GroupCard { width: parent.width; clip: true
-                            // fills stage: 136 card + label + check + gaps
-                            height: parent.height - 136 - 24 - 24
+                            // fills stage: 136 card + label + 32 check + gaps
+                            height: parent.height - 136 - 24 - 32
                                     - win.gap * 3
                     Flickable { anchors.fill: parent; anchors.margins: win.inset
                                 contentHeight: licenseText.height; clip: true
@@ -844,6 +1162,7 @@ GlassWindow {
                                font.pixelSize: 13; lineHeight: 1.4
                                text: qsTr("Vision OS is free and open-source software from Open Horizon Lab, provided under the GNU General Public License v3 or later, together with other open-source components under their own licences (full texts are included in the installed system).\n\nBy installing, you agree to those licences. The software is provided “as is”, without warranty of any kind. Installing will erase the disk you select — make a backup of anything you need first. Open Horizon Lab is not responsible for data loss.\n\nVision and Open Horizon Lab are trademarks of their owner. This software is not affiliated with Apple Inc.") } } }
                 Check { label: qsTr("I have read and agree to the Software License Agreement")
+                        requiredHint: qsTr("Required")
                         checked: win.agreed
                         onToggled: value => win.agreed = value }
             }
@@ -1190,26 +1509,71 @@ GlassWindow {
             Column { visible: win.step === 4; anchors.fill: parent; spacing: win.gap
                 SearchField { width: parent.width
                     placeholder: qsTr("Search time zones…")
-                    onTextChanged: win.tzQuery = text }
+                    accessibleName: qsTr("Search time zones")
+                    onTextChanged: { win.tzQuery = text
+                                     tzList.currentIndex =
+                                         tzList.count > 0 ? 0 : -1 }
+                    onMoveRequested: delta => {
+                        if (tzList.count > 0) {
+                            tzList.currentIndex = Math.max(0, Math.min(
+                                tzList.count - 1,
+                                (tzList.currentIndex < 0 ? 0
+                                     : tzList.currentIndex) + delta))
+                            tzList.positionViewAtIndex(
+                                tzList.currentIndex, ListView.Contain)
+                            tzList.forceActiveFocus()
+                        }
+                    }
+                    onConfirmRequested: {
+                        win.selectCurrentZone()
+                        continueButton.forceActiveFocus()
+                    } }
                 GroupCard { width: parent.width; clip: true
                             // stage minus search, label, chips, footer line
                             height: parent.height - 44 - 20 - 88 - 18
                                     - win.gap * 4
                     ListView { id: tzList; anchors.fill: parent; clip: true
                         model: win.filteredZones
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.List
+                        Accessible.name: qsTr("Time zones")
+                        Keys.onSpacePressed: win.selectCurrentZone()
+                        Keys.onReturnPressed: {
+                            win.selectCurrentZone()
+                            continueButton.forceActiveFocus()
+                        }
+                        Keys.onEnterPressed: {
+                            win.selectCurrentZone()
+                            continueButton.forceActiveFocus()
+                        }
                         delegate: Rectangle {
                             required property string modelData
+                            required property int index
                             width: tzList.width; height: 48
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name:
+                                modelData.split("_").join(" ")
+                            Accessible.selected:
+                                win.timezone === modelData
+                            Accessible.onPressAction: {
+                                win.timezone = modelData
+                                tzList.currentIndex = index
+                            }
                             color: win.timezone === modelData
                                    ? Theme.selection
                                    : (tzArea.containsMouse ? Theme.hover
                                                            : "transparent")
+                            border.width: ListView.isCurrentItem
+                                          && tzList.activeFocus ? 2 : 0
+                            border.color: Theme.accent
                             opacity: tzArea.pressed ? 0.75 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
                             Behavior on opacity { NumberAnimation {
                                 duration: Theme.pressMs } }
                             Text { x: win.inset
+                                   width: parent.width - win.inset * 2 - 40
+                                   elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: modelData.split("_").join(" ")
                                    color: Theme.text; font.family: Theme.font
@@ -1224,7 +1588,20 @@ GlassWindow {
                             MouseArea { id: tzArea; anchors.fill: parent
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                        onClicked: win.timezone = modelData } } } }
+                                        onClicked: {
+                                            win.timezone = modelData
+                                            tzList.currentIndex = index
+                                        } } } }
+                    Text { anchors.centerIn: parent
+                           width: parent.width - win.inset * 2
+                           horizontalAlignment: Text.AlignHCenter
+                           wrapMode: Text.WordWrap
+                           elide: Text.ElideRight
+                           maximumLineCount: 3
+                           visible: tzList.count === 0
+                           text: qsTr("No time zone matches “%1”").arg(win.tzQuery)
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 15 } }
                 Text { text: qsTr("Keyboard"); color: Theme.text
                        font.family: Theme.font; font.pixelSize: 16
                        font.weight: Font.DemiBold }
@@ -1515,7 +1892,8 @@ GlassWindow {
                      label: qsTr("Back")
                      visible: win.step > 0 && win.step < 6
                      onClicked: win.step-- }
-        PillButton { anchors.bottom: parent.bottom; anchors.right: parent.right
+        PillButton { id: continueButton
+                     anchors.bottom: parent.bottom; anchors.right: parent.right
                      anchors.bottomMargin: 28
                      anchors.rightMargin: (card.width - win.contentW) / 2
                      primary: true

@@ -43,11 +43,40 @@ Rectangle {
     // the avatar delegate below) + mirror read state.
     property string userHome: ""
     property bool mirrorFailed: false
+    property bool packagedFailed: false
+    // F8: home with spaces/#/% must not break the mirror URL.
+    function fileUrl(path) {
+        return "file://" + String(path).split("/")
+            .map(function (seg) { return encodeURIComponent(seg) })
+            .join("/")
+    }
     readonly property string background:
         userHome !== "" && !mirrorFailed
-            ? "file://" + userHome
-              + "/.local/share/GlassOS/wallpapers/lock-greeter"
+            ? fileUrl(userHome
+              + "/.local/share/GlassOS/wallpapers/lock-greeter")
             : packagedBackground
+    // F5: pre-session Reduce Motion signal (theme.conf
+    // reduceMotion=true, synced by whoever writes theme.conf;
+    // absent = motion as before). Gates entrance + shake.
+    readonly property bool reduceMotion:
+        !!(cfg && String(cfg.reduceMotion) === "true")
+    property bool capsLockOn: false
+    property string loginError: ""
+    property int selectedIndex: 0
+    readonly property int userCount: userRepeater.count
+    // F6: many accounts shrink to fit instead of running off
+    // both edges unreachable.
+    readonly property real avatarSize: userCount <= 1
+        ? Math.round(56 * u)
+        : Math.max(Math.round(28 * u), Math.min(Math.round(56 * u),
+            (width - 64 - (userCount - 1) * Math.round(16 * u))
+            / userCount))
+    function focusUser(i) {
+        if (busy || userCount === 0) return
+        var item = userRepeater.itemAt(
+            Math.max(0, Math.min(userCount - 1, i)))
+        if (item) { item.select(false); item.forceActiveFocus() }
+    }
     // Design unit (Pratik Dec 23: clock yellow + "not
     // optimized for my screen, looking so big" on 1440p).
     // The old u = height/540 scaled LINEARLY with physical
@@ -65,11 +94,15 @@ Rectangle {
     property string userName: ""
     property string displayName: ""
     property int sessionIndex: sessions ? sessions.lastIndex : 0
+    property bool sessionExactFound: false
+    property bool sessionFallbackFound: false
     property bool busy: false
 
     function submit() {
         if (root.busy || root.userName === "" || !root.dm) return
+        root.loginError = ""
         root.busy = true
+        busyTimer.restart()
         // Empty password is submitted too: the live account is
         // passwordless, and PAM — not this theme — decides.
         root.dm.login(root.userName, password.text, root.sessionIndex)
@@ -78,12 +111,26 @@ Rectangle {
     Connections {
         target: root.dm
         function onLoginFailed() {
+            busyTimer.stop()
             root.busy = false
             password.text = ""
-            shake.restart()
+            root.loginError = qsTr("Incorrect password")
+            if (!root.reduceMotion) shake.restart()
             password.forceActiveFocus()
         }
-        function onLoginSucceeded() { root.busy = false }
+        function onLoginSucceeded() {
+            busyTimer.stop(); root.busy = false
+        }
+    }
+
+    // F3: PAM that never signals must not stick busy forever.
+    Timer {
+        id: busyTimer; interval: 60000
+        onTriggered: {
+            root.busy = false
+            root.loginError = qsTr("Sign-in timed out. Try again.")
+            password.forceActiveFocus()
+        }
     }
 
     // Pick the Vision session when it exists (last-used is the
@@ -96,30 +143,57 @@ Rectangle {
             required property string name
             required property string file
             Component.onCompleted: {
-                if (file.indexOf("glass") >= 0
-                        || name.toLowerCase().indexOf("vision") >= 0)
+                // F4: exact Vision session (glass.desktop /
+                // Name=Vision) first, first match wins; a
+                // glass-*/vision* substring session is only a
+                // fallback and never overwrites the exact one.
+                // No picker (jo hai wahi kro).
+                var base = file.split("/").pop()
+                if (base === "glass.desktop" || name === "Vision") {
+                    if (!root.sessionExactFound) {
+                        root.sessionExactFound = true
+                        root.sessionIndex = index
+                    }
+                } else if (!root.sessionExactFound
+                        && !root.sessionFallbackFound
+                        && (file.indexOf("glass") >= 0
+                            || name.toLowerCase()
+                                .indexOf("vision") >= 0)) {
+                    root.sessionFallbackFound = true
                     root.sessionIndex = index
+                }
             }
         }
     }
 
+    Rectangle {
+        id: fallbackGradient
+        anchors.fill: parent
+        gradient: Gradient {
+            GradientStop { position: 0; color: "#1b2436" }
+            GradientStop { position: 1; color: "#0d0d0f" }
+        }
+    }
     Image {
         anchors.fill: parent
-        source: root.background.indexOf("/") === 0
-            ? "file://" + root.background : root.background
+        source: root.packagedFailed ? ""
+            : root.background.indexOf("/") === 0
+            ? root.fileUrl(root.background) : root.background
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         // Mirror missing/unreadable (never chosen, 0700 home):
         // fall back to the packaged picture, once.
         onStatusChanged: {
-            if (status === Image.Error && !root.mirrorFailed
-                    && root.userHome !== "")
+            if (status !== Image.Error) return
+            if (!root.mirrorFailed && root.userHome !== "")
                 root.mirrorFailed = true
+            else
+                root.packagedFailed = true
         }
         // Entrance settles from a slight zoom, like waking to
         // the lock screen (shell LockScreen heroIn).
         NumberAnimation on scale {
-            from: 1.04; to: 1.0; duration: 900
+            from: 1.04; to: 1.0; duration: root.reduceMotion ? 0 : 900
             easing.type: Easing.OutQuint; running: true
         }
     }
@@ -133,7 +207,7 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: 2
         NumberAnimation on opacity {
-            from: 0; to: 1; duration: 600
+            from: 0; to: 1; duration: root.reduceMotion ? 0 : 600
             easing.type: Easing.OutQuint; running: true
         }
         Text {
@@ -156,6 +230,8 @@ Rectangle {
             // no scrim/slab, pill untouched.
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.45)
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
         }
         Text {
             id: timeText
@@ -167,6 +243,9 @@ Rectangle {
             color: Qt.rgba(1, 1, 1, 0.55)
             style: Text.Outline
             styleColor: Qt.rgba(0, 0, 0, 0.20)
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text + " " + meridiem
+            property string meridiem: ""
         }
     }
     Timer {
@@ -174,7 +253,9 @@ Rectangle {
         triggeredOnStart: true
         onTriggered: {
             var now = new Date()
-            dateText.text = Qt.formatDateTime(now, "ddd d MMM")
+            dateText.text = Qt.locale().toString(now, "ddd d MMM")
+            timeText.meridiem = now.getHours() >= 12
+                ? qsTr("PM") : qsTr("AM")
             // 12-hour without AM/PM, as in f-0003 ("2:27"):
             // Qt's "h" is 0-23, so fold it by hand.
             var h = now.getHours() % 12
@@ -191,8 +272,11 @@ Rectangle {
         anchors.bottomMargin: Math.max(32, Math.min(64, parent.height * 0.045))
         anchors.horizontalCenter: parent.horizontalCenter
         spacing: Math.round(9 * root.u)
+        LayoutMirroring.enabled:
+            Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
         NumberAnimation on opacity {
-            from: 0; to: 1; duration: 600
+            from: 0; to: 1; duration: root.reduceMotion ? 0 : 600
             easing.type: Easing.OutQuint; running: true
         }
         transform: Translate { id: shakeOffset; x: 0 }
@@ -211,16 +295,34 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Math.round(16 * root.u)
             Repeater {
+                id: userRepeater
                 model: root.users
                 delegate: Item {
                     id: userItem
                     required property int index
                     required property string name
                     required property string realName
-                    width: Math.round(56 * root.u); height: Math.round(56 * root.u)
+                    width: root.avatarSize; height: root.avatarSize
+                    activeFocusOnTab: !root.busy
+                    Accessible.role: Accessible.Button
+                    Accessible.name: realName !== "" ? realName : name
+                    Accessible.checkable: true
+                    Accessible.checked: userItem.selected
+                    Accessible.onPressAction: userItem.select()
+                    Keys.onLeftPressed:
+                        root.focusUser(index
+                            - (LayoutMirroring.enabled ? -1 : 1))
+                    Keys.onRightPressed:
+                        root.focusUser(index
+                            + (LayoutMirroring.enabled ? -1 : 1))
+                    Keys.onReturnPressed: userItem.select()
+                    Keys.onSpacePressed: userItem.select()
                     readonly property bool selected:
                         root.userName === name
-                    function select() {
+                    function select(focusPassword) {
+                        if (root.busy) return
+                        root.selectedIndex = index
+                        root.loginError = ""
                         root.userName = name
                         root.displayName = realName !== "" ? realName : name
                         // This user's lock-picture mirror (SDDM
@@ -230,8 +332,10 @@ Rectangle {
                                   && model) ? model.homeDir : ""
                         root.userHome = hd ? String(hd) : ""
                         root.mirrorFailed = false
+                        root.packagedFailed = false
                         password.text = ""
-                        password.forceActiveFocus()
+                        if (focusPassword !== false)
+                            password.forceActiveFocus()
                     }
                     Component.onCompleted: {
                         var last = root.users ? root.users.lastIndex : 0
@@ -242,8 +346,13 @@ Rectangle {
                         anchors.fill: parent
                         radius: width / 2
                         color: Qt.rgba(0.32, 0.32, 0.34, 0.85)
-                        border.width: userItem.selected ? 2 : 0
-                        border.color: Qt.rgba(1, 1, 1, 0.85)
+                        scale: avatarArea.pressed && !root.reduceMotion
+                            ? 0.96 : 1
+                        border.width: userItem.selected
+                            || userItem.activeFocus
+                            || avatarArea.containsMouse ? 2 : 0
+                        border.color: Qt.rgba(1, 1, 1,
+                            userItem.activeFocus ? 1 : 0.85)
                         // Grey person silhouette, as in f-0003,
                         // clipped to the disc (Canvas clip path:
                         // Rectangle clip is rectangular).
@@ -268,8 +377,31 @@ Rectangle {
                             }
                         }
                     }
+                    Text {
+                        id: hoverName
+                        visible: (avatarArea.containsMouse
+                            || userItem.activeFocus)
+                            && !userItem.selected
+                        anchors.top: parent.bottom
+                        anchors.topMargin: 2
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.round(96 * root.u)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: realName !== "" ? realName : name
+                        font.family: "Inter"
+                        font.pixelSize: Math.round(12 * root.u)
+                        color: "white"
+                        style: Text.Outline
+                        styleColor: Qt.rgba(0, 0, 0, 0.45)
+                        Accessible.ignored: true
+                    }
                     MouseArea {
+                        id: avatarArea
                         anchors.fill: parent
+                        hoverEnabled: true
+                        enabled: !root.busy
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: userItem.select()
                     }
                 }
@@ -278,7 +410,15 @@ Rectangle {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: root.displayName
+            width: Math.min(Math.round(420 * root.u),
+                            root.width - 32)
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            text: root.userCount === 0
+                ? qsTr("No user accounts available")
+                : root.displayName
+            Accessible.role: Accessible.StaticText
+            Accessible.name: text
             font.family: "Inter"
             font.pixelSize: Math.round(14 * root.u)
             font.weight: Font.DemiBold
@@ -295,16 +435,27 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.round(230 * root.u); height: Math.round(36 * root.u)
             radius: height / 2
+            visible: root.userName !== ""
             color: Qt.rgba(0.07, 0.07, 0.13, 0.42)
             border.width: 1
-            border.color: Qt.rgba(1, 1, 1, 0.28)
+            border.color: Qt.rgba(1, 1, 1,
+                password.activeFocus || pillHover.hovered
+                ? 0.55 : 0.28)
+            HoverHandler {
+                id: pillHover
+                cursorShape: Qt.IBeamCursor
+            }
             Text {
                 anchors.centerIn: parent
                 visible: password.text === ""
-                text: qsTr("Enter Password")
+                text: root.busy ? qsTr("Verifying\u2026")
+                    : qsTr("Enter Password")
                 font.family: "Inter"
                 font.pixelSize: Math.round(13.5 * root.u)
-                color: Qt.rgba(1, 1, 1, 0.72)
+                color: Qt.rgba(1, 1, 1, 0.88)
+                style: Text.Outline
+                styleColor: Qt.rgba(0, 0, 0, 0.35)
+                Accessible.ignored: true
             }
             TextInput {
                 id: password
@@ -318,14 +469,90 @@ Rectangle {
                 font.family: "Inter"
                 font.pixelSize: Math.round(13.5 * root.u)
                 color: "white"
+                clip: true
+                selectByMouse: true
+                maximumLength: 256
+                activeFocusOnTab: true
+                Accessible.role: Accessible.EditableText
+                Accessible.name: qsTr("Password")
+                Accessible.description: root.busy
+                    ? qsTr("Verifying")
+                    : qsTr("Enter password, then Return")
                 enabled: !root.busy
                 focus: true
                 onAccepted: root.submit()
+                onTextChanged: root.loginError = ""
+                Keys.onEscapePressed: {
+                    if (!root.busy) {
+                        password.text = ""
+                        root.focusUser(root.selectedIndex)
+                    }
+                }
+                Keys.onPressed: function (event) {
+                    // F5 Caps Lock typing inference, LockScreen
+                    // parity (no LED readable pre-session).
+                    if (event.key === Qt.Key_CapsLock) {
+                        root.capsLockOn = !root.capsLockOn
+                    } else if (event.text.length === 1) {
+                        var ch = event.text
+                        var upper = ch.toUpperCase()
+                        var lower = ch.toLowerCase()
+                        if (upper !== lower) {
+                            var shifted = (event.modifiers
+                                & Qt.ShiftModifier) !== 0
+                            root.capsLockOn =
+                                (ch === upper) !== shifted
+                        }
+                    }
+                }
                 Component.onCompleted: forceActiveFocus()
             }
-            MouseArea {
-                anchors.fill: parent
-                onClicked: password.forceActiveFocus()
+            Row {
+                id: busyDots
+                visible: root.busy
+                anchors.right: parent.right
+                anchors.rightMargin: Math.round(14 * root.u)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Repeater {
+                    model: 3
+                    delegate: Rectangle {
+                        required property int index
+                        width: 4; height: 4; radius: 2
+                        color: "white"
+                        SequentialAnimation on opacity {
+                            running: root.busy && !root.reduceMotion
+                            loops: Animation.Infinite
+                            PauseAnimation { duration: index * 160 }
+                            NumberAnimation { from: 0.25; to: 1
+                                duration: 320 }
+                            NumberAnimation { from: 1; to: 0.25
+                                duration: 320 }
+                        }
+                    }
+                }
+            }
+        }
+        // F3/F5 fixed slot: error / Caps Lock, no layout shift.
+        Item {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(Math.round(420 * root.u), root.width - 32)
+            height: Math.round(22 * root.u)
+            Text {
+                anchors.centerIn: parent
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                visible: root.loginError !== "" || root.capsLockOn
+                text: root.loginError !== "" ? root.loginError
+                    : qsTr("Caps Lock is on")
+                font.family: "Inter"
+                font.pixelSize: Math.round(12.5 * root.u)
+                color: Qt.rgba(1, 0.72, 0.35, 1)
+                style: Text.Outline
+                styleColor: Qt.rgba(0, 0, 0, 0.55)
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
             }
         }
     }

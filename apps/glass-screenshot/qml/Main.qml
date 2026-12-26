@@ -3,6 +3,9 @@ import QtQuick.Window
 import QtQuick.Dialogs
 import GlassUI
 import GlassScreenshot
+// Security batch841: capture/file/folder names and status are
+// plain text, never AutoText markup (recent names are on-disk
+// filenames listed automatically on open).
 // Screenshot — Spectacle's options and animation in Vision design
 // (Pratik Dec 23): clicking the app opens a fullscreen transparent
 // overlay over the REAL screen (dim fades in, pill slides up) with
@@ -381,10 +384,10 @@ GlassWindow {
                         onZoomClicked: win.toggleMaximised() }
         Column { anchors.left: parent.left; anchors.leftMargin: 106
                  anchors.verticalCenter: parent.verticalCenter; spacing: 0
-            Text { text: qsTr("Screenshot"); color: Theme.text
+            Text { textFormat: Text.PlainText; text: qsTr("Screenshot"); color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold }
-            Text { visible: Shot.lastFile.length > 0
+            Text { textFormat: Text.PlainText; visible: Shot.lastFile.length > 0
                    text: Shot.lastName + " · " + Shot.lastInfo
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
@@ -431,7 +434,7 @@ GlassWindow {
                                      : optionsPopover.openAt(optionsButton) }
           }
         }
-        Text { width: parent.width; elide: Text.ElideRight
+        Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                visible: text.length > 0
                color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -496,7 +499,7 @@ GlassWindow {
                         radius: 46; visible: Shot.busy && win.countdown > 0
                         color: Theme.panelColor
                         border.width: 1; border.color: Theme.hairline
-                Text { id: countdownNum
+                Text { textFormat: Text.PlainText; id: countdownNum
                        anchors.centerIn: parent; text: win.countdown
                        Accessible.role: Accessible.AlertMessage // Accessible.Alert is QAccessible::Event, not a Role (sets MenuBar)
                        Accessible.name: win.countdown === 1
@@ -778,7 +781,7 @@ GlassWindow {
                             width: cropSizeText.implicitWidth + 16
                             height: 22; radius: 11
                             color: Qt.rgba(0, 0, 0, 0.62)
-                    Text { id: cropSizeText; anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; id: cropSizeText; anchors.centerIn: parent
                            color: "white"; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: shotImg.sourceSize.width > 0
@@ -968,7 +971,7 @@ GlassWindow {
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                    Theme.accent.b, 0.14)
                     border.color: Theme.accentText; border.width: 2
-                    Text { anchors.centerIn: parent
+                    Text { textFormat: Text.PlainText; anchors.centerIn: parent
                            text: qsTr("Drop to annotate this image")
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3
@@ -1102,7 +1105,7 @@ GlassWindow {
             Item { width: parent.width; height: 36
             Row { anchors.left: parent.left; spacing: 8
                   anchors.verticalCenter: parent.verticalCenter
-                Text { text: qsTr("Recent Captures"); color: Theme.text
+                Text { textFormat: Text.PlainText; text: qsTr("Recent Captures"); color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
@@ -1122,7 +1125,7 @@ GlassWindow {
                                       enabled: openField.text.length > 0
                                       onClicked: Shot.openExisting(openField.text) } } }
             }
-            Text { visible: Shot.recents.length === 0
+            Text { textFormat: Text.PlainText; visible: Shot.recents.length === 0
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -1247,11 +1250,11 @@ GlassWindow {
                                         } else Shot.openExisting(
                                             recent.modelData.path)
                                     } } }
-                    Text { width: parent.width; elide: Text.ElideMiddle
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideMiddle
                            text: recent.modelData.name; color: Theme.text
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead }
-                    Text { width: parent.width; elide: Text.ElideRight
+                    Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                            text: recent.modelData.modifiedText + " · "
                                  + recent.modelData.sizeText
                            color: Theme.muted; font.family: Theme.font
@@ -1384,7 +1387,7 @@ GlassWindow {
                     radius: 16; opacity: overlay.anim
                     color: Theme.sidebarGlass
                     border.color: Theme.hairline; border.width: 1
-            Text { id: hintText; anchors.centerIn: parent
+            Text { textFormat: Text.PlainText; id: hintText; anchors.centerIn: parent
                    width: parent.width - 28; elide: Text.ElideRight
                    horizontalAlignment: Text.AlignHCenter
                    Accessible.role: Accessible.StaticText
@@ -1454,7 +1457,7 @@ GlassWindow {
                     contentHeight: optionsCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
         Column { id: optionsCol; width: parent.width; spacing: 4
-            Text { text: qsTr("Save to"); color: Theme.muted
+            Text { textFormat: Text.PlainText; text: qsTr("Save to"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }
             Repeater { model: Shot.locations
@@ -1485,7 +1488,7 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter
                            name: "check"; width: 14; height: 14
                            color: Theme.accentText }
-                    Text { id: locLabel
+                    Text { textFormat: Text.PlainText; id: locLabel
                            anchors.left: parent.left; anchors.leftMargin: 30
                            anchors.right: parent.right
                            anchors.rightMargin: 8
@@ -1517,7 +1520,7 @@ GlassWindow {
                                                : "transparent"
                 Behavior on color { ColorAnimation {
                     duration: Theme.fadeMs } }
-                Text { anchors.left: parent.left; anchors.leftMargin: 30
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 30
                        anchors.right: otherDir.left
                        anchors.rightMargin: 8
                        elide: Text.ElideRight
@@ -1525,7 +1528,7 @@ GlassWindow {
                        text: qsTr("Other Folder…"); color: Theme.text
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
-                Text { id: otherDir
+                Text { textFormat: Text.PlainText; id: otherDir
                        anchors.right: parent.right; anchors.rightMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        width: Math.min(implicitWidth, 150)
@@ -1569,7 +1572,7 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter
                            name: "check"; width: 14; height: 14
                            color: Theme.accentText }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 30
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 30
                            anchors.verticalCenter: parent.verticalCenter
                            text: timerRow.modelData.label; color: Theme.text
                            font.family: Theme.font
@@ -1580,7 +1583,7 @@ GlassWindow {
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             Item { width: parent.width; height: 38
-                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Include Mouse Pointer")
                        color: Theme.text; font.family: Theme.font
@@ -1592,7 +1595,7 @@ GlassWindow {
                               on: Shot.includePointer
                               onToggled: v => Shot.setIncludePointer(v) } }
             Item { width: parent.width; height: 38
-                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Copy after capture")
                        color: Theme.text; font.family: Theme.font
@@ -1604,7 +1607,7 @@ GlassWindow {
                               on: Shot.copyAfter
                               onToggled: v => Shot.setCopyAfter(v) } }
             Item { width: parent.width; height: 38
-                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Wait for a Click")
                        color: Theme.text; font.family: Theme.font
@@ -1617,7 +1620,7 @@ GlassWindow {
                               onToggled: v => Shot.setOnClick(v) } }
             Item { width: parent.width; height: 38
                    visible: win.mode === "window" || win.mode === "cursor"
-                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Include Window Decorations")
                        color: Theme.text; font.family: Theme.font
@@ -1630,7 +1633,7 @@ GlassWindow {
                               onToggled: v => Shot.setIncludeDecorations(v) } }
             Item { width: parent.width; height: 38
                    visible: win.mode === "window" || win.mode === "cursor"
-                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Include Pop-up Parents")
                        color: Theme.text; font.family: Theme.font
@@ -1641,7 +1644,7 @@ GlassWindow {
                               label: qsTr("Include Pop-up Parents")
                               on: Shot.includePopupParents
                               onToggled: v => Shot.setIncludePopupParents(v) } }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                    leftPadding: 8; rightPadding: 8
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
@@ -1678,7 +1681,7 @@ GlassWindow {
                     fillMode: Image.PreserveAspectCrop
                     source: Theme.fileUrl(Shot.lastFile)
                     asynchronous: true }
-            Text { width: parent.width; elide: Text.ElideMiddle
+            Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideMiddle
                    text: Shot.lastName; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.subhead } }
         MouseArea { anchors.fill: parent
@@ -1696,7 +1699,7 @@ GlassWindow {
                color: Shot.isError ? Theme.dangerFill : "#46b96a"
                border.width: 1; border.color: Theme.hairline
                Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
-        Text { anchors.left: statusDot.right; anchors.leftMargin: 8
+        Text { textFormat: Text.PlainText; anchors.left: statusDot.right; anchors.leftMargin: 8
                anchors.right: parent.right; anchors.rightMargin: 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight; text: Shot.status

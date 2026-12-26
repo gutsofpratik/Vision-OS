@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QMimeData>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QClipboard>
@@ -521,7 +522,27 @@ void NotificationServer::copyCode(const QString& code,
                                   bool clearAfterUse) {
     QClipboard* clip = QGuiApplication::clipboard();
     if (!clip || code.isEmpty()) return;
-    clip->setText(code);
+    // Security batch801: plain-text copy left the verification
+    // code unmarked, so clipboard managers archived it
+    // verbatim (and under the Keep policy the shell's own
+    // persistent Search history did too) -- the 30s
+    // delete-after-use clear removes the clipboard copy,
+    // never the archived one. Batch616 taught the shell
+    // consumer to honour concealed markers and batch716
+    // fixed the Wi-Fi PSK producer; attach the same marker
+    // set here. The plain text stays for the paste target.
+    auto* mime = new QMimeData;
+    mime->setText(code);
+    mime->setData(QStringLiteral(
+                      "application/x-kde-passwordManagerHint"),
+                  QByteArrayLiteral("secret"));
+    mime->setData(QStringLiteral(
+                      "org.nspasteboard.ConcealedType"),
+                  QByteArray());
+    mime->setData(QStringLiteral(
+                      "application/x-vision-concealed"),
+                  QByteArrayLiteral("1"));
+    clip->setMimeData(mime);
     m_copiedCode = clearAfterUse ? code : QString();
     if (clearAfterUse) m_codeClearTimer.start();
     else m_codeClearTimer.stop();

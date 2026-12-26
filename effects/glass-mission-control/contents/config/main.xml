@@ -25,5 +25,26 @@
         <entry name="AnimationDuration" type="Int">
             <default>240</default>
         </entry>
+        <!-- Appearance synced by the shell before invoking, same
+             contract as WallpaperPath (batch817): Dark/Light,
+             Clear/Tinted glass alpha (0.2 Clear, 0.78 Tinted),
+             and the accessibility flags, so Mission Control
+             material matches the shell instead of always painting
+             a dark dashboard. -->
+        <entry name="DarkAppearance" type="Bool">
+            <default>true</default>
+        </entry>
+        <entry name="GlassAlpha" type="Double">
+            <default>0.2</default>
+        </entry>
+        <entry name="ReduceTransparency" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="IncreaseContrast" type="Bool">
+            <default>false</default>
+        </entry>
+        <entry name="ReduceMotion" type="Bool">
+            <default>false</default>
+        </entry>
     </group>
 </kcfg>

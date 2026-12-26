@@ -22,6 +22,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QClipboard>
+#include <QMimeData>
 #include <QGuiApplication>
 #include <QSet>
 #include <QSettings>
@@ -1795,11 +1796,33 @@ int main(int argc, char** argv) {
         b.copyText(QStringLiteral("our own copy"));
         app.processEvents();
         check(seen == 1, "clipboard watch ignores own copy");
+        // Security batch806: concealed copies (password manager /
+        // Wi-Fi PSK / OTP markers) must never be ingested by the
+        // watch -- QML loads the text as source, run() can send
+        // it to the online service and historyTimer persists it.
+        for (const char* fmt : {"application/x-kde-passwordManagerHint",
+                                "x-kde-passwordManagerHint",
+                                "org.nspasteboard.ConcealedType",
+                                "org.nspasteboard.TransientType",
+                                "application/x-vision-concealed"}) {
+            auto* mime = new QMimeData;
+            mime->setText(QStringLiteral("vault-secret-806"));
+            mime->setData(QString::fromLatin1(fmt), QByteArray("secret"));
+            QGuiApplication::clipboard()->setMimeData(mime);
+            app.processEvents();
+            check(seen == 1,
+                  "clipboard watch ignores concealed copy");
+        }
+        QGuiApplication::clipboard()->setText(
+            QStringLiteral("external copy plain"));
+        app.processEvents();
+        check(seen == 2 && lastSeen == "external copy plain",
+              "clipboard watch still reports plain copy after concealed");
         b.setClipboardWatch(false);
         QGuiApplication::clipboard()->setText(
             QStringLiteral("external copy two"));
         app.processEvents();
-        check(seen == 1 && !b.clipboardWatch(),
+        check(seen == 2 && !b.clipboardWatch(),
               "clipboard watch off is silent");
     }
 

@@ -27,6 +27,8 @@ namespace VisionGlass
 
 class Decoration;
 
+struct CornerRadii { qreal tl, tr, br, bl; };
+
 class Button : public KDecoration3::DecorationButton
 {
     Q_OBJECT
@@ -57,6 +59,7 @@ private:
     void reloadAppearance();
     void relayout();
     void refreshButtons();
+    void applyOutline(const CornerRadii &r);
     QColor titleBarColor() const;
     QColor captionColor() const;
     std::shared_ptr<KDecoration3::DecorationShadow> shadowFor(bool active) const;

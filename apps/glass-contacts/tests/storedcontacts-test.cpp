@@ -187,6 +187,39 @@ int main(int argc, char* argv[]) {
         check(b.contacts().isEmpty(), "remove created contact works");
     }
 
+    // Backend batch813: phone search must ignore formatting.
+    // A number saved as "+91 98765 43210" / "+1 (555) 010-1234"
+    // was unfindable by the plain digits people actually type
+    // ("9876543210", "5550101234"), and a plain-stored number was
+    // unfindable by its formatted spelling.
+    seed("[]");
+    {
+        ContactsBackend b;
+        b.saveContact("", "Priya", "", "+91 98765 43210", "", "");
+        b.saveContact("", "Sam", "", "+1 (555) 010-1234", "", "");
+        b.saveContact("", "Plain", "", "08047191234", "", "");
+        b.saveContact("", "Other", "", "+44 20 7946 0958", "", "");
+        check(b.search("9876543210").size() == 1
+                  && byName(b.search("9876543210"), "Priya").value("name") == "Priya",
+              "plain digits find space-formatted phone");
+        check(b.search("5550101234").size() == 1
+                  && byName(b.search("5550101234"), "Sam").value("name") == "Sam",
+              "plain digits find parenthesised phone");
+        check(b.search("(080) 4719-1234").size() == 1
+                  && byName(b.search("(080) 4719-1234"), "Plain").value("name") == "Plain",
+              "formatted query finds plain-stored phone");
+        check(b.search("+91 98765").size() == 1,
+              "partial formatted phone still matches");
+        check(b.search("98765 43210").size() == 1,
+              "regrouped phone digits match");
+        check(b.search(QString::fromUtf8("९८७६५४३२१०")).size() == 1,
+              "Devanagari digits find ASCII phone");
+        check(b.search("1234567890").isEmpty(),
+              "absent digit sequence matches nobody");
+        check(b.search("Priya").size() == 1 && b.search("zzz").isEmpty(),
+              "name search unchanged by phone matching");
+    }
+
     // FIFO store must not block the constructor (last: red hangs).
     QFile::remove(storePath());
     ::mkfifo(QFile::encodeName(storePath()).constData(), 0600);

@@ -112,14 +112,86 @@ inline quint32 be32(const QByteArray& b, int off) {
         | quint32(quint8(b[off + 2])) << 8 | quint32(quint8(b[off + 3]));
 }
 
-// ELF e_machine vs host. Returns "" when compatible/unknown.
-inline QString elfArchBlocker(const QByteArray& head, const QString& host) {
-    const quint16 m = le16(head, 18); // 62=x86_64, 183=aarch64, 3=i386
-    if (m == 183 && host != QLatin1String("aarch64"))
-        return QStringLiteral("Built for ARM64 (aarch64); this machine is %1 — it cannot run here.").arg(host);
-    if (m == 62 && host == QLatin1String("aarch64"))
-        return QStringLiteral("Built for x86_64; this machine is aarch64 — it cannot run here.");
-    return QString();
+// ELF identity vs host (batch803). The old check knew only the
+// x86_64/aarch64 pair, so a RISC-V, LoongArch, PPC64, s390, MIPS
+// or 32-bit ARM binary scored as a native program on x86_64 and
+// routed to direct launch, where exec can only fail -- and so did
+// an ET_REL object file or ET_CORE dump of the right machine, and
+// a bare 4-byte ELF magic with no header behind it. Judge the
+// whole identity the header carries: class, data encoding (the
+// e_type/e_machine fields are in that encoding, so a big-endian
+// header must not be read little-endian), executable type, and
+// machine against the host's runnable set (32-bit x86 on x86_64
+// and 32-bit ARM on aarch64 included). Returns {text, code} for a
+// refusal, {"", ""} only for an executable this host can exec.
+inline QPair<QString, QString> elfArchBlocker(const QByteArray& head,
+                                              const QString& host) {
+    auto refuse = [](const char* c, const QString& text) {
+        return qMakePair(text, QLatin1String(c));
+    };
+    if (head.size() < 20)
+        return refuse("signature-mismatch",
+                      QStringLiteral("The ELF header is truncated, so "
+                                     "there is no program here to run."));
+    const quint8 elfClass = quint8(head[4]); // 1=32-bit, 2=64-bit
+    const quint8 encoding = quint8(head[5]); // 1=LE, 2=BE
+    if ((elfClass != 1 && elfClass != 2)
+            || (encoding != 1 && encoding != 2))
+        return refuse("signature-mismatch",
+                      QStringLiteral("The ELF header's class/encoding "
+                                     "bytes are not valid, so this is "
+                                     "not a runnable program."));
+    auto u16 = [&head, encoding](int off) {
+        const quint16 lo = quint8(head[off]);
+        const quint16 hi = quint8(head[off + 1]);
+        return encoding == 1 ? quint16(lo | hi << 8)
+                             : quint16(hi | lo << 8);
+    };
+    const quint16 type = u16(16);    // e_type
+    const quint16 machine = u16(18); // e_machine
+    if (type != 2 && type != 3) // ET_EXEC / ET_DYN (PIE) only
+        return refuse("not-executable",
+                      QStringLiteral("This ELF is %1, not an executable "
+                                     "program — there is nothing to launch.")
+                          .arg(type == 1 ? QStringLiteral("a relocatable object file")
+                               : type == 4 ? QStringLiteral("a core dump")
+                                           : QStringLiteral("not an executable type")));
+    struct Machine { quint16 id; const char* name; };
+    static const Machine kMachines[] = {
+        {3, "32-bit x86"}, {62, "x86_64"}, {40, "32-bit ARM"},
+        {183, "ARM64 (aarch64)"}, {243, "RISC-V"}, {258, "LoongArch"},
+        {20, "PowerPC"}, {21, "PowerPC64"}, {22, "s390"},
+        {8, "MIPS"}, {94, "Xtensa"}, {195, "ARCv2"}, {252, "C-SKY"},
+    };
+    const char* machineName = nullptr;
+    for (const Machine& m : kMachines)
+        if (m.id == machine) machineName = m.name;
+    // Machines each host can exec natively (little-endian hosts:
+    // a big-endian encoding of one of these is a different,
+    // non-runnable variant, never a spelling of the same binary).
+    const bool runnable =
+        (host == QLatin1String("x86_64") && (machine == 62 || machine == 3))
+        || (host == QLatin1String("aarch64") && (machine == 183 || machine == 40))
+        || (host == QLatin1String("riscv64") && machine == 243)
+        || (host == QLatin1String("loongarch64") && machine == 258)
+        || (host == QLatin1String("i386") && machine == 3)
+        || (host == QLatin1String("i686") && machine == 3);
+    if (runnable && encoding == 1) return {};
+    if (runnable)
+        return refuse("wrong-arch",
+                      QStringLiteral("Built for big-endian %1; this machine "
+                                     "is %2 — it cannot run here.")
+                          .arg(QLatin1String(machineName), host));
+    if (machineName)
+        return refuse("wrong-arch",
+                      QStringLiteral("Built for %1; this machine is %2 — "
+                                     "it cannot run here.")
+                          .arg(QLatin1String(machineName), host));
+    return refuse("wrong-arch",
+                  QStringLiteral("Built for an unsupported CPU "
+                                 "(e_machine=%1); this machine is %2 — "
+                                 "it cannot run here.")
+                      .arg(machine).arg(host));
 }
 // PE machine type via e_lfanew. 0x8664=x64, 0x14c=x86, 0xaa64=ARM64.
 inline quint16 peMachine(const QByteArray& head) {
@@ -140,6 +212,56 @@ inline bool isMachO(const QByteArray& head) {
         return n >= 1 && n <= 20;
     }
     return false;
+}
+
+// Security batch816: a .flatpakref is untrusted input that
+// names BOTH the app and the remote it installs from.
+// `flatpak install --noninteractive <ref>` adds that remote
+// (future updates come from it) and never shows the app's
+// sandbox permissions, so the verdict must parse Name/Url
+// out of the file itself: a ref with no usable Name/Url, a
+// path-like Name, embedded credentials, or a plain-http
+// remote (localhost excepted, same rule as addRemote) is
+// refused, and a valid ref's verdict names the real app +
+// remote instead of rating the file name 95/Excellent.
+inline QString flatpakRefValue(const QByteArray& head, const char* key) {
+    const QString text = QString::fromUtf8(head);
+    const QString prefix = QLatin1String(key) + QLatin1Char('=');
+    for (const QString& raw : text.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(prefix))
+            return line.mid(prefix.size()).trimmed();
+    }
+    return QString();
+}
+inline bool validFlatpakRefName(const QString& name) {
+    if (name.size() < 3 || name.size() > 255
+        || !name.contains(QLatin1Char('.'))
+        || name.startsWith(QLatin1Char('.'))
+        || name.endsWith(QLatin1Char('.')))
+        return false;
+    for (const QChar c : name)
+        if (!c.isLetterOrNumber() && c != QLatin1Char('.')
+            && c != QLatin1Char('_') && c != QLatin1Char('-'))
+            return false;
+    return true;
+}
+inline bool validFlatpakRefUrl(const QString& url) {
+    const bool https = url.startsWith(QStringLiteral("https://"));
+    const bool localHttp = url.startsWith(QStringLiteral("http://localhost"))
+        && (url.size() == 16 || url.at(16) == QLatin1Char('/')
+            || url.at(16) == QLatin1Char(':'));
+    if (!https && !localHttp) return false;
+    const QString authority = url.mid(url.indexOf(QStringLiteral("://")) + 3)
+                                  .split(QLatin1Char('/')).first();
+    if (authority.isEmpty() || authority.contains(QLatin1Char('@')))
+        return false;
+    for (const QChar c : url)
+        if (c.isSpace() || c.category() == QChar::Other_Control
+            || c == QLatin1Char('"') || c == QLatin1Char('<')
+            || c == QLatin1Char('>'))
+            return false;
+    return true;
 }
 
 inline Verdict analyse(const Input& in) {
@@ -192,27 +314,52 @@ inline Verdict analyse(const Input& in) {
         v.alternative = QStringLiteral("Prefer the same app from the Arch repos or Flatpak when it exists there.");
     } else if (ext == QLatin1String("flatpakref") || ext == QLatin1String("flatpak")) {
         const bool isRef = ext == QLatin1String("flatpakref");
+        const QString refName = isRef
+            ? flatpakRefValue(in.head, "Name") : QString();
+        const QString refUrl = isRef
+            ? flatpakRefValue(in.head, "Url") : QString();
         if (isRef && !in.head.contains("[Flatpak Ref]")) {
             misnamed(QStringLiteral("Linux"), ext, QStringLiteral("a Flatpak reference"));
-        } else {
-            base(QStringLiteral("Linux"), ext, isRef ? 95 : 90,
-                 isRef ? QStringLiteral("Flatpak reference (signed remote install)")
-                       : QStringLiteral("Flatpak bundle (offline install)"));
+        } else if (isRef && (!validFlatpakRefName(refName)
+                             || !validFlatpakRefUrl(refUrl))) {
+            // batch816: header alone proves nothing -- without a
+            // plain app id and an https remote there is nothing
+            // verifiable to install, whatever the file is named.
+            base(QStringLiteral("Linux"), ext, 5,
+                 QStringLiteral("Extension only — contents unverified"));
+            v.routable = false; v.route = QStringLiteral("—");
+            v.verdict = QStringLiteral("Blocked: not a usable Flatpak reference");
+            block(QStringLiteral("blocker"), QStringLiteral("flatpakref-invalid"),
+                  QStringLiteral("A .flatpakref must name a plain app id (Name=) and an https remote (Url=, http only for localhost) with no embedded credentials. This file does not, so nothing is installed from it."));
+            v.alternative = QStringLiteral("Get the reference from the app's publisher, or add a source you trust and install from Discover.");
+        } else if (isRef) {
+            base(QStringLiteral("Linux"), ext, 70,
+                 QStringLiteral("Flatpak reference (app + remote named in the file)"));
             v.tool = QStringLiteral("flatpak"); v.routable = true;
-            v.verdict = QStringLiteral("Install via Flatpak (dry-run first)");
+            v.verdict = QStringLiteral("Install %1 from %2 via Flatpak")
+                            .arg(refName, refUrl);
             v.route = QStringLiteral("flatpak install --user <file>");
-            block(QStringLiteral("info"), QStringLiteral("sandbox-permissions"),
-                  QStringLiteral("Sandbox permissions are shown before install; a .flatpakref also needs its remote reachable over the network."));
+            block(QStringLiteral("warning"), QStringLiteral("flatpakref-remote"),
+                  QStringLiteral("This reference file names app %1 and remote %2. Installing adds that remote, so future updates for this app come from it, and the app's sandbox permissions are whatever that remote's build declares — they are not shown here. Only install if you trust that remote, not just the file name.")
+                      .arg(refName, refUrl));
+        } else {
+            base(QStringLiteral("Linux"), ext, 90,
+                 QStringLiteral("Flatpak bundle (offline install)"));
+            v.tool = QStringLiteral("flatpak"); v.routable = true;
+            v.verdict = QStringLiteral("Install via Flatpak");
+            v.route = QStringLiteral("flatpak install --user <file>");
+            block(QStringLiteral("warning"), QStringLiteral("sandbox-permissions"),
+                  QStringLiteral("The app's sandbox permissions are declared inside the bundle and are not shown here; only install bundles from a publisher you trust."));
         }
     } else if (ext == QLatin1String("appimage")) {
         if (!startsWith(in.head, "\x7f" "ELF", 4)) {
             misnamed(QStringLiteral("Linux"), ext, QStringLiteral("an AppImage"));
-        } else if (const QString arch = elfArchBlocker(in.head, in.hostArch); !arch.isEmpty()) {
+        } else if (const auto [arch, elfCode] = elfArchBlocker(in.head, in.hostArch); !arch.isEmpty()) {
             base(QStringLiteral("Linux"), ext, 85, QStringLiteral("AppImage (single-file Linux app)"));
-            adjust(-80, QStringLiteral("Wrong CPU architecture"));
+            adjust(-80, QStringLiteral("Not runnable on this machine"));
             v.routable = false; v.route = QStringLiteral("—");
-            v.verdict = QStringLiteral("Blocked: AppImage built for another CPU");
-            block(QStringLiteral("blocker"), QStringLiteral("wrong-arch"), arch);
+            v.verdict = QStringLiteral("Blocked: AppImage cannot run on this machine");
+            block(QStringLiteral("blocker"), elfCode, arch);
             v.alternative = QStringLiteral("Download the %1 build, or the Flatpak/Arch version.").arg(in.hostArch);
         } else {
             base(QStringLiteral("Linux"), ext, 85, QStringLiteral("AppImage (single-file Linux app)"));
@@ -378,13 +525,13 @@ inline Verdict analyse(const Input& in) {
               QStringLiteral("Darling is experimental, AUR-only and not in the ISO. Simple CLI tools may run; anything needing Cocoa/Metal/GUI frameworks will not, and failure is reported, not hidden."));
         v.alternative = QStringLiteral("A native Linux build of the same tool will always beat this lane.");
     } else if (startsWith(in.head, "\x7f" "ELF", 4)) {
-        if (const QString arch = elfArchBlocker(in.head, in.hostArch); !arch.isEmpty()) {
+        if (const auto [arch, elfCode] = elfArchBlocker(in.head, in.hostArch); !arch.isEmpty()) {
             base(QStringLiteral("Linux"), QStringLiteral("elf"), 80,
                  QStringLiteral("Native Linux ELF binary"));
-            adjust(-75, QStringLiteral("Wrong CPU architecture"));
+            adjust(-75, QStringLiteral("Not runnable on this machine"));
             v.routable = false; v.route = QStringLiteral("—");
-            v.verdict = QStringLiteral("Blocked: ELF built for another CPU");
-            block(QStringLiteral("blocker"), QStringLiteral("wrong-arch"), arch);
+            v.verdict = QStringLiteral("Blocked: ELF cannot run on this machine");
+            block(QStringLiteral("blocker"), elfCode, arch);
             v.alternative = QStringLiteral("Download the %1 build, or the Flatpak/Arch version.").arg(in.hostArch);
         } else {
             base(QStringLiteral("Linux"), QStringLiteral("elf"), 80,

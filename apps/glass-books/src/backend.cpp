@@ -1,8 +1,10 @@
 #include "backend.h"
+#include <QCollator>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QStandardPaths>
 #include <QStringDecoder>
 #include <sys/stat.h>
@@ -100,9 +102,32 @@ void BooksBackend::refresh() {
             : QStringLiteral(
                   "Your Books folder holds more files than Books "
                   "can scan at once — some books may be missing.");
-    std::sort(m_books.begin(), m_books.end(), [](const QVariant& a, const QVariant& b) {
-        return a.toMap().value(QStringLiteral("title")).toString().toLower()
-             < b.toMap().value(QStringLiteral("title")).toString().toLower();
+    // Backend batch818: reading order, not codepoint order.
+    // toLower() < put "Series 10" before "Series 2" and every
+    // accented title (\u00c9mile) after Z, and equal titles kept
+    // whatever order the directory walk happened to yield.
+    // Collate in the user's locale with numeric runs by value;
+    // a C/POSIX locale has no collation rules at all (Qt falls
+    // back to codepoints, numeric mode included), so fall back
+    // to en_US there rather than silently keeping codepoint
+    // order. Ties break by title then path, so the list is
+    // deterministic across refreshes.
+    QLocale locale = QLocale::system();
+    if (locale.language() == QLocale::C)
+        locale = QLocale(QStringLiteral("en_US"));
+    QCollator collator(locale);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(m_books.begin(), m_books.end(),
+              [&collator](const QVariant& a, const QVariant& b) {
+        const QVariantMap ma = a.toMap(), mb = b.toMap();
+        const QString ta = ma.value(QStringLiteral("title")).toString();
+        const QString tb = mb.value(QStringLiteral("title")).toString();
+        const int byTitle = collator.compare(ta, tb);
+        if (byTitle != 0) return byTitle < 0;
+        if (ta != tb) return ta < tb;
+        return ma.value(QStringLiteral("path")).toString()
+             < mb.value(QStringLiteral("path")).toString();
     });
     emit changed();
 }

@@ -32,8 +32,22 @@ QString formatBytes(qint64 bytes) {
 QString kindOf(const QString& name, bool folder, bool link) {
     if (folder) return QStringLiteral("Folder");
     if (link) return QStringLiteral("Link");
-    QString ext = QFileInfo(name).suffix().toLower();
-    if (ext.isEmpty()) return QStringLiteral("File");
+    const QString ext = QFileInfo(name).suffix().toLower();
+    // Backend batch833: the suffix is entry/source-name
+    // controlled and archive entry names are not bounded by
+    // the 255-byte on-disk limit, so echoing it verbatim put
+    // an unbounded, multiline or bidi-spoofed string in the
+    // Kind column ("x. pdf document" read " PDF DOCUMENT
+    // file"). Echo only an extension-like suffix (the Files
+    // kindFor rule, batch418); anything else is plain "File".
+    // Legit kinds (XYZ, C++, H264) are unchanged.
+    bool echoable = !ext.isEmpty() && ext.size() <= 16;
+    for (const QChar c : ext) {
+        if (!c.isLetterOrNumber() && c != QLatin1Char('+')
+            && c != QLatin1Char('-') && c != QLatin1Char('_'))
+            echoable = false;
+    }
+    if (!echoable) return QStringLiteral("File");
     return ext.toUpper() + QStringLiteral(" file");
 }
 QStringList rowNames(const QVariantList& rows) {

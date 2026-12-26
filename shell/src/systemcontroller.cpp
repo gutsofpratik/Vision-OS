@@ -4623,13 +4623,57 @@ bool SystemController::missionControl(){
             QStringLiteral("appearance/dark"),true).toBool();
         const QString path=QUrl(GlassWallpaper::resolveSource(
             false,light,QString())).toLocalFile();
-        if(!path.isEmpty()
-           && iniGet(kwin,QStringLiteral(
-                         "Effect-glass-mission-control"),
-                     QStringLiteral("WallpaperPath"))!=path
-           && iniSet(kwin,QStringLiteral(
-                         "Effect-glass-mission-control"),
-                     QStringLiteral("WallpaperPath"),path)){
+        // Appearance rides the same sync (batch817): Dark/Light,
+        // Clear/Tinted glassAlpha and the a11y flags from the
+        // shared store, so the effect material matches the shell
+        // (Clear truly clear, Light in Light, RT/IC/RM honoured)
+        // instead of always painting a dark dashboard.
+        const auto sharedBool=[](const QString& key,bool fallback){
+            const QVariant v=GlassWallpaper::sharedGet(key,fallback);
+            if(v.typeId()==QMetaType::Bool) return v.toBool();
+            const QString s=v.toString().trimmed().toLower();
+            if(s==QLatin1String("true")||s==QLatin1String("1"))
+                return true;
+            if(s==QLatin1String("false")||s==QLatin1String("0"))
+                return false;
+            return fallback;
+        };
+        double glassAlpha=GlassWallpaper::sharedGet(
+            QStringLiteral("appearance/glassAlpha"),0.2).toDouble();
+        if(!std::isfinite(glassAlpha)) glassAlpha=0.2;
+        glassAlpha=qBound(0.0,glassAlpha,1.0);
+        const QMap<QString,QString> want{
+            {QStringLiteral("WallpaperPath"),path},
+            {QStringLiteral("DarkAppearance"),
+             light?QStringLiteral("false"):QStringLiteral("true")},
+            {QStringLiteral("GlassAlpha"),
+             QString::number(glassAlpha,'f',3)},
+            {QStringLiteral("ReduceTransparency"),
+             sharedBool(QStringLiteral("a11y/reduceTransparency"),
+                        false)?QStringLiteral("true")
+                             :QStringLiteral("false")},
+            {QStringLiteral("IncreaseContrast"),
+             sharedBool(QStringLiteral("a11y/a11y-display-increase-contrast"),
+                        false)?QStringLiteral("true")
+                             :QStringLiteral("false")},
+            {QStringLiteral("ReduceMotion"),
+             sharedBool(QStringLiteral("a11y/reduceMotion"),
+                        false)?QStringLiteral("true")
+                             :QStringLiteral("false")}};
+        bool changed=false;
+        for(auto it=want.cbegin();it!=want.cend();++it){
+            if(it.key()==QLatin1String("WallpaperPath")
+               && path.isEmpty())
+                continue;
+            if(iniGet(kwin,QStringLiteral(
+                          "Effect-glass-mission-control"),
+                      it.key())!=it.value()
+               && iniSet(kwin,QStringLiteral(
+                             "Effect-glass-mission-control"),
+                         it.key(),it.value()))
+                changed=true;
+        }
+        if(changed){
             missionDbusCall(
                 QStringLiteral("org.kde.KWin"),
                 QStringLiteral("/Effects"),
