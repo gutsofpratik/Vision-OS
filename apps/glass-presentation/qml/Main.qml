@@ -9,7 +9,8 @@ GlassWindow {
     width: 1024; height: 680; minimumWidth: 760; minimumHeight: 480
     visible: true
     title: qsTr("Presentation") + (win.dirty ? " •" : "")
-    color: Theme.contentSurface
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     // Unsaved-changes guard (Keynote grammar): close vetoes into
     // the Save/Discard/Cancel sheet instead of discarding.
     closeGuard: function() {
@@ -18,7 +19,6 @@ GlassWindow {
         }
         return true
     }
-    Rectangle { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha

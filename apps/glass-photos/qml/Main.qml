@@ -1360,7 +1360,6 @@ GlassWindow {
         GlassSegmented { visible: !win.current
                                  && win.section === "library"
                                  && toolbar.width >= 860
-                                 && toolbar.width >= 760
             equalWidths: false
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
@@ -1842,7 +1841,7 @@ GlassWindow {
                         Row { width: parent.width; spacing: 12
                             Repeater { model: [
                                 { label: qsTr("Favourites"), icon: "heart", sec: "favourites", alb: "favourites" },
-                                { label: qsTr("Recently Saved"), icon: "clock", sec: "recent", alb: "recents" },
+                                { label: qsTr("Recently Saved"), icon: "recents", sec: "recent", alb: "recents" },
                                 { label: qsTr("Map"), icon: "map", sec: "map", alb: "" },
                                 { label: qsTr("Videos"), icon: "video", sec: "videos", alb: "" },
                                 { label: qsTr("Screenshots"), icon: "screenshot", sec: "screenshots", alb: "" },

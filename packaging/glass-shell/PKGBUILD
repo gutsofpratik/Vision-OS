@@ -27,7 +27,7 @@ depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell
          'networkmanager' 'bluez-utils' 'bluez' 'avahi' 'nss-mdns' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
-         'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole'
+         'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole' 'plymouth'
          'plasma-integration' 'breeze' 'sddm' 'polkit-kde-agent' 'polkit-qt6' 'xorg-server' 'xf86-input-libinput'
          # mimeapps.list defaults shipped by this package (etc/xdg):
          # mpv video/audio, okular PDF/EPUB, gwenview TIFF/AVIF/HEIC.
@@ -274,6 +274,29 @@ package() {
   install -Dm644 \
     "$startdir/../../profile/airootfs/usr/lib/systemd/user/glass-session.target" \
     "$pkgdir/usr/share/glassos/defaults/usr/lib/systemd/user/glass-session.target"
+  # Boot animation (Pratik, Dec 26 2026): Plymouth "vision"
+  # theme -- black, centred logo slot + progress bar, no text
+  # lines. logo.png is a 1x1 TRANSPARENT placeholder slot:
+  # Pratik will share the real logo file; do not invent one
+  # (shell/data/plymouth/README.md). Theme ships at its real
+  # path (no prior owner, no pacman conflict); plymouthd.conf
+  # is staged in defaults because the plymouth package owns
+  # /etc/plymouth/plymouthd.conf -- glass-shell.install syncs
+  # it (plus quiet/splash cmdline, hidden menus, mkinitcpio
+  # hook) onto existing installs and regenerates initramfs.
+  for f in vision.plymouth vision.script logo.png \
+           bar-track.png bar-fill.png; do
+    install -Dm644 "$startdir/../../shell/data/plymouth/themes/vision/$f" \
+      "$pkgdir/usr/share/plymouth/themes/vision/$f"
+  done
+  install -Dm644 "$startdir/../../shell/data/plymouth/plymouthd.conf" \
+    "$pkgdir/usr/share/glassos/defaults/etc/plymouth/plymouthd.conf"
+  grep -q '^ModuleName=script$' \
+    "$pkgdir/usr/share/plymouth/themes/vision/vision.plymouth" \
+    || { echo "glass-shell plymouth theme module drift"; return 1; }
+  grep -q '^Theme=vision$' \
+    "$pkgdir/usr/share/glassos/defaults/etc/plymouth/plymouthd.conf" \
+    || { echo "glass-shell plymouth theme selection missing"; return 1; }
   # Greeter theme + selection: without these, logout lands on
   # the stock SDDM theme instead of the Vision lock screen.
   test -f "$pkgdir/usr/share/sddm/themes/vision/Main.qml" \

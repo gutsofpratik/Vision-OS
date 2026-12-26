@@ -6,8 +6,8 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Podcasts")
     // Material law: content pure white / pure dark (F5).
-    color: Theme.contentSurface
-    Rectangle { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     // F4: live-bind Prefs like fixed apps, not a one-time copy.
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent

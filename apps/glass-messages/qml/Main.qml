@@ -15,7 +15,8 @@ import GlassMessages
 GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Messages")
-    color: "transparent"
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     sidebarPaneWidth: win.sidebarWidth
     appId: "org.glassos.Messages"; appName: qsTr("Messages")
     appMenus: [

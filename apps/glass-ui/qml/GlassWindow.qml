@@ -823,19 +823,8 @@ Window {
         Binding { target: frameLoader.item; property: "brRadius"
                   value: win._bottomRadius }
     }
-    // Bright top rim: light catching the glass edge (video every
-    // window). No inner shade -- darkening inside the top/bottom
-    // edges read as the opposite of the reference and was the
-    // fake-shadow substitute. Normal chrome state only.
-    Loader { anchors.left: parent.left; anchors.right: parent.right
-             anchors.top: parent.top; height: 2; z: 9988
-        active: win.chromeActive && Theme.edgesOn && !win.bodyTransparent
-        sourceComponent: Item { Rectangle {
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: Theme.windowRadius
-            anchors.rightMargin: Theme.windowRadius
-            height: 1; color: Theme.specular } } }
-
+    // Dec 26: no painted bright top rim (fake border in
+    // Pratik's window-corner photo); hairline frame only.
     // --- Fullscreen edge reveal -----------------------------------------
     // 4px strips with a 250ms dwell (2px instant strips fired on
     // every pass to the corner discs). On dwell: emit the signal

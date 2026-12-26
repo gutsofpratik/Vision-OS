@@ -170,6 +170,11 @@ QStringList itemIds(const Context& ctx) {
     }
     b.sep();
     b.add("info");
+    // A folder can be opened in Terminal directly (the
+    // background menu's Open Terminal Here covers the open
+    // folder; this covers the right-clicked one). Files do
+    // not get it -- there is no folder to open.
+    b.addIf(ctx.isDir && !ctx.inTrash, "terminal");
     b.sep();
     // Archive verbs: browsable archives only -- an image,
     // document, folder etc. never sees them.
@@ -191,14 +196,24 @@ QStringList itemIds(const Context& ctx) {
 
 QStringList backgroundItemIds(const BackgroundContext& ctx) {
     Builder b;
-    b.add("newtab");
+    // Creation first (Finder grammar): New Folder stays its
+    // own row, + New carries Folder/Text/Markdown/HTML.
+    b.addIf(ctx.canCreate, "newfolder");
+    b.addIf(ctx.canCreate, "new");
+    b.addIf(ctx.canCreate && ctx.clipboardHasFiles, "paste");
+    b.sep();
     b.add("sort");
     b.add("inspector");
     b.sep();
-    b.addIf(!ctx.inArchive, "newfolder");
+    b.addIf(ctx.canCreate, "terminal");
+    b.addIf(ctx.canUndo, "undo");
     b.addIf(ctx.tabCount > 1, "closetab");
-    b.addIf(ctx.clipboardHasFiles && !ctx.inArchive, "paste");
-    b.sep();
+    b.addIf(ctx.inTrash && ctx.itemCount > 0, "emptytrash");
+    return b.done();
+}
+
+QStringList moreItemIds(const BackgroundContext& ctx) {
+    Builder b;
     b.add("selectall");
     b.add("hidden");
     b.add("recursive");
@@ -209,9 +224,6 @@ QStringList backgroundItemIds(const BackgroundContext& ctx) {
     // While a tag scan runs, Find Tags cannot start another;
     // the item is removed until it can (no faded status row).
     b.addIf(!ctx.tagScanRunning, "findtags");
-    b.addIf(!ctx.inArchive, "terminal");
-    b.addIf(ctx.canUndo, "undo");
-    b.addIf(ctx.inTrash && ctx.itemCount > 0, "emptytrash");
     return b.done();
 }
 

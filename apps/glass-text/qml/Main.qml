@@ -33,7 +33,7 @@ GlassWindow {
         || extractSheet.shown || openDialog.visible
         || saveDialog.visible || pdfDialog.visible
     readonly property bool fieldFocused: findField.activeFocus
-        || replaceField.activeFocus || pathField.activeFocus
+        || replaceField.activeFocus
         || gotoField.activeFocus
     readonly property bool docShortcutsEnabled:
         !win.sheetOpen && !win.fieldFocused
@@ -220,20 +220,46 @@ GlassWindow {
     readonly property var doc: (current >= 0 && current < docs.length) ? docs[current] : null
     function baseName(p) { var parts = String(p).split("/")
                             return parts[parts.length - 1] || qsTr("untitled") }
+    // Untitled identity is the invented ~/Documents/untitled*.txt
+    // path; it is never a real file and never shown as one.
+    // untitled.txt is the first document (Doc.defaultPath), so
+    // the -N suffix is optional -- the old regex required it,
+    // which left the first document unrecognised: the sidebar
+    // showed "untitled.txt" and Save silently wrote that path
+    // instead of asking where to save.
+    function isUntitled(path) {
+        return /^~\/Documents\/untitled(-\d+)?\.txt$/.test(path || "") }
+    // Human name everywhere (title, tabs, sidebar, recents):
+    // "Untitled", "Untitled 2", ... -- never untitled-2.txt.
+    function displayName(path) {
+        var m = /(^|\/)Documents\/untitled-(\d+)\.txt$/.exec(path || "")
+        if (m) return qsTr("Untitled %1").arg(m[2])
+        if (win.isUntitled(path)
+                || /(^|\/)Documents\/untitled\.txt$/.test(path || ""))
+            return qsTr("Untitled")
+        return win.baseName(path) }
     function untitledPath() {
-        if (win.docs.length === 0) return Doc.defaultPath()
-        // First unused untitled-N (same candidate loop as
-        // duplicateTab): length+1 collided after a middle tab
-        // closed, giving two tabs one path.
-        var n = 2
-        while (true) {
-            var candidate = "~/Documents/untitled-" + n + ".txt"
+        // First UNUSED number, not docs.length + 1: closing a
+        // tab made length+1 collide with a live untitled path,
+        // so two tabs shared one invented file identity.
+        for (var n = 1; ; n++) {
+            var candidate = n === 1 ? Doc.defaultPath()
+                : "~/Documents/untitled-" + n + ".txt"
             var taken = false
             for (var i = 0; i < win.docs.length; i++)
-                if (Doc.samePath(win.docs[i].path, candidate))
-                    taken = true
-            if (!taken) return candidate
-            n++ } }
+                if (Doc.samePath(win.docs[i].path, candidate)) taken = true
+            if (!taken) return candidate } }
+    // New document (+ / Ctrl+T): one clean Untitled. Pressing
+    // + on an empty Untitled (or with one already open) goes
+    // to that document instead of spawning untitled-2/-3 tabs.
+    function newDocument() {
+        win.stash()
+        for (var i = 0; i < win.docs.length; i++)
+            if (win.isUntitled(win.docs[i].path)
+                    && win.docs[i].text.length === 0
+                    && !win.docs[i].dirty) {
+                win.switchTo(i); editor.forceActiveFocus(); return }
+        win.newTab(win.untitledPath(), "") }
     function newTab(path, text, format, savedText, status, extra) {
         var saved = savedText !== undefined ? savedText : text
         var fmt = format || qsTr("UTF-8 · LF")
@@ -324,54 +350,26 @@ GlassWindow {
         var copy = win.docs.slice()
         copy[idx] = Object.assign({}, copy[idx], { status: status })
         win.docs = copy }
-    function openCurrent() {
-        if (!win.doc) return
-        // Typed-path Open replaces this tab: never discard
-        // unsaved work (and its undo history) silently -- warn
-        // once for this exact path, Return again to discard.
-        if ((editor.text !== win.doc.savedText
-                || win.doc.formatDirty)
-                && win.pendingOpenPath !== pathField.text) {
-            win.pendingOpenPath = pathField.text
-            win.setStatus(win.current, qsTr(
-                "unsaved changes — open again to discard and open %1")
-                .arg(win.baseName(pathField.text)))
-            return }
-        win.pendingOpenPath = ""
-        var r = Doc.loadFile(pathField.text)
-        var copy = win.docs.slice()
-        copy[win.current] = Object.assign({}, copy[win.current])
-        if (r.ok) { copy[win.current].text = r.text; copy[win.current].path = r.path
-                    copy[win.current].format = r.format
-                    copy[win.current].savedFormat = r.format
-                    copy[win.current].formatDirty = false
-                    copy[win.current].savedText = r.text
-                    copy[win.current].dirty = false; copy[win.current].status = qsTr("opened")
-                    win.syncing = true; editor.text = r.text; win.syncing = false
-                    Doc.historyReset(copy[win.current].id)
-                    Doc.noteRecent(r.path) }
-        else copy[win.current].status = qsTr("could not open: %1").arg(r.error)
-        win.docs = copy; win.disarmClose(); win.syncEditor() }
     function saveCurrent() {
         if (!win.doc) return
-        if (pathField.text.length === 0) { win.saveAsDialogFor(); return }
+        if (win.currentPath.length === 0) { win.saveAsDialogFor(); return }
         // Same guards as the Save-As dialog route: never write
         // over a file another tab is editing, and replacing an
         // existing different file takes a second, warned Save.
         for (var i = 0; i < win.docs.length; i++)
             if (i !== win.current
-                    && Doc.samePath(win.docs[i].path, pathField.text)) {
+                    && Doc.samePath(win.docs[i].path, win.currentPath)) {
                 win.setStatus(win.current, qsTr(
                     "%1 is open in another tab — not overwriting it")
-                    .arg(win.baseName(pathField.text)))
+                    .arg(win.baseName(win.currentPath)))
                 return }
-        if (!Doc.samePath(win.doc.path, pathField.text)
-                && Doc.fileExists(pathField.text)
-                && win.saveArmPath !== pathField.text) {
-            win.saveArmPath = pathField.text
+        if (!Doc.samePath(win.doc.path, win.currentPath)
+                && Doc.fileExists(win.currentPath)
+                && win.saveArmPath !== win.currentPath) {
+            win.saveArmPath = win.currentPath
             win.setStatus(win.current, qsTr(
                 "%1 already exists — save again to replace it")
-                .arg(win.baseName(pathField.text)))
+                .arg(win.baseName(win.currentPath)))
             return }
         // A converted encoding/line-ending was registered for
         // the path at conversion time; if the path field has
@@ -399,7 +397,6 @@ GlassWindow {
         win.syncEditor(); win.snapshotRecovery() }
     // Open / Save As: platform file dialog (portal chooser where
     // the session provides one), seeded from the current tab.
-    // The typed path field still works (Enter opens it).
     function openDialogFor() {
         var seed = Doc.dialogSeed(win.doc ? win.doc.path : "")
         if (seed.folderUrl) openDialog.currentFolder = seed.folderUrl
@@ -407,7 +404,11 @@ GlassWindow {
     function saveAsDialogFor() {
         if (!win.doc) return
         win.stash()
-        var seed = Doc.dialogSeed(win.doc.path)
+        // Untitled: seed Documents + the shown name
+        // ("Untitled 2.txt"), not an empty name field.
+        var seed = Doc.dialogSeed(win.currentPath.length > 0
+            ? win.currentPath
+            : "~/Documents/" + win.displayName(win.doc.path) + ".txt")
         if (seed.folderUrl) saveDialog.currentFolder = seed.folderUrl
         if (seed.fileUrl) saveDialog.currentFile = seed.fileUrl
         saveDialog.open() }
@@ -782,7 +783,12 @@ GlassWindow {
             win.setStatus(win.current,
                 qsTr("already %1").arg(win.doc.format))
             return }
-        var label = Doc.setFileFormat(win.doc.path, enc, eol)
+        // Untitled has no path to register yet: keep the
+        // choice on the tab; saveCurrent registers it for the
+        // chosen path (formatDirty) at save time.
+        var label = win.currentPath.length > 0
+            ? Doc.setFileFormat(win.currentPath, enc, eol)
+            : enc + " \u00b7 " + eol
         if (!label) {
             win.setStatus(win.current,
                           qsTr("unknown encoding or line ending"))
@@ -1362,7 +1368,7 @@ GlassWindow {
     function openDiff() {
         if (!win.doc) return
         win.diffMode = "disk"
-        win.diffData = Doc.diffAgainstDisk(win.doc.path, editor.text)
+        win.diffData = Doc.diffAgainstDisk(win.currentPath, editor.text)
         diffSheet.open() }
     function hashSelection() {
         var scope = editor.selectionEnd > editor.selectionStart
@@ -1768,22 +1774,25 @@ GlassWindow {
                      anchors.topMargin: Theme.toolbarHeight
                      anchors.bottomMargin: 0
                      spacing: 0
-                // Tab pills + path
-                // Always shown (even one document): path/Open/
-                // Save stay reachable and the editor never jumps
-                // 32px when a second tab opens or closes.
-                Row { x: 12; width: parent.width - 24; height: 32; spacing: 8
+                // Document tabs, only when more than one is
+                // open: a single Untitled document is just the
+                // page (mac grammar). No path field, no
+                // "not saved yet" pill -- open/save live in
+                // the toolbar, the title names the document.
+                Row { x: 12; width: parent.width - 24
+                      height: visible ? 38 : 0; spacing: 8
+                      visible: win.docs.length > 1
                     Flickable { id: tabFlick
-                                width: parent.width - pathField.width - 90; height: 32
+                                width: parent.width; height: 38
                                 clip: true; contentWidth: tabRow.implicitWidth
-                        Row { id: tabRow; spacing: 6
+                        Row { id: tabRow; y: 4; spacing: 6
                             Repeater { model: win.docs
                                 delegate: Rectangle {
                                     id: pill; required property var modelData
                                     required property int index
                                     width: Math.min(pillLabel.implicitWidth
                                         + (pill.modelData.dirty ? 56 : 44), 220)
-                                    height: 30; radius: 15
+                                    height: 30; radius: 10
                                     color: pill.index === win.current
                                         ? Theme.capsuleHover
                                         : (pillHover.containsMouse
@@ -1895,47 +1904,19 @@ GlassWindow {
                                         Accessible.role: Accessible.Button
                                         Accessible.focusable: true
                                         Accessible.name: qsTr("Close %1")
-                                            .arg(win.baseName(
+                                            .arg(win.displayName(
                                                 pill.modelData.path))
                                         Accessible.onPressAction:
                                             win.closeTab(pill.index) }
                                     MouseArea { id: pillHover
                                         anchors.fill: parent; z: -1
                                         hoverEnabled: true
-                                        onClicked: win.switchTo(pill.index) } } } } }
-                    GlassTextField { id: pathField
-                                     width: mainArea.width < 640 ? 156 : 240
-                                     placeholder: win.doc && win.isUntitled(win.doc.path)
-                                         ? qsTr("Untitled — not saved yet")
-                                         : qsTr("Path to a text file…")
-                                     anchors.verticalCenter: parent.verticalCenter
-                                     onTextChanged: {
-                                         if (text !== win.pendingOpenPath)
-                                             win.pendingOpenPath = ""
-                                         if (text !== win.saveArmPath)
-                                             win.saveArmPath = "" }
-                                     onAccepted: win.openCurrent() }
-                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                        GlassIconButton { icon: "folder"; label: qsTr("Open…")
-                            onClicked: win.openDialogFor() }
-                        GlassIconButton { icon: "save"; label: qsTr("Save")
-                            onClicked: win.saveCurrent() } } }
-                // Ruler strip (f-0913): ticks every 12, numbered
-                // every 48, scale follows the actual page width.
-                Item { id: ruler; width: parent.width; height: 18; clip: true
-                    Rectangle { anchors.fill: parent; color: Theme.capsule }
-                    Repeater { model: Math.max(0, Math.floor(ruler.width / 12))
-                        Rectangle { required property int index
-                            x: index * 12; y: index % 4 === 0 ? 9 : 13
-                            width: 1; height: index % 4 === 0 ? 9 : 5
-                            color: Theme.muted; opacity: 0.55 } }
-                    Repeater { model: Math.max(0, Math.floor(ruler.width / 48))
-                        Text { required property int index
-                            x: index * 48 + 2; y: 0; text: index * 2
-                            color: Theme.muted; font.family: Theme.font
-                            font.pixelSize: 8 } } }
+                                        onClicked: win.switchTo(pill.index) } } } } } }
+                // No ruler: mac TextEdit plain text has none
+                // (the ruler is rich-text furniture); it read
+                // as clutter over a clean page (Dec 26 photo).
                 Row { width: parent.width
-                      height: parent.height - 32 - 18 - 20
+                      height: parent.height - (win.docs.length > 1 ? 38 : 0) - 20
                       spacing: 8
                 TextAreaLike { id: editor
                                width: win.previewOpen
@@ -2415,7 +2396,7 @@ GlassWindow {
     Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Shift+Z"; onActivated: win.redoEdit() }
     Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+Y"; onActivated: win.redoEdit() }
     Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+T"
-               onActivated: { win.stash(); win.newTab(win.untitledPath(), "") } }
+               onActivated: win.newDocument() }
     Shortcut { enabled: win.docShortcutsEnabled; sequence: "Ctrl+W"; onActivated: win.closeTab(win.current) }
     Shortcut { enabled: !win.sheetOpen; sequence: "Ctrl+F"
                onActivated: {

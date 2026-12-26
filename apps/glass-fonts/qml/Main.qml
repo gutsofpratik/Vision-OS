@@ -11,7 +11,8 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Font Book")
     minimumWidth: 680; minimumHeight: 460
-    color: "transparent"
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
     property bool sidebarOpen: true
     property string query: ""

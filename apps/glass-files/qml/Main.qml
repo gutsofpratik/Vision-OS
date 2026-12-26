@@ -88,14 +88,14 @@ GlassWindow {
                         pos.x + item.width - n.width + 8)
             }
             return
+        }
+    }
     // Protected root/system folder in the selection: the
     // menu bar fades Move to Trash/Cut with the reason
     // (menu-bar grammar); the context menu removes them.
     readonly property bool selectionProtected:
         (win.selected, win.hasSelection
          && win.activeModel.pathsProtected(win.selectedPaths()))
-        }
-    }
     width: 1120; height: 680; minimumWidth: 720; minimumHeight: 440 // video f-0934 narrow state must be reachable
     visible: true; title: qsTr("Files")
     // Finder grammar in the menu bar: Vision, bold Files, then
@@ -259,7 +259,7 @@ GlassWindow {
         || renameSheet.visible || goToSheet.visible
         || batchSheet.visible || compressSheet.visible
         || archiveSheet.visible || checksumSheet.visible
-        && !installSheet.visible
+        || installSheet.visible
         || openWithSheet.visible || savedSearchSheet.visible
         || emptyTrashAlert.shown || deleteSavedAlert.shown
     readonly property bool textEditing: searchField.inputFocus
@@ -547,10 +547,12 @@ GlassWindow {
     function dismissNotice() { win.noticeText = ""; noticeTimer.stop() }
     Connections { target: Files as QtObject
         function onError(message) { win.showError(message) }
-        function onNotice(message) { win.showNotice(message) } }
+        function onNotice(message) { win.showNotice(message) }
+        function onAppInstallRequested(info) { installSheet.openFor(info) } }
     Connections { target: pane2Model as QtObject
         function onError(message) { win.showError(message) }
-        function onNotice(message) { win.showNotice(message) } }
+        function onNotice(message) { win.showNotice(message) }
+        function onAppInstallRequested(info) { installSheet.openFor(info) } }
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
     // Resident reopen deep link (Dock Trash/Downloads while
@@ -778,9 +780,11 @@ GlassWindow {
             // (Dec 26); right-click no longer duplicates them.
             GlassGroup {
                 GlassIconButton { id: shareBtn; icon: "share"; label: qsTr("Share")
+                    visible: toolbar.width >= 640
                     enabled: win.hasSelection
                     onClicked: { sharePop.refresh(); sharePop.openAt(shareBtn) } }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")
+                    visible: toolbar.width >= 640
                     selected: win.inspectorOn // batch962 F7 state must not lie
                     onClicked: win.inspectorOn = !win.inspectorOn }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")
@@ -793,9 +797,17 @@ GlassWindow {
                     ? qsTr("Search %1 and subfolders")
                           .arg(win.folderTitle())
                     : qsTr("Search %1").arg(win.folderTitle())
-                width: win.width < 900 && text.length === 0
+                // Toolbar-relative (Dec 26): with the sidebar
+                // open a 900px window has a ~680px toolbar, so
+                // the old win.width breakpoints expanded search
+                // into the nav/title. Collapsed circle until
+                // the toolbar can hold it; expanded width is
+                // clamped to what the other groups leave.
+                width: toolbar.width < 620 && text.length === 0
                        && !inputFocus ? 32
-                     : win.width < 1100 ? 170 : 230
+                     : Math.max(120, Math.min(
+                           toolbar.width < 860 ? 170 : 230,
+                           toolbar.width - 330))
                 Behavior on width { NumberAnimation {
                     duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 onTextChanged: win.activeModel.filter = text } }
@@ -1182,8 +1194,6 @@ GlassWindow {
     // names and icons; inapplicable apps are absent, never
     // faded. Copy utilities stay below the app rows.
     GlassSharePopover { id: sharePop
-            "install": { label: qsTr("Install…") },
-            "terminal": { label: qsTr("Open Terminal Here") },
         title: win.hasSelection
                ? win.primaryInfo().name || "" : ""
         subtitle: qsTr("Files"); icon: "folder"
@@ -1255,6 +1265,7 @@ GlassWindow {
         const labels = {
             "open": { label: qsTr("Open"), shortcut: "Return" },
             "install": { label: qsTr("Install…") },
+            "terminal": { label: qsTr("Open Terminal Here") },
             "quicklook": { label: qsTr("Quick Look"),
                            shortcut: "Space" },
             "duplicate": { label: qsTr("Duplicate"),
@@ -1325,18 +1336,50 @@ GlassWindow {
             { label: qsTr("Size"), id: "sort:size", checked: win.activeModel.sortKey === "size" },
             { label: qsTr("Kind"), id: "sort:kind", checked: win.activeModel.sortKey === "kind" } ]
         const labels = {
-            "newtab": { label: qsTr("Open in New Tab"), icon: "plus",
-                        shortcut: "Ctrl+T" },
+            "newfolder": { label: qsTr("New Folder…"),
+                           shortcut: "Ctrl+Shift+N" },
+            "new": { label: qsTr("+ New"), submenu: [
+                { label: qsTr("Folder"), id: "new:folder" },
+                { label: qsTr("Text File"), id: "new:text" },
+                { label: qsTr("Markdown File"),
+                  id: "new:markdown" },
+                { label: qsTr("HTML File"), id: "new:html" } ] },
+            "paste": { label: qsTr("Paste"), shortcut: "Ctrl+V" },
             "sort": { label: qsTr("Sort By"), submenu: sortSub },
             "inspector": { label: win.inspectorOn
                                ? qsTr("Hide Inspector")
                                : qsTr("Show Inspector"),
                            icon: "info", checked: win.inspectorOn },
-            "newfolder": { label: qsTr("New Folder…"),
-                           shortcut: "Ctrl+Shift+N" },
+            "terminal": { label: qsTr("Open Terminal Here") },
+            "undo": { label: qsTr("Undo %1").arg(win.activeModel.undoLabel),
+                      shortcut: "Ctrl+Z" },
             "closetab": { label: qsTr("Close Tab"),
                           shortcut: "Ctrl+W" },
-            "paste": { label: qsTr("Paste"), shortcut: "Ctrl+V" },
+            "emptytrash": { label: qsTr("Empty Trash…"),
+                            danger: true } }
+        const model = []
+        for (let i = 0; i < ids.length; ++i) {
+            const id = String(ids[i])
+            if (id === "separator") { model.push({ separator: true }); continue }
+            const entry = labels[id]
+            if (!entry) continue
+            const row = { label: entry.label, id: id }
+            if (entry.icon) row.icon = entry.icon
+            if (entry.shortcut) row.shortcut = entry.shortcut
+            if (entry.checked !== undefined) row.checked = entry.checked
+            if (entry.danger) row.danger = true
+            if (entry.submenu) row.submenu = entry.submenu
+            model.push(row)
+        }
+        return model
+    }
+    // Three-dot More menu (Dec 26): owns Select All, Show
+    // Hidden Files, Search Subfolders, Show Second Pane, Go
+    // to Folder, Save Search and Find Tags -- removed from
+    // right-click so the two menus never duplicate.
+    function buildMoreMenuModel() {
+        const ids = win.activeModel.moreMenuIds()
+        const labels = {
             "selectall": { label: qsTr("Select All"),
                            shortcut: "Ctrl+A" },
             "hidden": { label: qsTr("Show Hidden Files"),
@@ -1416,9 +1459,6 @@ GlassContextMenu { id: tabMenu
                     savedSearchSheet.openEdit(
                         win.activeModel.activeSavedSearch)
                 else savedSearchSheet.openCreate() }
-        else if (id === "install")
-            installSheet.openFor(win.activeModel.appInstallInfo(
-                                     selectedPaths()[0]))
             else if (id === "findtags") win.activeModel.findTagsOnThisComputer() } }
     function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
@@ -1433,6 +1473,9 @@ GlassContextMenu { id: tabMenu
             win.activeModel.setAsWallpaper(paths[0],
                                            id.substring(10))
         else if (id === "open") win.activePaneItem.openSelected()
+        else if (id === "install")
+            installSheet.openFor(win.activeModel.appInstallInfo(
+                                     selectedPaths()[0]))
         else if (id === "openwith") openWithSheet.openForSelection()
         else if (id === "quicklook") quickLook.open()
         else if (id === "duplicate") win.activeModel.duplicatePaths(paths)
@@ -2959,8 +3002,7 @@ GlassContextMenu { id: tabMenu
         function step(dir) { showAt(qlIndex + dir) }
         function open() {
             qlPaths = win.selectedPaths()
-            if (qlPaths.length === 0) return
-        && !installSheet.visible
+            if (qlPaths.length === 0 || installSheet.visible) return
             showAt(0)
             visible = true; forceActiveFocus()
         }

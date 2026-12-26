@@ -8,9 +8,9 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Books")
     minimumWidth: 760; minimumHeight: 480
-    color: Theme.contentSurface
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     sidebarPaneWidth: win.sideWidth
-    Rectangle { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha

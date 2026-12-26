@@ -1432,11 +1432,13 @@ GlassWindow {
                                        findField.forceActiveFocus()
                                    else win.focusActive() } }
             ToolBtn { fg: win.capsuleText; icon: "users"; label: qsTr("Broadcast input to all panes")
+                      visible: win.width >= 700
                       disabledReason: qsTr("Split a pane first")
                       live: !!win.tab && win.tab.panes.length > 1
                       checkable: true; selected: win.broadcast
                       onClicked: win.broadcast = !win.broadcast }
             ToolBtn { fg: win.capsuleText; icon: "save"; label: qsTr("Save transcript (Ctrl+Shift+S)")
+                      visible: win.width >= 640
                       onClicked: win.exportTranscript() }
             ToolBtn { fg: win.capsuleText; icon: "gear"; label: qsTr("Profile (Ctrl+Shift+P)")
                       checkable: true; selected: win.profileOpen

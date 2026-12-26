@@ -492,11 +492,24 @@ GlassWindow {
                 selectedTextColor: Theme.text
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Search settings")
+                onTextChanged: { win.hitIndex = 0
+                                 resFlick.contentY = 0 }
                 onAccepted: {
-                    if (win.searchHits.length > 0)
-                        win.openResult(win.searchHits[0])
+                    var hits = Backend.search(text)
+                    if (hits.length > 0)
+                        win.openResult(hits[Math.min(
+                            win.hitIndex, hits.length - 1)])
                 }
-                Keys.onEscapePressed: text = "" }
+                Keys.onDownPressed: {
+                    if (win.searchHits.length > 0)
+                        win.hitIndex = Math.min(
+                            win.hitIndex + 1,
+                            win.searchHits.length - 1) }
+                Keys.onUpPressed:
+                    win.hitIndex = Math.max(0, win.hitIndex - 1)
+                Keys.onEscapePressed: {
+                    if (text.length > 0) text = ""
+                    else sidebar.forceActiveFocus() } }
             Text { visible: searchInput.text.length === 0
                 anchors.left: parent.left; anchors.leftMargin: 30
                 anchors.right: parent.right; anchors.rightMargin: 12
@@ -509,7 +522,7 @@ GlassWindow {
                 width: 18; height: 18; radius: 9
                 anchors.right: parent.right; anchors.rightMargin: 7
                 anchors.verticalCenter: parent.verticalCenter
-                color: clearSearchArea.pressed ? Theme.selection
+                color: clearSearchArea.pressed && clearSearchArea.containsMouse ? Theme.selection
                      : clearSearchArea.containsMouse
                      ? Theme.capsuleHover : Theme.off
                 Behavior on color { ColorAnimation {
@@ -532,6 +545,7 @@ GlassWindow {
                             anchors.fill: parent
                             anchors.margins: -6
                             hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton
                             onClicked: clearSearchBtn.clear() } } }
         Flickable { id: sideFlick; anchors.fill: parent; clip: true
                     anchors.topMargin: 90
@@ -542,7 +556,7 @@ GlassWindow {
                     flickableDirection: Flickable.VerticalFlick
                     pressDelay: 50
 
-                    contentHeight: sideCol.y + sideCol.implicitHeight + 20
+                    contentHeight: sideCol.implicitHeight + 20
             Column { id: sideCol; anchors.left: parent.left; anchors.right: parent.right
                 // RTL: chips/labels mirror to the trailing edge
                 // instead of staying physical-left (batch857).
@@ -551,87 +565,7 @@ GlassWindow {
                 LayoutMirroring.childrenInherit: true
                      anchors.leftMargin: win.sidePad
                      anchors.rightMargin: win.sidePad
-                     y: 48; spacing: 2
-                Item { width: 1; height: 2 }
-                Rectangle { id: search; width: parent.width
-                                 height: 30; radius: height / 2
-                                 color: Theme.capsule
-                                 border.width: 1
-                                 border.color: searchInput.activeFocus
-                                               ? Theme.focusRing : Theme.hairline
-                                 Behavior on border.color {
-                                     ColorAnimation {
-                                         duration: Theme.fadeMs } }
-                                 property alias text: searchInput.text
-                    GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "search"; width: 14; height: 14; color: Theme.muted }
-                    TextInput { id: searchInput; anchors.fill: parent
-                        anchors.leftMargin: 30
-                        anchors.rightMargin: searchInput.text.length > 0
-                                             ? 32 : 12
-                        verticalAlignment: TextInput.AlignVCenter; clip: true
-                        color: Theme.text; font.family: Theme.font
-                        font.pixelSize: Theme.fontSize
-                        selectionColor: Theme.selection
-                        selectedTextColor: Theme.text
-                        Accessible.role: Accessible.EditableText
-                        Accessible.name: qsTr("Search settings")
-                        onTextChanged: { win.hitIndex = 0
-                                         resFlick.contentY = 0 }
-                        onAccepted: {
-                            var hits = Backend.search(text)
-                            if (hits.length > 0)
-                                win.openResult(hits[Math.min(
-                                    win.hitIndex, hits.length - 1)])
-                        }
-                        Keys.onDownPressed: {
-                            if (win.searchHits.length > 0)
-                                win.hitIndex = Math.min(
-                                    win.hitIndex + 1,
-                                    win.searchHits.length - 1) }
-                        Keys.onUpPressed:
-                            win.hitIndex = Math.max(0, win.hitIndex - 1)
-                        Keys.onEscapePressed: {
-                            if (text.length > 0) text = ""
-                            else sidebar.forceActiveFocus() } }
-                    Text { visible: searchInput.text.length === 0
-                        anchors.left: parent.left; anchors.leftMargin: 30
-                        anchors.right: parent.right; anchors.rightMargin: 12
-                        elide: Text.ElideRight
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Search"); color: Theme.muted
-                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                    Rectangle { id: clearSearchBtn
-                        visible: searchInput.text.length > 0
-                        width: 18; height: 18; radius: 9
-                        anchors.right: parent.right; anchors.rightMargin: 7
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: clearSearchArea.pressed && clearSearchArea.containsMouse ? Theme.selection
-                             : clearSearchArea.containsMouse
-                             ? Theme.capsuleHover : Theme.off
-                        Behavior on color { ColorAnimation {
-                            duration: Theme.fadeMs } }
-                        border.width: clearSearchBtn.activeFocus ? 1 : 0
-                        border.color: Theme.focusRing
-                        activeFocusOnTab: clearSearchBtn.visible
-                        Keys.onSpacePressed: clearSearchBtn.clear()
-                        Keys.onReturnPressed: clearSearchBtn.clear()
-                        Keys.onEnterPressed: clearSearchBtn.clear()
-                        function clear() { searchInput.text = ""
-                                           searchInput.forceActiveFocus() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Clear search")
-                        Accessible.onPressAction: clearSearchBtn.clear()
-                        GlassIcon { anchors.centerIn: parent; name: "x"
-                                    width: 10; height: 10
-                                    color: Theme.text }
-                        MouseArea { id: clearSearchArea
-                                    anchors.fill: parent
-                                    anchors.margins: -6
-                                    hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton
-                                    onClicked: clearSearchBtn.clear() } } }
+                     y: 0; spacing: 2
                 Item { id: profileRow; width: parent.width; height: 54
                 Rectangle { anchors.fill: parent; radius: Theme.radiusRow
                     color: profileArea.pressed && profileArea.containsMouse

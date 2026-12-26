@@ -18,14 +18,13 @@ Item {
         id: capsule
         anchors.fill: parent
         radius: height / 2
-        // Toolbar capsule is near-opaque white in light (video
-        // pills are white on white, shadow only below); the
-        // translucent card capsule let its own shadow grey it.
-        // batch642 F8: light capsule follows glassAlpha (Clear
-        // truly clear, Tinted firmer milky) + solidGlass via
-        // Theme.capsule; was hardcoded opaque white in both.
-        color: Theme.dark || Theme.solidGlass ? Theme.capsule
-             : Qt.rgba(1, 1, 1, 0.68 + Theme.glassAlpha * 0.32)
+        // Light follows glassAlpha like dark (batch1052 F10):
+        // Clear (0.2) reads clear over the frosted sidebar /
+        // study wallpaper, Tinted (0.78) near the old white
+        // pill; solid under Reduce Transparency / contrast.
+        color: Theme.dark ? Theme.capsule
+             : Theme.solidGlass ? Qt.rgba(1, 1, 1, 1)
+             : Qt.rgba(1, 1, 1, 0.52 + Theme.glassAlpha * 0.48)
         border.color: Theme.hairline; border.width: 1
         // Specular strip: direct rect, invisible under Reduce
         // Transparency (Loader+rect was two objects for one strip).

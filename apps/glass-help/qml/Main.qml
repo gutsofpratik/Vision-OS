@@ -15,7 +15,8 @@ import GlassHelp
 GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Vision Help")
-    color: Theme.contentSurface
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     sidebarPaneWidth: Math.round(win.sideWidth)
     readonly property real sideWidth: win.width >= 700 ? 300
         : Math.max(72, Math.min(300, win.width * 0.38))

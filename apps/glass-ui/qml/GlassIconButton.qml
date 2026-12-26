@@ -179,17 +179,40 @@ Rectangle {
             // Held key: cancel it. Otherwise Esc leaves the
             // toolbar (focus back to content, batch357 F7).
             if (root._keyHeld) root._heldKey = 0
-            else root.focus = false
+            else if (root.escapeFocusNext) {
+                root._moveFocus(1)
+                if (root.activeFocus) root.focus = false
+            } else root.focus = false
+            event.accepted = true
+        } else if (event.key === Qt.Key_Home
+                   || event.key === Qt.Key_End) {
+            var dir = event.key === Qt.Key_Home ? -1 : 1
+            var n = root, last = root, guard2 = 0
+            while (guard2++ < 200) {
+                var nx = n.nextItemInFocusChain(dir > 0)
+                if (!nx || nx === root) break
+                n = nx
+                if (n.activeFocusOnTab && n.visible && n.enabled
+                        && n.width > 0 && n.height > 0) last = n
+            }
+            if (last !== root) last.forceActiveFocus()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Right
+                   || event.key === Qt.Key_Left) {
+            // batch1052: Left/Right mean collapse/expand for
+            // the sidebar toggle; otherwise focus move, RTL
+            // via LayoutMirroring (pile fix, not app direction).
+            var rtl = LayoutMirroring.enabled
+            if (root.horizontalArrowToggle)
+                root.horizontalArrow((event.key === Qt.Key_Right)
+                                     !== rtl)
+            else root._moveFocus((event.key === Qt.Key_Right)
+                                 !== rtl ? 1 : -1)
             event.accepted = true
         } else if (event.key === Qt.Key_Down) {
             root._moveFocus(1); event.accepted = true
         } else if (event.key === Qt.Key_Up) {
             root._moveFocus(-1); event.accepted = true
-        } else if (event.key === Qt.Key_Right
-                   || event.key === Qt.Key_Left) {
-            var rtl = LayoutMirroring.enabled
-            var dir = (event.key === Qt.Key_Right) !== rtl ? 1 : -1
-            root._moveFocus(dir); event.accepted = true
         } else if (event.key === Qt.Key_Space
                    || event.key === Qt.Key_Return
                    || event.key === Qt.Key_Enter) {
@@ -219,12 +242,16 @@ Rectangle {
                 preventStealing: true
                 hoverEnabled: root._live // no hover while inert
                 enabled: root._live
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                 | Qt.BackButton | Qt.ForwardButton
+                acceptedButtons: root.swallowSecondary
+                    ? Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                      | Qt.BackButton | Qt.ForwardButton
+                    : Qt.LeftButton | Qt.RightButton
+                      | Qt.BackButton | Qt.ForwardButton
                 pressAndHoldInterval: 450
                 cursorShape: Qt.ArrowCursor
                 onExited: root._tipSuppressed = false
-                onWheel: wheel => { if (root.swallowWheel)
+                onWheel: wheel => { if (root.swallowWheel
+                                        || root.swallowSecondary)
                                         wheel.accepted = true }
                 onPressAndHold: root.longPressed()
                 onClicked: mouse => {
@@ -234,13 +261,17 @@ Rectangle {
                         root.extraBack(); return }
                     if (mouse.button === Qt.ForwardButton) {
                         root.extraForward(); return }
+                    if (mouse.button !== Qt.LeftButton) return
                     Theme.noteMouseFocus()
-                    if (root.keyboardFocusable && !root.activeFocus)
+                    if (root.mouseStealsFocus
+                            && root.keyboardFocusable
+                            && !root.activeFocus)
                         root.forceActiveFocus()
                     root._activate() } }
     // Icon-only controls name themselves on hover (label was
     // Accessible-only before: 130 toolbar buttons, no tooltip).
-    GlassTooltip { text: root.toolTip
+    GlassTooltip { text: root.toolTip.length > 0
+                         ? root.toolTip + root.toolTipSuffix : ""
                    shown: area.containsMouse && root._live
                           && !root._tipSuppressed
                           && root.toolTip.length > 0

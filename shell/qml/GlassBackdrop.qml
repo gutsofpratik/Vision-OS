@@ -179,27 +179,49 @@ Item {
         root._plateSlow = false
         if (root.surface !== "" && root.visible && root.winVisible)
             plateTimer.restart() }
+    // Blur present FIRST frame (Pratik Dec 26: "blur loads
+    // in delays, not optimized, 8GB RAM why not using
+    // everything"). The old open path was cold every time:
+    // hide released every canvas image + bitmap, the probe
+    // decode restarted on show, loadImage decoded the full
+    // wallpaper per instance, and first paint took a
+    // 50 ms stagger slot per backdrop (CC ~15 pills = last
+    // blur ~700 ms after open, long past the entrance).
+    // Now: decoded images + painted bitmaps stay RESIDENT
+    // across hide/show (RAM is not capped; a plate bitmap
+    // pair + half-res layer is ~0.1 MB per pill, ~5 MB for
+    // the Launcher plate, wallpaper decode cache-shared),
+    // pre-warm decode + paint queue run staggered at
+    // creation/login while hidden, and an open never waits
+    // for a stagger slot. Reopen = frozen front bitmap on
+    // the first frame; first-ever open = paint queued at
+    // pre-warm lands in the first rendered sync.
     onWinVisibleChanged: { if (root.winVisible) {
                                root.refreshLive()
                                root.refreshPlate()
-                               // batch682 F9: bitmap kept across
-                               // hide (releaseImages), so a settled
-                               // reopen with a matching key and
-                               // intact layer bitmap is zero-work:
-                               // no decode, no repaint, no pop-in
-                               // after the entrance.
-                               if (!(root.painted
+                               root.loadImages()
+                               // Source changed while hidden:
+                               // resample now, not debounced;
+                               // front bitmap covers frame 1.
+                               if (root._sourceStale) {
+                                   root._sourceStale = false
+                                   root.repaint() }
+                               // batch682 F9: settled reopen
+                               // with matching key + intact
+                               // layer bitmap is zero-work.
+                               else if (!(root.painted
                                      && root.paintKey()
                                         === root.lastPaintKey
                                      && blurCanvas.width
                                         === root.layerPaintedW
                                      && blurCanvas.height
                                         === root.layerPaintedH
-                                     && blurCanvas.canvasSize.width > 0)) {
-                                   root.loadImages()
-                                   root.schedule() } }
-                           else root.releaseImages()
+                                     && blurCanvas.canvasSize.width > 0))
+                                   root.schedule() }
+                           // Hide: retain everything (above).
                            root.rearmPlateTimer() }
+    property bool _sourceStale: false
+    property string _loadedSource: ""
     onXChanged: root.rearmPlateTimer()
     onYChanged: root.rearmPlateTimer()
     readonly property var qaScreen: {
@@ -242,30 +264,6 @@ Item {
         var ww = win ? win.width : 0, wh = win ? win.height : 0
         if (root.anchorKind === "top-right")
             return [root.effScreenW - ww, 0]
-    // Frozen-frame continuity (Pratik Dec 26: "in the
-    // spotlight and everything the animation shows the
-    // glitch happens with the glass"). Root cause: every
-    // Canvas size was bound to the animated plate geometry
-    // (Search field width spring/morph, expandedBg height
-    // spring, CC/Search window size springs), so each
-    // animation frame resized -- and therefore CLEARED --
-    // the blur/main bitmaps; onWidthChanged then flipped
-    // painted=false, which routed schedule() down the
-    // first-paint path and repainted the whole backdrop
-    // per frame on the GUI thread, with veil-only blank
-    // frames between clear and repaint landing. Fix:
-    // layer geometry (layerW/H) and the front main bitmap
-    // are FROZEN at the last completed paint; during any
-    // open/close/morph the front bitmap is transform-scaled
-    // to the animated rect (rim strips ride the same frame,
-    // no resize, no repaint), and ONE settle repaint --
-    // debounced/capped as before -- composites into the
-    // BACK main canvas and flips. Glass is continuous
-    // through the animation; the world-aligned resample
-    // lands once, after settle, with no blank frame.
-    property real layerW: 0
-    property real layerH: 0
-    property int frontMain: 0
         if (root.anchorKind === "top-centre")
             return [(root.effScreenW - ww) / 2, 0]
         if (root.anchorKind === "centre")
@@ -346,6 +344,30 @@ Item {
     // (gentler, wider bend).
     property real rimExponent: 2.6
     property bool painted: false
+    // Frozen-frame continuity (Pratik Dec 26: "in the
+    // spotlight and everything the animation shows the
+    // glitch happens with the glass"). Root cause: every
+    // Canvas size was bound to the animated plate geometry
+    // (Search field width spring/morph, expandedBg height
+    // spring, CC/Search window size springs), so each
+    // animation frame resized -- and therefore CLEARED --
+    // the blur/main bitmaps; onWidthChanged then flipped
+    // painted=false, which routed schedule() down the
+    // first-paint path and repainted the whole backdrop
+    // per frame on the GUI thread, with veil-only blank
+    // frames between clear and repaint landing. Fix:
+    // layer geometry (layerW/H) and the front main bitmap
+    // are FROZEN at the last completed paint; during any
+    // open/close/morph the front bitmap is transform-scaled
+    // to the animated rect (rim strips ride the same frame,
+    // no resize, no repaint), and ONE settle repaint --
+    // debounced/capped as before -- composites into the
+    // BACK main canvas and flips. Glass is continuous
+    // through the animation; the world-aligned resample
+    // lands once, after settle, with no blank frame.
+    property real layerW: 0
+    property real layerH: 0
+    property int frontMain: 0
     // batch682 F3: gate on Theme._solid (RT || IC) HERE, not
     // only !reduceTransparency at each host -- IC users got a
     // solid veil over a live blur layer (wasted paints, veil
@@ -373,6 +395,8 @@ Item {
     // Decorative layer (batch682 F10): no AT nodes per panel.
     Accessible.ignored: true
 
+    // Probe stays resident: decode at creation (login),
+    // cache-shared, so `ready` is true on first open frame.
     // Natural size probe: implicit size must be the image's
     // own pixels (Canvas drawImage source rects are natural
     // px; a sourceSize cap shrank the rect to a dark corner
@@ -380,40 +404,41 @@ Item {
     // as the wallpaper window, so the decode is cache-shared.
     Image { id: probe; visible: false; asynchronous: true
         Accessible.ignored: true
-        source: root.winVisible ? root.effSource : ""
+        source: root.effSource
         onStatusChanged: root.schedule() }
-    // Lane H: loadImage decodes the FULL wallpaper into
-    // each canvas. Prewarmed hidden panels (Search/CC at
-    // 45/65 s) paid that for ~17 instances x 3 canvases
-    // before any click -- the idle RSS climb. Load only
-    // while the window is actually visible, and release
-    // every canvas image + bitmap on hide so a closed
-    // panel holds no backdrop memory.
+    // Decode at creation / source change, hidden or not
+    // (Canvas loadImage completes while hidden; only the
+    // raster paint defers to first show). Retention across
+    // hide is the Dec 26 RAM-for-latency trade; Lane H
+    // release-on-hide made every open a cold decode.
+    // Theme._solid gate kept (batch682 F3): no decode
+    // while solid; leaving solid reloads via Theme hooks.
     function loadImages() {
-        if (!root.winVisible || root.effSource === ""
-                || Theme._solid) return
+        if (root.effSource === "" || Theme._solid
+                || root._loadedSource === root.effSource)
+            return
+        if (root._loadedSource !== "")
+            root.releaseImages(root._loadedSource)
+        root._loadedSource = root.effSource
         blurCanvas.loadImage(root.effSource)
         if (!root.vmCheap) {
             sharpCanvas.loadImage(root.effSource)
             tempCanvas.loadImage(root.effSource) } }
-    function releaseImages() {
-        if (root.effSource !== "") {
-            blurCanvas.unloadImage(root.effSource)
-            sharpCanvas.unloadImage(root.effSource)
-            tempCanvas.unloadImage(root.effSource) }
-        // batch682 F9: keep the painted bitmap + key across
-        // hide (source decodes above are released); reopen
-        // with a matching key is zero-work, a size/source
-        // change while hidden invalidates via onWidthChanged
-        // / onEffSourceChanged / layer-size gate as before.
-        root.paintInFlight = false }
+    // Unload only a superseded source; the painted front
+    // bitmap stays up until the resample flips in.
+    function releaseImages(src) {
+        blurCanvas.unloadImage(src)
+        sharpCanvas.unloadImage(src)
+        tempCanvas.unloadImage(src) }
     onEffSourceChanged: { root.refreshPlate()
-        // Stale-source bitmap must not ride the entrance:
-        // key mismatch drops painted so schedule() takes the
-        // immediate first-paint path (batch682 F9).
-        if (root.painted && root.paintKey() !== root.lastPaintKey)
-            root.painted = false
-        root.loadImages(); root.schedule() }
+        if (root.painted && root._loadedSource !== ""
+                && root._loadedSource !== root.effSource)
+            root._sourceStale = true
+        root.loadImages()
+        if (root.winVisible) {
+            root._sourceStale = false
+            root.repaint() }
+        else root.schedule() }
     // Initial source arrives with creation, no change signal.
     Component.onCompleted: { root.checkAnchorKind()
                              root.refreshLive()
@@ -534,7 +559,7 @@ Item {
     Timer { id: debounce; interval: root.vmCheap ? 320
                                      : Theme.backdropDebounceMs
             onTriggered: root.repaint() }
-    function schedule() { if (!root.ready || !root.winVisible) return
+    function schedule() { if (!root.ready) return
         // Settled reopen / 4s refreshLive / prefs poke with an
         // unchanged key: the painted canvas is already correct.
         if (root.painted) { root.refreshPlate()
@@ -542,26 +567,28 @@ Item {
                     && blurCanvas.width === root.layerPaintedW
                     && blurCanvas.height === root.layerPaintedH
                     && blurCanvas.canvasSize.width > 0) return }
-        // First paint: immediate once startup is over
-        // (debouncing it landed the blur ~120ms after the
-        // 110ms entrance ended, visible pop-in); during the
-        // startup window it takes a staggered slot so a dozen
-        // Canvas blur paints never block the GUI thread (and
-        // the watchdog heartbeat) in the same first frames.
+        // First paint: the 50 ms stagger slots are LOGIN
+        // PRE-WARM only (hidden: decode + queued paint,
+        // staggered so a dozen Canvas paints never block
+        // the GUI thread at startup). A visible surface
+        // NEVER waits for a slot.
         if (!root.painted) {
+            if (root.winVisible) { root.repaint(); return }
             if (root.firstPaintQueued) return
             var delay = Theme.nextBackdropDelay()
             if (delay <= 0) root.repaint()
             else { root.firstPaintQueued = true
                    firstPaintTimer.interval = delay
                    firstPaintTimer.restart() }
-        } else debounce.restart() }
+        } else if (root.winVisible) debounce.restart()
+        else root.repaint() }
     property bool firstPaintQueued: false
     Timer { id: firstPaintTimer
             onTriggered: { root.firstPaintQueued = false
                            root.repaint() } }
     function repaint() {
-        if (!root.winVisible) return
+        // No winVisible gate: pre-warm repaint while hidden
+        // queues the Canvas paint for first rendered sync.
         if (!root.ready) return
         if (!blurCanvas.isImageLoaded(root.effSource)) {
             root.loadImages(); return }
@@ -697,22 +724,22 @@ Item {
     Canvas { id: sharpCanvas; visible: false
         Accessible.ignored: true
         width: root.vmCheap ? 1
-            : Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
+            : Math.max(1, Math.ceil((root.layerW + 2 * root.margin) * root.layerScale))
         height: root.vmCheap ? 1
-            : Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
+            : Math.max(1, Math.ceil((root.layerH + 2 * root.margin) * root.layerScale))
         onImageLoaded: root.repaint() }
     // Horizontal-pass target for smoothBlur (1x1 when off/VM).
     Canvas { id: tempCanvas; visible: false
         Accessible.ignored: true
         width: root.smoothBlur && !root.vmCheap
-            ? Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale)) : 1
+            ? Math.max(1, Math.ceil((root.layerW + 2 * root.margin) * root.layerScale)) : 1
         height: root.smoothBlur && !root.vmCheap
-            ? Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale)) : 1
+            ? Math.max(1, Math.ceil((root.layerH + 2 * root.margin) * root.layerScale)) : 1
         onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
         Accessible.ignored: true
-        width: Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
-        height: Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
+        width: Math.max(1, Math.ceil((root.layerW + 2 * root.margin) * root.layerScale))
+        height: Math.max(1, Math.ceil((root.layerH + 2 * root.margin) * root.layerScale))
         onImageLoaded: root.repaint()
         onPaint: {
             if (!root.ready) return
@@ -958,50 +985,48 @@ Item {
             }
             ctx.globalAlpha = 1
             root.markLayerPainted()
-            mainCanvas.requestPaint()
+            root.requestMainPaint()
         }
     }
-    Canvas { id: mainCanvas; anchors.fill: parent; smooth: true
-        Accessible.ignored: true
-        // Hosts assigning visible: on the backdrop override
-        // its binding; the composite itself carries the
-        // _solid gate (batch682 F3) and the kept-bitmap
-        // reopen state (F9).
-        visible: root.painted && !Theme._solid
-        onPaint: {
+    // Double-buffered main composite: FRONT canvas is the
+    // frozen bitmap on screen, transform-scaled to the
+    // animated plate rect; BACK canvas is sized/painted
+    // only at settle, then flipped in. A Canvas resize
+    // clears its bitmap, so the front must never resize
+    // while showing -- that clear, per frame, was the
+    // glitch. (Corner sampling above is inside paintMain;
+    // flip block after it; mainA/mainB below.)
+    function requestMainPaint() {
+        var back = root.frontMain === 0 ? mainB : mainA
+        back.width = Math.max(1, root.layerW)
+        back.height = Math.max(1, root.layerH)
+        back.requestPaint() }
+    function paintMain(canvas) {
+            var width = canvas.width, height = canvas.height
             if (!root.ready || width <= 0 || height <= 0
                     || blurCanvas.canvasSize.width <= 0
                     || blurCanvas.canvasSize.height <= 0)
                 return
-            // Resize auto-paint before the blur repaint: the
-            // layer bitmaps are cleared, compositing them is
-            // null-image warnings + a blank plate, and marking
-            // painted here poisons the key cache. Skip, force
-            // the blur repaint, composite when it lands.
+            // Back-canvas resize auto-paint before the blur
+            // repaint lands: layer bitmaps cleared,
+            // compositing them is null-image warnings + a
+            // blank plate, marking painted poisons the key.
+            // Skip WITHOUT touching front bitmap/painted;
+            // clear in-flight (batch682 F1) so schedule()
+            // can re-arm; explicit requestMainPaint after
+            // the blur paint composites and flips.
             if (blurCanvas.width !== root.layerPaintedW
                     || blurCanvas.height !== root.layerPaintedH) {
-                root.painted = false
-                // batch682 F1: clear in-flight or schedule()
-                // -> repaint() hits the same-key guard and
-                // nothing ever repaints the blank backdrop.
                 root.paintInFlight = false
                 root.schedule()
                 return }
-            root.painted = true
-            root.paintInFlight = false
-            root.lastPaintKey = root.pendingPaintKey
-            root.lastPaintW = root.width
-            root.lastPaintH = root.height
-            var ctx = getContext("2d")
+            var ctx = canvas.getContext("2d")
             ctx.reset()
-            // NO layerScale here: mainCanvas is full-size and
-            // every dest rect below is in full-size coords
-            // (only the source rects into the half-res layers
-            // carry ls). Scaling the context too (9e25e66)
-            // painted the blurred backdrop into the top-left
-            // half of every pill and left the rest sharp
-            // wallpaper under the veil -- CC hatch ghosts
-            // sharper than outside, Dock band sharp at right.
+            // NO layerScale here: main canvas is full-size
+            // and every dest rect below is full-size coords
+            // (only source rects into half-res layers carry
+            // ls). Scaling the context too (9e25e66) painted
+            // the backdrop into the top-left half of pills.
             ctx.imageSmoothingEnabled = true
             if (root.vmCheap)
                 ctx.imageSmoothingQuality = "medium"
@@ -1112,100 +1137,66 @@ Item {
                     }
                 }
             }
-            // batch682 F6: specular/shade fallback for small
-            // plates (w/h <= 8 or bez < 4 used to drop fringe
-            // AND specular silently); fringe keeps its gate.
-            if (root.vmCheap && w > 4 && h > 4) {
-              if (bez >= 4 && w > 8 && h > 8) {
-                // Chromatic fringe, wallpaper-derived: the
-                // outer 1px re-sampled 3px further inward
-                // at low alpha -- a displaced ghost edge
-                // (dispersion reads as colour separation on
-                // band boundaries) with no tinted curve and
-                // no filter pass. Four thin draws total.
-                var edgeShift = root.strength(1 - 1 / bez)
-                    * effShift + 3
-                var fst = Math.max(2, ls)
-                ctx.globalAlpha = 0.20
-                ctx.drawImage(blurCanvas, m, m + edgeShift * ls,
-                              srcW, fst, 0, 0, w, 1)
-                ctx.drawImage(blurCanvas, m,
-                              m + (h - 1 - edgeShift) * ls,
-                              srcW, fst, 0, h - 1, w, 1)
-                var fMidH = h - 2 * bez
-                if (fMidH > 0) {
-                    var fMidSrcH = Math.max(2, fMidH * ls)
-                    ctx.drawImage(blurCanvas,
-                                  m + edgeShift * ls,
-                                  m + bez * ls, fst, fMidSrcH,
-                                  0, bez, 1, fMidH)
-                    ctx.drawImage(blurCanvas,
-                                  m + (w - 1 - edgeShift) * ls,
-                                  m + bez * ls, fst, fMidSrcH,
-                                  w - 1, bez, 1, fMidH)
-                }
-                ctx.globalAlpha = 1
-              }
-                // Specular rim + inner shade, stroked in
-                // this composite so the bright top rim
-                // wraps the corners and fades down the
-                // sides into the bottom shade (f-0010/
-                // f-0053), instead of a straight ruled
-                // line stopping before the corners. Alphas
-                // come from the Theme tokens, so Dark/Light,
-                // Increase Contrast and Reduce Transparency
-                // (token alpha 0 = no stroke) all hold;
-                // this layer sits under the veil, hence
-                // 0.85x token at the very top. Two 1px
-                // perimeter strokes, settled paint only.
-                var specA = Theme.specular.a
-                var shadeA = Theme.rimBottom.a
-                if (!Theme.reduceTransparency
-                        && (specA > 0 || shadeA > 0)) {
-                    function rimPath(insetPx) {
-                        var rr = Math.max(0, r - insetPx)
-                        ctx.beginPath()
-                        ctx.moveTo(insetPx + rr, insetPx)
-                        ctx.lineTo(w - insetPx - rr, insetPx)
-                        ctx.arcTo(w - insetPx, insetPx,
-                                  w - insetPx, insetPx + rr, rr)
-                        ctx.lineTo(w - insetPx,
-                                   h - insetPx - rr)
-                        ctx.arcTo(w - insetPx, h - insetPx,
-                                  w - insetPx - rr,
-                                  h - insetPx, rr)
-                        ctx.lineTo(insetPx + rr, h - insetPx)
-                        ctx.arcTo(insetPx, h - insetPx,
-                                  insetPx, h - insetPx - rr, rr)
-                        ctx.lineTo(insetPx, insetPx + rr)
-                        ctx.arcTo(insetPx, insetPx,
-                                  insetPx + rr, insetPx, rr)
-                        ctx.closePath()
+            // Corner refraction (Dec 26, real not painted):
+            // the bands above bend corners only vertically
+            // (top/bottom) or only horizontally (sides), so
+            // corners read flat and Dec 23 painted white arcs
+            // over them -- Pratik: fake forced border, remove
+            // it, make it real. Each corner square is tiled
+            // in inset bands sampled DIAGONALLY toward the
+            // centre with the same OverShifted profile, so
+            // wallpaper content itself bends around the
+            // corner. No stroke, no fringe ghost, no tint.
+            if (bez >= 4 && w > 2 * bez && h > 2 * bez) {
+                for (var ci = 0; ci < bez; ci += stripStep) {
+                    var ct = 1 - (ci + 1) / bez
+                    var cshift = root.strength(ct)
+                        * effShift // pile rimFade, as bands above
+                    var csh = Math.min(stripStep, bez - ci)
+                    var cst = Math.max(2, csh * ls)
+                    var cw = bez - ci
+                    var csw = Math.max(2, cw * ls)
+                    // [destX, destY, srcOffX, srcOffY] per corner
+                    // band: top row of the corner square plus
+                    // the side column below it (tiles exactly).
+                    var quads = [
+                        [ci, ci, cshift, cshift, cw, csh],
+                        [ci, ci + csh, cshift, cshift, csh,
+                         Math.max(0, cw - csh)],
+                        [w - ci - cw, ci, -cshift, cshift, cw, csh],
+                        [w - ci - csh, ci + csh, -cshift, cshift,
+                         csh, Math.max(0, cw - csh)],
+                        [ci, h - ci - csh, cshift, -cshift, cw, csh],
+                        [ci, h - ci - cw, cshift, -cshift, csh,
+                         Math.max(0, cw - csh)],
+                        [w - ci - cw, h - ci - csh, -cshift,
+                         -cshift, cw, csh],
+                        [w - ci - csh, h - ci - cw, -cshift,
+                         -cshift, csh, Math.max(0, cw - csh)]]
+                    for (var q = 0; q < quads.length; ++q) {
+                        var qq = quads[q]
+                        if (qq[4] <= 0 || qq[5] <= 0) continue
+                        ctx.drawImage(blurCanvas,
+                            m + (qq[0] + qq[2]) * ls,
+                            m + (qq[1] + qq[3]) * ls,
+                            Math.max(2, qq[4] * ls),
+                            Math.max(2, qq[5] * ls),
+                            qq[0], qq[1], qq[4], qq[5])
+                        if (root.rimSharp > 0
+                                && sharpCanvas.width
+                                    === root.sharpPaintedW
+                                && sharpCanvas.height
+                                    === root.sharpPaintedH) {
+                            ctx.globalAlpha = root.rimSharp
+                            ctx.drawImage(sharpCanvas,
+                                m + (qq[0] + qq[2]) * ls,
+                                m + (qq[1] + qq[3]) * ls,
+                                Math.max(2, qq[4] * ls),
+                                Math.max(2, qq[5] * ls),
+                                qq[0], qq[1], qq[4], qq[5])
+                            ctx.globalAlpha = 1
+                        }
                     }
-                    var rimGrad = ctx.createLinearGradient(0, 0, 0, h)
-                    rimGrad.addColorStop(0,
-                        "rgba(255,255,255," + (specA * 0.85) + ")")
-                    rimGrad.addColorStop(0.18,
-                        "rgba(255,255,255," + (specA * 0.38) + ")")
-                    rimGrad.addColorStop(0.55,
-                        "rgba(255,255,255," + (specA * 0.12) + ")")
-                    rimGrad.addColorStop(0.82,
-                        "rgba(0,0,0," + (shadeA * 0.40) + ")")
-                    rimGrad.addColorStop(1,
-                        "rgba(0,0,0," + (shadeA * 0.70) + ")")
-                    ctx.lineWidth = 1
-                    ctx.strokeStyle = rimGrad
-                    rimPath(0.5); ctx.stroke()
-                    var innerGrad =
-                        ctx.createLinearGradient(0, 0, 0, h)
-                    innerGrad.addColorStop(0,
-                        "rgba(255,255,255," + (specA * 0.35) + ")")
-                    innerGrad.addColorStop(0.4,
-                        "rgba(255,255,255,0)")
-                    innerGrad.addColorStop(1,
-                        "rgba(0,0,0," + (shadeA * 0.45) + ")")
-                    ctx.strokeStyle = innerGrad
-                    rimPath(1.5); ctx.stroke()
                 }
             }
             // Flip only after the composite is complete:
@@ -1220,16 +1211,20 @@ Item {
             root.frontMain = canvas === mainA ? 0 : 1
     }
     Canvas { id: mainA; smooth: true
+        Accessible.ignored: true
         width: 1; height: 1
-        visible: root.painted && root.frontMain === 0
+        visible: root.painted && !Theme._solid
+                 && root.frontMain === 0
         transformOrigin: Item.TopLeft
         transform: Scale {
             xScale: root.width / Math.max(1, mainA.width)
             yScale: root.height / Math.max(1, mainA.height) }
         onPaint: root.paintMain(mainA) }
     Canvas { id: mainB; smooth: true
+        Accessible.ignored: true
         width: 1; height: 1
-        visible: root.painted && root.frontMain === 1
+        visible: root.painted && !Theme._solid
+                 && root.frontMain === 1
         transformOrigin: Item.TopLeft
         transform: Scale {
             xScale: root.width / Math.max(1, mainB.width)

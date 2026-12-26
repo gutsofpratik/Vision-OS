@@ -50,7 +50,7 @@ qt_add_qml_module(glass-ui
         qml/SidebarItem.qml qml/EmptyState.qml qml/GlassDialog.qml
         qml/GlassAlert.qml qml/GlassSheet.qml qml/GlassPopover.qml
         qml/GlassContextMenu.qml
-        qml/GlassToolbar.qml qml/GlassScrollEdge.qml qml/GlassSidebar.qml qml/GlassSidebarSection.qml qml/GlassSectionLabel.qml qml/GlassCapsule.qml
+        qml/GlassToolbar.qml qml/GlassScrollEdge.qml qml/GlassSurface.qml qml/GlassSidebar.qml qml/GlassSidebarSection.qml qml/GlassSectionLabel.qml qml/GlassCapsule.qml
         qml/GlassIcon.qml qml/GlassGroup.qml qml/GlassIconButton.qml
         qml/GlassSegmented.qml qml/GlassTitle.qml
         qml/GlassSidebarToggle.qml qml/GlassNavButtons.qml
@@ -73,12 +73,13 @@ qt_add_resources(glass-ui "glass-system-icons"
     FILES ${GLASSUI_ICON_FILES})
 # Tahoe Liquid Glass shaders (MacShell, MIT): qsb-compiled into
 # resources; GlassSlab loads qrc:/glass-ui/shaders/liquidglass.frag.qsb.
-# dockglass/contourglow/genie ship alongside for Dock/Spotlight/
+# dockglass/genie ship alongside for Dock/minimise
+# surfaces. (Dec 26: contourglow cursor sweep deleted.)
 # minimise surfaces as they adopt them.
 qt_add_shaders(glass-ui "glass-shaders"
     PREFIX "/glass-ui/shaders"
     FILES shaders/liquidglass.frag shaders/dockglass.frag
-          shaders/contourglow.frag shaders/genie.frag shaders/genie.vert
+          shaders/genie.frag shaders/genie.vert
           shaders/cornerclip.frag)
 install(TARGETS glass-ui EXPORT GlassUITargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

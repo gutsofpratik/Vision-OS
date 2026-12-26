@@ -6,8 +6,8 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Maps")
     // Material law (batch612 F5): content pure white / pure dark.
-    color: Theme.contentSurface
-    Rectangle { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     // F4: live-bind Prefs like fixed apps, not a one-time copy, so a
     // Settings appearance flip repaints an open Maps window.
     function applyPrefs() {

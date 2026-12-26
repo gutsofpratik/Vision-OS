@@ -117,7 +117,9 @@ GlassWindow {
         if (!refreshTimer.running)
             return qsTr("Resume updates in View options to see live processes.")
         return win.viewFilter === "mine"
-            ? qsTr("Switch to All Processes in View options to see every process.")
+            ? (Mon.processCount > 0
+               ? qsTr("%1 processes are running system-wide. Choose All Processes in View options to see them.").arg(Mon.processCount)
+               : qsTr("Switch to All Processes in View options to see every process."))
             : qsTr("Processes appear here as they run.") }
     property bool searchOpen: false
     // Default ALL processes (Pratik Dec 26): system, services and
@@ -1777,7 +1779,7 @@ GlassWindow {
                                      ? forceQuitBtn.width + 32 : 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
-               text: (!refreshTimer.running ? qsTr("Updates paused")
+               text: (win.updatesPaused ? qsTr("Updates paused")
                       : Mon.status ? Mon.status
                       : win.selectedIsGroup
                         ? qsTr("Selected: %1 (%2 processes) — expand to act on one")
@@ -1787,7 +1789,7 @@ GlassWindow {
                         : win.tab === "network"
                           ? qsTr("Per-interface figures — per-process network is not available on this system")
                           : "")
-                      + (!refreshTimer.running && Mon.status
+                      + (win.updatesPaused && Mon.status
                          ? " · " + Mon.status : "")
                Accessible.role: Accessible.AlertMessage
                Accessible.name: text

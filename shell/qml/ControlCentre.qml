@@ -440,8 +440,12 @@ Window {
                 var ok = System.setVolume(pending)
                 if (win.view === "main" || win.view === "sound")
                     win.status = ok ? "" : "Volume couldn't change"
-                if (ok) System.playEarcon("volume")
-                else (volTimer.source ? volTimer.source
+                // NO earcon here (Pratik Dec 26): this timer
+                // fires every sliderApplyMs through a drag, so
+                // pinging here stacked dozens of overlapping
+                // tones = continuous sound. One ping only, on
+                // release (both sliders below).
+                if (!ok) (volTimer.source ? volTimer.source
                     : volSlider).revertToBackend() } }
     function openSettings(pane) {
         ShellState.closeOverlays()
@@ -2307,182 +2311,177 @@ Window {
                                    : win.view === "display" ? "Display"
                                    : win.view === "sound" ? "Sound"
                                    : "Edit Controls" } }
-                    // Wi-Fi / Bluetooth / Focus detail: click
-                    // toggles; below, the available-devices
-                    // list the arrow opened (Dec 23).
+                    // Focus detail only: click toggles. Wi-Fi /
+                    // Bluetooth expansions carry NO off/on
+                    // capsule (Pratik Dec 26) -- the tile itself
+                    // is the toggle; the arrow shows only the
+                    // available list in the bordered card below.
                     Capsule { width: parent.width
                         opacity: win.detailStages[1]
                         transform: Translate { y: (1 - win.detailStages[1]) * 10 }
-                        visible: win.view === "wifi" || win.view === "bluetooth"
-                                 || win.view === "focus"
-                        // Batch757 (F3/F4/F5): detail speaks
-                        // the main pill's grammar -- Focus
-                        // keeps its mode name, no slash, and
-                        // subtitles name SSID/device.
-                        label: win.view === "wifi" ? "Wi-Fi"
-                             : win.view === "bluetooth"
-                               ? "Bluetooth"
-                               : Notifications.focusMode
-                                 && Notifications.focusModeName
-                                        !== ""
-                                 ? Notifications.focusModeName
-                                 : "Focus"
-                        icon: win.view === "wifi" ? "wifi"
-                            : win.view === "bluetooth" ? "bluetooth" : "focus"
-                        slash: win.view !== "focus"
+                        visible: win.view === "focus"
+                        // Batch757: Focus keeps its mode name.
+                        label: Notifications.focusMode
+                                 && Notifications.focusModeName !== ""
+                               ? Notifications.focusModeName : "Focus"
+                        icon: "focus"
+                        slash: false
                         detailBack: true
-                        available: win.view === "wifi"
-                            ? System.wifiAvailable
-                            : win.view === "bluetooth"
-                              ? System.bluetoothAvailable : true
+                        available: true
                         presented: win.detailStages[1] > 0.99
-                        on: win.view === "wifi" ? System.wifiOn
-                          : win.view === "bluetooth" ? System.bluetoothOn
-                          : Notifications.focusMode
-                        subtitle: win.view === "wifi"
-                            ? (!System.wifiOn ? "Off"
-                               : System.wifiSsid !== ""
-                                 ? System.wifiSsid : "On")
-                            : win.view === "bluetooth"
-                              ? (!System.bluetoothOn ? "Off"
-                                 : win.bluetoothConnectedName
-                                       !== ""
-                                   ? win.bluetoothConnectedName
-                                   : "On")
-                              : (Notifications.focusMode
-                                 ? "On" : "Off")
-                        onClicked: {
-                            if (win.view === "focus")
-                                Notifications.setFocusMode(
-                                    !Notifications.focusMode)
-                            else win.status = win.view === "wifi"
-                                ? (System.setWifi(!System.wifiOn) ? ""
-                                   : "Wi-Fi couldn't change")
-                                : (System.setBluetooth(!System.bluetoothOn)
-                                   ? "" : "Bluetooth couldn't change") } }
+                        on: Notifications.focusMode
+                        subtitle: on ? "On" : "Off"
+                        onClicked: Notifications.setFocusMode(
+                            !Notifications.focusMode) }
                     // Available devices (arrow target): real
                     // backend rows -- System.wifiNetworks /
                     // bluetoothDevices, scan on entry. Empty
                     // states are honest ("No networks found"),
                     // never an unavailable label.
-                    Text { textFormat: Text.PlainText; width: parent.width
+                    // Bordered card/popover (Pratik Dec 26,
+                    // macOS Wi-Fi-menu grammar): the arrow
+                    // expansion is this card and nothing else
+                    // -- heading + available rows only, hairline
+                    // border, clear glass, no shadow.
+                    Rectangle { id: deviceCard; width: parent.width
                         visible: win.view === "wifi"
                                  || win.view === "bluetooth"
                         opacity: win.detailStages[2]
-                        style: win.ccTextStyle; styleColor: win.ccHalo
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                        color: win.ccInk; font.family: Theme.font
-                        font.pixelSize: 15; font.bold: true
-                        text: win.view === "wifi"
-                              ? "Available networks"
-                              : "Available devices" }
-                    Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
-                        visible: (win.view === "wifi"
-                                  && (!System.wifiOn
-                                      || System.wifiNetworks.length === 0))
-                                 || (win.view === "bluetooth"
-                                     && (!System.bluetoothOn
-                                         || System.bluetoothDevices.length === 0))
-                        opacity: win.detailStages[2]
-                        style: win.ccTextStyle; styleColor: win.ccHalo
-                        font.weight: win.ccMutedWeight
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: text
-                        color: win.ccMuted; font.family: Theme.font
-                        font.pixelSize: Theme.callout; lineHeight: 1.35
-                        text: win.view === "wifi"
-                            ? !System.wifiOn
-                              ? "Wi-Fi is off. Turn it on to see available networks."
-                              : System.wifiScanning
-                                ? "Looking for networks…"
-                                : "No networks found."
-                            : !System.bluetoothOn
-                              ? "Bluetooth is off. Turn it on to see available devices."
-                              : System.bluetoothScanning
-                                ? "Looking for devices…"
-                                : "No devices found." }
-                    Flickable { id: deviceFlick; width: parent.width; clip: true
-                        visible: (win.view === "wifi" && System.wifiOn
-                                  && System.wifiNetworks.length > 0)
-                                 || (win.view === "bluetooth"
-                                     && System.bluetoothOn
-                                     && System.bluetoothDevices.length > 0)
-                        opacity: win.detailStages[2]
-                        height: Math.min(deviceCol.implicitHeight, 352)
-                        contentHeight: deviceCol.implicitHeight
-                        boundsBehavior: Flickable.StopAtBounds
-                        Column { id: deviceCol; width: parent.width
-                                 spacing: 8
-                            Repeater {
-                                model: win.view === "wifi"
-                                       ? System.wifiNetworks
-                                       : System.bluetoothDevices
-                                DeviceRow { width: deviceCol.width
-                                    required property var modelData
-                                    required property int index
-                                    icon: win.view === "wifi"
-                                          ? "wifi" : "bluetooth"
-                                    label: win.view === "wifi"
-                                        ? modelData.ssid
-                                        : (modelData.name !== ""
-                                           ? modelData.name
-                                           : modelData.address)
-                                    connected: win.view === "wifi"
-                                        ? modelData.active
-                                        : modelData.connected
-                                    secured: win.view === "wifi"
-                                             && modelData.secured
-                                    subtitle: (win.view === "wifi"
-                                        ? (modelData.active
-                                           ? "Connected"
-                                           : modelData.secured
-                                             ? (modelData.known
-                                                ? "Known · Secured"
-                                                : "Secured")
-                                             : modelData.known
-                                               ? "Known" : "Open")
-                                          + (modelData.signal > 0
-                                             ? " · " + modelData.signal + "%"
-                                             : "")
-                                        : modelData.connected
-                                          ? "Connected"
-                                          : modelData.paired
-                                            ? "Paired"
-                                            : modelData.address)
-                                        + win.duplicateSuffix(
-                                            win.view === "wifi" ? System.wifiNetworks : System.bluetoothDevices,
-                                            index, win.view === "wifi" ? "ssid" : "address") // batch892 F6
-                                    onClicked: {
-                                        if (win.view === "wifi") {
-                                            if (modelData.active)
-                                                win.status = "Connected to "
-                                                    + modelData.ssid
-                                            else if (modelData.secured
-                                                     && !modelData.known)
-                                                // Password never on
-                                                // argv: Settings asks.
-                                                win.openSettings("Wi-Fi")
+                        transform: Translate { y: (1 - win.detailStages[2]) * 10 }
+                        height: listCol.implicitHeight + 28
+                        radius: 21; color: win.ccGlass
+                        border.color: win.ccBorder; border.width: 1
+                        CcGlass { anchors.fill: parent; radius: 21 }
+                        Column { id: listCol; spacing: 10
+                            anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.top: parent.top
+                            anchors.topMargin: 14
+                        Text { textFormat: Text.PlainText; width: parent.width
+                            visible: win.view === "wifi"
+                                     || win.view === "bluetooth"
+                            opacity: win.detailStages[2]
+                            style: win.ccTextStyle; styleColor: win.ccHalo
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                            color: win.ccInk; font.family: Theme.font
+                            font.pixelSize: 15; font.bold: true
+                            text: win.view === "wifi"
+                                  ? "Available networks"
+                                  : "Available devices" }
+                        Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
+                            visible: (win.view === "wifi"
+                                      && (!System.wifiOn
+                                          || System.wifiNetworks.length === 0))
+                                     || (win.view === "bluetooth"
+                                         && (!System.bluetoothOn
+                                             || System.bluetoothDevices.length === 0))
+                            opacity: win.detailStages[2]
+                            style: win.ccTextStyle; styleColor: win.ccHalo
+                            font.weight: win.ccMutedWeight
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text
+                            color: win.ccMuted; font.family: Theme.font
+                            font.pixelSize: Theme.callout; lineHeight: 1.35
+                            text: win.view === "wifi"
+                                ? !System.wifiOn
+                                  ? "Wi-Fi is off."
+                                  : System.wifiScanning
+                                    ? "Looking for networks…"
+                                    : "No networks found."
+                                : !System.bluetoothOn
+                                  ? "Bluetooth is off."
+                                  : System.bluetoothScanning
+                                    ? "Looking for devices…"
+                                    : "No devices found." }
+                        Flickable { id: deviceFlick; width: parent.width; clip: true
+                            visible: (win.view === "wifi" && System.wifiOn
+                                      && System.wifiNetworks.length > 0)
+                                     || (win.view === "bluetooth"
+                                         && System.bluetoothOn
+                                         && System.bluetoothDevices.length > 0)
+                            opacity: win.detailStages[2]
+                            height: Math.min(deviceCol.implicitHeight, 352)
+                            contentHeight: deviceCol.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            Column { id: deviceCol; width: parent.width
+                                     spacing: 8
+                                Repeater {
+                                    model: win.view === "wifi"
+                                           ? System.wifiNetworks
+                                           : System.bluetoothDevices
+                                    DeviceRow { width: deviceCol.width
+                                        required property var modelData
+                                        required property int index
+                                        icon: win.view === "wifi"
+                                              ? "wifi" : "bluetooth"
+                                        label: win.view === "wifi"
+                                            ? modelData.ssid
+                                            : (modelData.name !== ""
+                                               ? modelData.name
+                                               : modelData.address)
+                                        connected: win.view === "wifi"
+                                            ? modelData.active
+                                            : modelData.connected
+                                        secured: win.view === "wifi"
+                                                 && modelData.secured
+                                        subtitle: (win.view === "wifi"
+                                            ? (modelData.active
+                                               ? "Connected"
+                                               : modelData.secured
+                                                 ? (modelData.known
+                                                    ? "Known · Secured"
+                                                    : "Secured")
+                                                 : modelData.known
+                                                   ? "Known" : "Open")
+                                              + (modelData.signal > 0
+                                                 ? " · " + modelData.signal + "%"
+                                                 : "")
+                                            : modelData.connected
+                                              ? "Connected"
+                                              : modelData.paired
+                                                ? "Paired"
+                                                : modelData.address)
+                                            + win.duplicateSuffix(
+                                                win.view === "wifi" ? System.wifiNetworks : System.bluetoothDevices,
+                                                index, win.view === "wifi" ? "ssid" : "address") // batch892 F6
+                                        onClicked: {
+                                            if (win.view === "wifi") {
+                                                if (modelData.active)
+                                                    win.status = "Connected to "
+                                                        + modelData.ssid
+                                                else if (modelData.secured
+                                                         && !modelData.known)
+                                                    // Password never on
+                                                    // argv: Settings asks.
+                                                    win.openSettings("Wi-Fi")
+                                                else win.status =
+                                                    System.connectWifi(
+                                                        modelData.ssid)
+                                                    ? "Joining "
+                                                      + modelData.ssid + "…"
+                                                    : "Couldn't join "
+                                                      + modelData.ssid
+                                            } else if (modelData.connected)
+                                                win.status =
+                                                    System.disconnectBluetooth(
+                                                        modelData.address)
+                                                    ? "Disconnecting…"
+                                                    : "Couldn't disconnect"
                                             else win.status =
-                                                System.connectWifi(
-                                                    modelData.ssid)
-                                                ? "Joining "
-                                                  + modelData.ssid + "…"
-                                                : "Couldn't join "
-                                                  + modelData.ssid
-                                        } else if (modelData.connected)
-                                            win.status =
-                                                System.disconnectBluetooth(
+                                                System.connectBluetooth(
                                                     modelData.address)
-                                                ? "Disconnecting…"
-                                                : "Couldn't disconnect"
-                                        else win.status =
-                                            System.connectBluetooth(
-                                                modelData.address)
-                                            ? "Connecting…"
-                                            : "Couldn't connect" } } } } }
-                    GlassScrollBar { target: deviceFlick; anchors.right: parent.right // batch892 F6
-                        height: deviceFlick.height; visible: deviceFlick.visible }
+                                                ? "Connecting…"
+                                                : "Couldn't connect" } } } } }
+                        }
+                        GlassScrollBar { target: deviceFlick // batch892 F6
+                            anchors.right: parent.right
+                            anchors.rightMargin: 2
+                            y: 14 + deviceFlick.y
+                            height: deviceFlick.height
+                            visible: deviceFlick.visible } }
                     Rectangle { width: parent.width; height: 68
                         visible: win.view === "display" || win.view === "sound"
                         opacity: win.detailStages[2]
@@ -2558,16 +2557,12 @@ Window {
                                 } else { volTimer.stop()
                                     if (v > 0 && System.volumeMuted)
                                         System.setMuted(false)
-                        // No Settings footer inside the Wi-Fi /
-                        // Bluetooth expansion (Dec 26: only the
-                        // available list); other details keep it.
-                        visible: win.view !== "wifi"
-                                 && win.view !== "bluetooth"
                                     var okS = System.setVolume(v)
                                     win.status = okS
                                         ? "" : "Volume couldn't change"
-                                    if (!okS)
-                                        detailSlider.revertToBackend() } }
+                                    if (okS)
+                                        System.playEarcon("volume")
+                                    else detailSlider.revertToBackend() } }
                             onLeadingClicked: if (win.view === "sound")
                                 win.status = System.setMuted(!System.volumeMuted)
                                     ? "" : "Sound couldn't change" } }
@@ -2665,6 +2660,11 @@ Window {
                     // the same 24h size. No scrim/slab.
                     PillButton { opacity: win.detailStages[5]
                         enabled: win.detailStages[5] > 0.99
+                        // No Settings footer inside the Wi-Fi /
+                        // Bluetooth expansion (Dec 26: only the
+                        // available list); other details keep it.
+                        visible: win.view !== "wifi"
+                                 && win.view !== "bluetooth"
                         floating: true; compact: true
                         backdropSurface: "controlcentre"
                         label: (win.view === "wifi" ? "Wi-Fi"

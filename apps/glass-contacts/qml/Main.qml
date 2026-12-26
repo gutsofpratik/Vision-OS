@@ -9,7 +9,8 @@ GlassWindow {
     // light / flat charcoal dark); only the sidebar pane is
     // transparent frosted glass over the wallpaper (sidebarGlass,
     // Clear truly clear, Tinted dark = charcoal via Theme).
-    color: Theme.contentSurface
+    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
+    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
     sidebarPaneWidth: win.sidebarW
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
