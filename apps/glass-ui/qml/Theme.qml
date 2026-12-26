@@ -494,7 +494,9 @@ QtObject {
     readonly property int sidebarRow: 30
     readonly property int radius: 18
     readonly property int radiusSmall: 10
-    readonly property int sidebarWidth: 216
+    // Writable: GlassSidebar divider drag sets it per app
+    // process (batch1052 F8), persisted via Prefs.
+    property int sidebarWidth: 216
     readonly property int toolbarHeight: 42
     // Window chrome (GlassWindow): corner radius in normal state (0 when
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets

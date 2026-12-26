@@ -36,6 +36,13 @@ public:
     bool reduceTransparency() const { return m_reduceTransparency; }
     bool reduceMotion() const { return m_reduceMotion; }
     bool increaseContrast() const { return m_increaseContrast; }
+    // batch1052 (Testing1049 F1/F8): per-app sidebar memory,
+    // keyed by applicationName so the shared toggle/sidebar
+    // persist centrally -- no per-caller wiring. -1 = unset.
+    Q_INVOKABLE int sidebarState() const;
+    Q_INVOKABLE void setSidebarState(bool open);
+    Q_INVOKABLE int sidebarWidthState() const;
+    Q_INVOKABLE void setSidebarWidthState(int width);
     void setDark(bool v); void setAccent(const QString& v);
     void setGlassAlpha(double v); void setReduceTransparency(bool v);
     void setReduceMotion(bool v); void setIncreaseContrast(bool v);

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 // Shared toolbar tooltip (video-study 29 P1: icon-only controls
 // had labels for Accessible only, nothing on hover). macOS help
 // tag grammar (pattern studied in rask-project/rask HelpTag, MIT):
@@ -29,12 +30,24 @@ Item {
     }
     anchors.fill: parent
     z: 30000
+    // batch1052 F9: shift the pill inside the window instead
+    // of clipping at the edge (toggle centre ~x97, long
+    // localised labels). Recomputed when shown / resized.
+    function _place() {
+        var desired = root.width / 2 - pill.width / 2
+        var gx = root.mapToItem(null, 0, 0).x
+        var winW = root.Window.window ? root.Window.window.width : 0
+        var lo = 8 - gx
+        var hi = winW > 0 ? winW - 8 - gx - pill.width : desired
+        pill.x = Math.max(lo, Math.min(desired, Math.max(lo, hi)))
+    }
+    on_VisibleChanged: if (root._visible) root._place()
     visible: root._visible || pill.opacity > 0.01
 
     // No tooltip shadow (Pratik Dec 24): hairline pill only.
     Rectangle {
         id: pill
-        anchors.horizontalCenter: parent.horizontalCenter
+        onWidthChanged: root._place()
         y: root.above ? -height - 10 : parent.height + 10
         width: Math.min(label.implicitWidth, 480) + 16
         height: label.implicitHeight + 8

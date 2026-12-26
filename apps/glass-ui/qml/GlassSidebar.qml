@@ -1,4 +1,5 @@
 import QtQuick
+import GlassUI
 import QtQuick.Shapes
 
 // Integrated sidebar (Pratik Dec 20 + Dec 23 photo proof):
@@ -45,6 +46,40 @@ Item {
     readonly property real _rBR: !root._right || root.squareBottom ? 0 : root._r
     readonly property real _rBL: root._right || root.squareBottom ? 0 : root._r
     Shape {
+    // batch1052 F8: draggable divider (mac sidebar resize).
+    // Only where the pane width IS Theme.sidebarWidth (the
+    // toggle apps); fixed panes (Calculator tape, inspectors)
+    // stay inert. Width clamps 160-340, persists per app.
+    MouseArea {
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.right: root._right ? undefined : parent.right
+        anchors.left: root._right ? parent.left : undefined
+        anchors.rightMargin: root._right ? 0 : -3
+        anchors.leftMargin: root._right ? -3 : 0
+        width: 7; z: 5
+        enabled: root.width > 1
+                 && Math.abs(root.width - Theme.sidebarWidth) < 24
+        cursorShape: Qt.SplitHCursor
+        property real _startX: 0
+        property int _startW: 0
+        onPressed: mouse => {
+            _startX = mapToItem(null, mouse.x, 0).x
+            _startW = Theme.sidebarWidth }
+        onPositionChanged: mouse => {
+            if (!pressed) return
+            var dx = mapToItem(null, mouse.x, 0).x - _startX
+            Theme.sidebarWidth = Math.max(160, Math.min(340,
+                _startW + (root._right ? -dx : dx))) }
+        onReleased: Prefs.setSidebarWidthState(Theme.sidebarWidth)
+        onDoubleClicked: {
+            Theme.sidebarWidth = 216
+            Prefs.setSidebarWidthState(216) }
+    }
+    Component.onCompleted: {
+        var w = Prefs.sidebarWidthState()
+        if (w > 0 && Math.abs(root.width - Theme.sidebarWidth) < 24)
+            Theme.sidebarWidth = w
+    }
         anchors.fill: parent
         antialiasing: true
         // antialiasing on the Shape (not a Rectangle) is what

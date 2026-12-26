@@ -1,5 +1,6 @@
 #include "glasspreferences.h"
 #include <QColor>
+#include <QCoreApplication>
 #include <QSettings>
 #include <QTimer>
 #include <cmath>
@@ -149,3 +150,35 @@ void GlassPreferences::setGlassAlpha(double v) {
 void GlassPreferences::setReduceTransparency(bool v) { if (m_reduceTransparency != v) { m_reduceTransparency = v; save(8); } }
 void GlassPreferences::setReduceMotion(bool v) { if (m_reduceMotion != v) { m_reduceMotion = v; save(16); } }
 void GlassPreferences::setIncreaseContrast(bool v) { if (m_increaseContrast != v) { m_increaseContrast = v; save(32); } }
+
+namespace {
+// Sidebar keys live beside appearance in the shared conf, one
+// pair per app (applicationName is set by every app main.cpp).
+QString sidebarKey(const char* leaf) {
+    QString app = QCoreApplication::applicationName();
+    if (app.isEmpty()) app = QStringLiteral("unknown");
+    return QStringLiteral("sidebar/") + app + QLatin1Char('/')
+        + QLatin1String(leaf);
+}
+}
+int GlassPreferences::sidebarState() const {
+    const QVariant v = m_settings->value(sidebarKey("open"));
+    if (!v.isValid()) return -1;
+    return storedBool(v, true) ? 1 : 0;
+}
+void GlassPreferences::setSidebarState(bool open) {
+    if (sidebarState() == (open ? 1 : 0)) return;
+    m_settings->setValue(sidebarKey("open"), open);
+    m_settings->sync();
+}
+int GlassPreferences::sidebarWidthState() const {
+    bool ok = false;
+    const int w = m_settings->value(sidebarKey("width")).toInt(&ok);
+    return ok ? qBound(160, w, 340) : -1;
+}
+void GlassPreferences::setSidebarWidthState(int width) {
+    const int w = qBound(160, width, 340);
+    if (sidebarWidthState() == w) return;
+    m_settings->setValue(sidebarKey("width"), w);
+    m_settings->sync();
+}

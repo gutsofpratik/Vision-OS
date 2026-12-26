@@ -24,6 +24,19 @@ Rectangle {
     // honoured as the preferred side via anchors below.
     property string toolTip: root.label
     property bool toolTipAbove: false
+    // batch1052 opt-ins (sidebar toggle): glyph weight override,
+    // flipped tooltip stays up, mouse click leaves keyboard
+    // focus in content, Esc moves on instead of nowhere,
+    // Left/Right mean collapse/expand, secondary buttons and
+    // wheel are swallowed instead of falling through.
+    property string glyphWeight: ""
+    property bool tipReshowOnActivate: false
+    property bool mouseStealsFocus: true
+    property bool escapeFocusNext: false
+    property bool horizontalArrowToggle: false
+    property bool swallowSecondary: false
+    property string toolTipSuffix: ""
+    signal horizontalArrow(bool expand)
     // batch642 (testing639): destination/disabled reason for AT,
     // focus never dropped when this button disables/hides (F2:
     // move to focusFallback, else next/prev in chain), opt-out
@@ -85,7 +98,10 @@ Rectangle {
         if (!root._live) return
         // mac help tag dismisses on click; it must not flip its
         // text under a stationary cursor (batch357 F6).
-        if (area.containsMouse) root._tipSuppressed = true
+        if (area.containsMouse && !root.tipReshowOnActivate)
+            root._tipSuppressed = true
+        else if (root.tipReshowOnActivate)
+            root._tipSuppressed = false
         root.clicked()
     }
     function _moveFocus(dir) {
@@ -192,7 +208,8 @@ Rectangle {
         }
     }
     GlassIcon { anchors.centerIn: parent; name: root.icon
-                weight: root.selected ? "fill" : "bold"
+                weight: root.glyphWeight.length > 0 ? root.glyphWeight
+                : root.selected ? "fill" : "bold"
                 width: root._glyph; height: root._glyph
                 color: !root.enabled ? Theme.disabledGlyph
                  : root.selected ? Theme.text
