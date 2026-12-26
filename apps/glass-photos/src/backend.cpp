@@ -5,6 +5,7 @@
 #include "exif.h"
 #include "glassa11y.h"
 #include "livetext.h"
+#include "livetexttimeout.h"
 #include "people.h"
 #include "places.h"
 #include "selection.h"
@@ -1300,15 +1301,6 @@ bool PhotosBackend::copyText(const QString& text) {
     clip->setText(text);
     return true;
 }
-// OCR timeout: 60 s for recognition, 10 s for --list-langs.
-// GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS overrides both (test harness /
-// very slow machines); it never changes what is recognised.
-static int liveTextTimeoutMs(int fallback) {
-    bool ok = false;
-    const int v = qEnvironmentVariableIntValue(
-        "GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", &ok);
-    return ok && v > 0 ? v : fallback;
-}
 void PhotosBackend::recogniseLiveText(const QString& path) {
     refreshLiveTextEnabled(); // gate on the pref as it is right now
     const int generation = ++m_liveTextGeneration;
@@ -1458,7 +1450,7 @@ void PhotosBackend::recogniseLiveText(const QString& path) {
                              QStringLiteral("Could not run tesseract: %1")
                                  .arg(proc->errorString()));
             });
-    m_liveTextTimeout->start(liveTextTimeoutMs(10000));
+    m_liveTextTimeout->start(GlassLiveTextTimeout::timeoutMs(10000));
     proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(m_liveTextExe, {QStringLiteral("--list-langs")});
 }
@@ -1517,7 +1509,7 @@ void PhotosBackend::liveTextStartOcr(int generation,
                              QStringLiteral("Could not run tesseract: %1")
                                  .arg(proc->errorString()));
             });
-    m_liveTextTimeout->start(liveTextTimeoutMs(60000));
+    m_liveTextTimeout->start(GlassLiveTextTimeout::timeoutMs(60000));
     proc->setProcessEnvironment(scrubbedEnvironment());
     proc->start(m_liveTextExe,
                 {imagePath, QStringLiteral("stdout"),

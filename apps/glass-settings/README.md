@@ -312,7 +312,9 @@ selectedFile.toString). Offscreen smoke with fake tools: 13 panes
 + 10 wired subpages stay running, only missing-wallpaper-asset
 lines (shell package not installed in the sandbox). Screenshot QA
 on the ISO/VM is still the coordinator's step. Test hooks (inert when unset): `GLASS_SETTINGS_SYS_ROOT`,
-`GLASS_SETTINGS_PROC_INPUT`.
+`GLASS_SETTINGS_PROC_INPUT` (batch501: harness-temp regular
+file only under `GLASS_SETTINGS_TEST_HARNESS=1`, else the real
+`/proc/bus/input/devices`).
 
 ## Dec 19, 2026 — Connect/System pending pass (chunk A)
 Connect pending rows 34 → 21, System 47 → 41 (detail/value
@@ -521,7 +523,7 @@ Still honestly pending: security-responses/beta updates
 unverified; hiding the user list risks a sign-in screen
 with no name field), guests-to-shared-folders (Samba guest
 mapping), dictation/gestures/AutoFill/Handoff (no consumer).
-Test hooks (inert when unset): `GLASS_SETTINGS_PACMAN_LOG`,
+Test hooks (harness-gated, batch526: `GLASS_SETTINGS_TEST_HARNESS=1` + temp path only): `GLASS_SETTINGS_PACMAN_LOG`, `GLASS_SETTINGS_UFW_DEFAULT`, `GLASS_SETTINGS_UPOWER_HISTORY_DIR`,
 plus the existing ETC/SYS/PROC_MOUNTS hooks (disk-encryption
 read now honours the last two).
 Verification: glass-settings compiles clean (one
@@ -1194,3 +1196,10 @@ the touched panes shows only baseline missing-import
 noise. Not verified on hardware with a real DAV server,
 camera, GeoClue fix, whisper model, keyd grab or KWin
 drag — those paths are stub/fixture-tested only.
+
+Security batch561: the GLASS_SETTINGS_*_ROOT fixture roots
+(etc/sys/proc/dev/var/share/zoneinfo) and
+GLASS_SETTINGS_PROC_MOUNTS are harness-only — honoured only
+with GLASS_SETTINGS_TEST_HARNESS=1 (plus the existing
+temp/home allowance), inert from leaked session env in
+production. Proof: tests/run-rootgate-test.sh.

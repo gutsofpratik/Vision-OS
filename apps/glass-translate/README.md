@@ -167,7 +167,7 @@ Ctrl+Shift+D) records the default microphone through
 PipeWire's pw-record at 16 kHz mono and transcribes it
 on-device with whisper.cpp's whisper-cli — the same delegate
 tools and ggml model locations shell dictation already uses
-(GLASS_DICTATION_MODEL, ~/.local/share/whisper,
+(~/.local/share/whisper,
 /usr/share/whisper.cpp, /usr/share/whisper; multilingual
 models preferred over English-only ones in the same
 directory), with the source language passed as `-l en/hi/mr`.

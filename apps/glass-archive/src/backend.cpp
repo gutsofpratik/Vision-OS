@@ -639,9 +639,16 @@ struct ExtractLimits {
 };
 ExtractLimits extractLimits() {
     ExtractLimits limits;
-    // Test hooks: the environment may only LOWER a cap (so the
+    // Test hooks (security batch536): honoured only under the
+    // explicit GLASS_ARCHIVE_TEST_HARNESS=1 opt-in, and even
+    // then the environment may only LOWER a cap (so the
     // monitor / count rule can be exercised with a small
-    // crafted archive); it can never raise a limit.
+    // crafted archive); it can never raise a limit. In
+    // production a leaked session env (…=1) must not break
+    // every extraction.
+    if (qEnvironmentVariable("GLASS_ARCHIVE_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return limits;
     bool ok = false;
     qint64 lowered = qEnvironmentVariable(
         "GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES").toLongLong(&ok);

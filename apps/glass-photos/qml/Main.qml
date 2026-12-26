@@ -890,27 +890,78 @@ GlassWindow {
         Accessible.role: Accessible.ListItem; Accessible.name: sideRow.label
         Accessible.onPressAction: sideRow.clicked()
     }
+    // Info row (batch497, testing494 F1-F6): mac Photos Info
+    // grammar — muted label, value beside it, hairline between
+    // rows but not under the last (Store InfoRow precedent).
+    // File-controlled values (EXIF Description/Software, long
+    // paths) cap at 4 lines with elide; hover shows the full
+    // capped value (or a truncated label), click copies the
+    // value. Wheel/right/middle fall through to the panel
+    // Flickable. Narrow rows stack value under label; RTL
+    // mirrors leading/trailing. Empty rows collapse.
     component InfoRow: Item {
         id: infoRow
         property string label: ""
         property string value: ""
+        property bool last: false
+        signal copied(string value)
+        readonly property bool _empty: label.length === 0
+                                      && value.length === 0
+        readonly property bool _narrow: width < 180
+        readonly property bool _rtl: LayoutMirroring.enabled
         width: parent ? parent.width : 240
-        implicitHeight: Math.max(30, valueText.implicitHeight + 14)
-        Text { anchors.left: parent.left; anchors.leftMargin: 12
-               anchors.verticalCenter: parent.verticalCenter
-               width: 86; elide: Text.ElideRight
-               text: infoRow.label; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.callout }
+        implicitHeight: _empty ? 0
+                        : _narrow ? labelText.implicitHeight
+                                    + valueText.implicitHeight + 14
+                        : Math.max(30, valueText.implicitHeight + 14)
+        Accessible.role: Accessible.StaticText
+        Accessible.name: label.length > 0 && value.length > 0
+                         ? label + ", " + value : label + value
+        Text { id: labelText
+               x: infoRow._rtl ? Math.max(0, infoRow.width - 12 - width) : 12
+               y: infoRow._narrow ? 7
+                  : Math.max(0, (infoRow.height - implicitHeight) / 2)
+               width: Math.max(0, Math.min(86, infoRow.width - 24))
+               visible: !infoRow._empty; elide: Text.ElideRight
+               text: infoRow.label
+               color: infoRow.enabled ? Theme.muted : Theme.disabledText
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               Accessible.ignored: true }
         Text { id: valueText
-               anchors.left: parent.left; anchors.leftMargin: 104
-               anchors.right: parent.right; anchors.rightMargin: 12
-               anchors.verticalCenter: parent.verticalCenter
-               text: infoRow.value; wrapMode: Text.WrapAnywhere
-               color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
-        Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
-                    anchors.leftMargin: 12; anchors.right: parent.right
-                    anchors.rightMargin: 12
-                    height: 1; color: Theme.separator }
+               x: infoRow._narrow ? 12
+                  : infoRow._rtl ? 12 : 104
+               y: infoRow._narrow ? 7 + labelText.implicitHeight
+                  : Math.max(0, (infoRow.height - implicitHeight) / 2)
+               width: Math.max(0, infoRow._narrow ? infoRow.width - 24
+                                                  : infoRow.width - 116)
+               visible: !infoRow._empty
+               text: infoRow.value
+               wrapMode: infoRow.value.indexOf(" ") >= 0
+                         ? Text.Wrap : Text.WrapAnywhere
+               maximumLineCount: 4; elide: Text.ElideRight
+               color: infoRow.enabled ? Theme.text : Theme.disabledGlyph
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               Accessible.ignored: true }
+        Rectangle { id: separator
+                    visible: !infoRow.last && !infoRow._empty
+                    x: 12; y: Math.max(0, infoRow.height - 1)
+                    width: Math.max(0, infoRow.width - 24)
+                    height: 1; color: Theme.separator
+                    Accessible.ignored: true }
+        GlassTooltip {
+            text: labelText.truncated ? infoRow.label
+                  : valueText.truncated ? infoRow.value : ""
+            shown: rowArea.containsMouse && text.length > 0 }
+        MouseArea { id: rowArea; anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: infoRow.enabled && !infoRow._empty
+                    acceptedButtons: Qt.LeftButton
+                    Accessible.ignored: true
+                    onClicked: {
+                        infoRow.copied(infoRow.value)
+                        try { Photos.copyText(infoRow.value) }
+                        catch (e) { /* harness: no backend */ }
+                    } }
     }
 
     component SearchPill: Rectangle {
@@ -3006,7 +3057,7 @@ GlassWindow {
                                               value: win.meta.captured || "—" }
                                     InfoRow { label: qsTr("Modified")
                                               value: win.meta.modified || "—" }
-                                    InfoRow { label: qsTr("Folder")
+                                    InfoRow { label: qsTr("Folder"); last: true
                                               value: win.meta.folder || "—" }
                                 }
                             }
@@ -3026,12 +3077,14 @@ GlassWindow {
                                 border.width: 1; border.color: Theme.hairline
                                 implicitHeight: exifCol.implicitHeight
                                 Column { id: exifCol; width: parent.width
-                                    Repeater {
+                                    Repeater { id: exifRepeater
                                         model: win.exifRows()
                                         delegate: InfoRow {
                                             required property var modelData
+                                            required property int index
                                             label: modelData.label
                                             value: modelData.value
+                                            last: index === exifRepeater.count - 1
                                         }
                                     }
                                 }

@@ -108,7 +108,15 @@ bool readBoundedStore(const QString& path, QByteArray* out) {
     *out = data;
     return true;
 }
+// Test-only timing overrides (missed-window / snooze seconds):
+// honoured ONLY under explicit GLASS_REMINDERS_TEST_HARNESS=1
+// (security batch546). A leaked session/user-manager env must
+// not resurrect ancient alerts (huge missed window), suppress
+// missed alerts (0), or turn Snooze into an immediate-refire
+// loop (0s) / effective dismiss (INT_MAX) in production remindd.
 int envInt(const char* name, int fallback) {
+    if (qEnvironmentVariable("GLASS_REMINDERS_TEST_HARNESS") != QStringLiteral("1"))
+        return fallback;
     bool ok = false;
     const int v = qEnvironmentVariableIntValue(name, &ok);
     return ok && v >= 0 ? v : fallback;

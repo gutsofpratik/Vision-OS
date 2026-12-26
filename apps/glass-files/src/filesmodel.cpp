@@ -4292,9 +4292,16 @@ static bool archiveEntryUnsafe(const QString& name) {
 // call sites reading as before.
 static ExtractSweep::Limits extractLimits() {
     ExtractSweep::Limits limits;
-    // Test hook: the environment may only LOWER the total cap
-    // (so the size monitor can be exercised with a small
-    // crafted archive); it can never raise a limit.
+    // Test hook (security batch536): honoured only under the
+    // explicit GLASS_FILES_TEST_HARNESS=1 opt-in, and even
+    // then the environment may only LOWER the total cap (so
+    // the size monitor can be exercised with a small crafted
+    // archive); it can never raise a limit. In production a
+    // leaked session env (…=1) must not break every
+    // extraction.
+    if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return limits;
     bool ok = false;
     const qint64 lowered = qEnvironmentVariable(
         "GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES").toLongLong(&ok);

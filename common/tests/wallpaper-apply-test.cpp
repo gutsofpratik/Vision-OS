@@ -269,7 +269,33 @@ int main(int argc, char** argv) {
     QDir().mkpath(builtinDir);
     writeImage(builtinDir + QStringLiteral("/glass-abyss-dark.jpg"),
                QColor(15, 15, 40));
+    // batch516: env override is a QA fixture only -- inert in
+    // production (no harness), inert for non-temp and for a
+    // temp symlink escaping to a non-temp dir, honoured for a
+    // canonical temp dir under the explicit harness.
     qputenv("GLASS_WALLPAPER_DIR", QFile::encodeName(builtinDir));
+    qunsetenv("GLASS_WALLPAPER_TEST_HARNESS");
+    expect(wallpaperDir()
+               == QLatin1String("/usr/share/backgrounds/glassos"),
+           "wallpaper env inert without harness");
+    expect(builtinPath(QStringLiteral("abyss"), true, builtinDir)
+               .startsWith(QLatin1String(
+                   "/usr/share/backgrounds/glassos/")),
+           "qa dirOverride inert without harness");
+    qputenv("GLASS_WALLPAPER_TEST_HARNESS", "1");
+    qputenv("GLASS_WALLPAPER_DIR", "/usr/share");
+    expect(wallpaperDir()
+               == QLatin1String("/usr/share/backgrounds/glassos"),
+           "wallpaper env non-temp refused under harness");
+    const QString escapeLink = home + QStringLiteral("/wp-escape");
+    QFile::link(QStringLiteral("/usr/share"), escapeLink);
+    qputenv("GLASS_WALLPAPER_DIR", QFile::encodeName(escapeLink));
+    expect(wallpaperDir()
+               == QLatin1String("/usr/share/backgrounds/glassos"),
+           "wallpaper env symlink escape refused");
+    qputenv("GLASS_WALLPAPER_DIR", QFile::encodeName(builtinDir));
+    expect(wallpaperDir() == QFileInfo(builtinDir).canonicalFilePath(),
+           "wallpaper env temp honoured under harness");
     sharedSetMany({{QStringLiteral("wallpaper/lockId"),
                     QStringLiteral("abyss")},
                    {QStringLiteral("wallpaper/lockSame"), false}});

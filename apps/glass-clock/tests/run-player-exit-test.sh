@@ -22,5 +22,7 @@ mkdir -p "$work/home"
 # Fake paplay is a temp-dir player: trusted only under the
 # explicit harness opt-in (batch53), TMPDIR pinned to /tmp so
 # the canonical fake path is a temp path.
+mkdir -p "$work/sounds"
+cp "$app"/sounds/*.wav "$work/sounds/"
 TMPDIR=/tmp HOME="$work/home" GLASS_CLOCK_TEST_HARNESS=1 \
-    "$work/player-exit-test" "$app/sounds"
+    "$work/player-exit-test" "$work/sounds"

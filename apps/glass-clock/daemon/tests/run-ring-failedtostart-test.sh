@@ -20,6 +20,7 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$work" \
     $(pkg-config --cflags --libs Qt6Core Qt6DBus) \
     -o "$work/glass-alarmd"
 
+mkdir -p "$work/sounds"; cp "$app"/sounds/*.wav "$work/sounds/"
 home="$work/home"; data="$home/.local/share/GlassOS/glass-clock"
 mkdir -p "$data" "$work/fakebin"
 echo 0 > "$work/wakealarm"
@@ -39,7 +40,7 @@ json.dump({"lastRun": (now - datetime.timedelta(minutes=10)).isoformat(),
           open(sys.argv[1] + "/alarmd-state.json", "w"))
 PY
 HOME="$home" PATH="$work/fakebin:$PATH" GLASS_CLOCK_TEST_HARNESS=1 \
-    GLASS_ALARM_SOUND_DIR="$app/sounds" GLASS_ALARMD_RING_SECONDS=30 \
+    GLASS_ALARM_SOUND_DIR="$work/sounds" GLASS_ALARMD_RING_SECONDS=30 \
     GLASS_ALARMD_RTC=off GLASS_ALARMD_WAKEALARM="$work/wakealarm" \
     GLASS_ALARMD_SYSTEMD_RUN=off GLASS_ALARMD_SYSTEMCTL=off \
     GLASS_ALARMD_RTCWAKE=off \

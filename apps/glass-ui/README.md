@@ -15,7 +15,8 @@ no KWin server-side titlebar above the app's own toolbar -- drag strip,
 resize edges/corners, double-click maximise; see its header comment and
 `profile/airootfs/etc/xdg/kwinrulesrc`), GlassPanel/Button/Toggle/
 Slider/TextField, TrafficLights, GroupedSection + SettingsRow (grouped
-inset lists), SidebarItem, EmptyState; C++ `GlassPreferences`
+inset lists), SidebarItem, EmptyState, GlassDisclosure
+(accordion section on GlassSpring; About tree is its call site); C++ `GlassPreferences`
 (QSettings persistence). Every app's root is `GlassWindow`, never a
 plain `Window` (that reintroduces double chrome under KWin).
 

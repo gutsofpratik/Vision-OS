@@ -160,6 +160,88 @@ inline QString trustedExe(const QString& name) {
 }
 
 
+// Security batch511: shell fixture env hooks
+// (GLASS_SHELL_CONFIG_ROOT / _BACKLIGHT_ROOT / _IIO_ROOT /
+// _SDDM_ROOT / _MOUNTS / _SHARING_FIXTURE) were honoured
+// unconditionally in production. A leaked/planted session
+// environment (environment.d import, dbus activation,
+// systemctl --user set-environment) could redirect the
+// shell's kwinrc/kaccessrc/autostart writes (iniSet truncate-
+// writes, screen-reader .desktop write/remove, glass-effect
+// kwinrc sync) and its brightness sysfs write at arbitrary
+// user-writable paths, spoof the SDDM autologin user the
+// lock screen reads, spoof ambient lux driving auto-
+// brightness/True Tone, fake the mount table Search walks,
+// or force sharing state holding/hiding notifications.
+// Same gate as trustedExe temp fakes: honoured ONLY under
+// explicit GLASS_SHELL_TEST_HARNESS=1 AND canonical path
+// under a temp dir (symlink escape refused); otherwise the
+// real production path/state is used, never the fixture.
+inline bool shellTestHarness() {
+    return qEnvironmentVariable("GLASS_SHELL_TEST_HARNESS")
+        == QStringLiteral("1");
+}
+inline QString fixturePath(const char* envName,
+                           const QString& fallback,
+                           bool wantDir) {
+    if (!shellTestHarness()) return fallback;
+    const QString env = qEnvironmentVariable(envName);
+    if (env.isEmpty()) return fallback;
+    const QFileInfo fi(env);
+    if (!fi.isAbsolute()) return fallback;
+    const QString canon = fi.canonicalFilePath();
+    if (!canon.isEmpty()) {
+        if (!exeIsHarnessFake(canon + QLatin1Char('/')))
+            return fallback;
+        if (wantDir ? !QFileInfo(canon).isDir()
+                    : !QFileInfo(canon).isFile())
+            return fallback;
+        return canon;
+    }
+    // Not-yet-created fixture dir (harness roots are often
+    // mkpath'd by the first write): honoured only when the
+    // nearest existing ancestor canonicalises under temp and
+    // every remaining component is a plain name (no ..), so
+    // a symlink ancestor escaping temp is still refused.
+    if (!wantDir) return fallback;
+    QString ancestor = fi.absoluteFilePath();
+    QStringList rest;
+    while (!ancestor.isEmpty() && !QFileInfo::exists(ancestor)) {
+        const QFileInfo ai(ancestor);
+        if (ai.fileName().isEmpty()
+            || ai.fileName() == QLatin1String("..")
+            || ai.fileName() == QLatin1String("."))
+            return fallback;
+        rest.prepend(ai.fileName());
+        ancestor = ai.absolutePath();
+    }
+    const QString canonAncestor =
+        QFileInfo(ancestor).canonicalFilePath();
+    if (canonAncestor.isEmpty()
+        || !QFileInfo(canonAncestor).isDir()
+        || !exeIsHarnessFake(canonAncestor + QLatin1Char('/')))
+        return fallback;
+    return canonAncestor + QLatin1Char('/')
+        + rest.join(QLatin1Char('/'));
+}
+inline QString fixtureRoot(const char* envName,
+                           const QString& fallback) {
+    return fixturePath(envName, fallback, true);
+}
+inline QString fixtureFile(const char* envName,
+                           const QString& fallback) {
+    return fixturePath(envName, fallback, false);
+}
+// Sharing fixture: -1 = not honoured, else 0/1 forced state.
+inline int sharingFixture() {
+    if (!shellTestHarness()
+        || !qEnvironmentVariableIsSet(
+               "GLASS_SHELL_SHARING_FIXTURE"))
+        return -1;
+    return qEnvironmentVariable("GLASS_SHELL_SHARING_FIXTURE")
+            == QLatin1String("1") ? 1 : 0;
+}
+
 // Security batch91: pin the session runtime/bus. Trusted
 // tools kept inherited XDG_RUNTIME_DIR/DBUS_SESSION_BUS_ADDRESS
 // -- a planted value (environment.d import, dbus activation,

@@ -509,9 +509,8 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     // table -- are keyed by file stamp. Per keystroke this is
     // two stats instead of seven writableLocation calls, a
     // pref read and (pref on) a full /proc/mounts parse.
-    QString mountsPath = qEnvironmentVariable("GLASS_SHELL_MOUNTS");
-    if (mountsPath.isEmpty())
-        mountsPath = QStringLiteral("/proc/mounts");
+    const QString mountsPath = GlassTrusted::fixtureFile(
+        "GLASS_SHELL_MOUNTS", QStringLiteral("/proc/mounts"));
     const QFileInfo cfgInfo(GlassWallpaper::sharedConfigPath());
     const QFileInfo mntInfo(mountsPath);
     // Stamp fields compared directly: the joined QString key

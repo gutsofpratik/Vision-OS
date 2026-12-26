@@ -18,6 +18,7 @@ g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" \
     "$app/src/livetext.cpp" "$app/src/exif.cpp" \
     "$app/src/selection.cpp" "$app/src/duplicates.cpp" \
     "$app/src/places.cpp" "$app/src/people.cpp" \
+    "$app/src/autolibrary.cpp" \
     "$work/moc_backend.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) \
     -o "$work/livetext-test"

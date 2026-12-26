@@ -27,7 +27,9 @@ import GlassUI
 //     controls commit instantly (RM0). Direct manipulation (dragging a
 //     thumb) still tracks 1:1 — that is input, not animation.
 //   * Transform/opacity only. Nothing here animates layout except
-//     Disclosure height, which is the accordion's whole point (27-C21).
+//     GlassDisclosure height (glass-ui, frontend522), the accordion
+//     point (27-C21); the dead Disclosure copy that lived here was
+//     deleted, GlassDisclosure on GlassSpring is the one survivor.
 //
 // ROOT TYPE: Team8Motion itself is the pane-transition host (drop-in
 // around a set of full-size panes). Inline components:
@@ -35,7 +37,7 @@ import GlassUI
 //   Team8Motion.PanelTransition  — popover/panel/sheet enter+exit
 //   Team8Motion.WindowTransition — window content enter+exit
 //   Team8Motion.SelectionPill    — sidebar/tab selection highlight slide
-//   Team8Motion.Disclosure       — accordion height + fade (27-C21)
+//   (Disclosure deleted frontend522 — GlassDisclosure in glass-ui)
 Item {
     id: host
     clip: true
@@ -518,63 +520,5 @@ Item {
             pill._x.stepForTest(dtMs); pill._y.stepForTest(dtMs)
             pill._w.stepForTest(dtMs); pill._h.stepForTest(dtMs)
         }
-    }
-
-    // =====================================================================
-    // Disclosure — accordion section (27-C21): height springs with the
-    // control response (220 ms perceptual), content fades + rises 8 px,
-    // chevron rotation is the caller's binding: rotation: progress * 90.
-    // State commits instantly (expanded), height is the cosmetic tail;
-    // nested disclosures are independent springs.
-    // =====================================================================
-    component Disclosure: Item {
-        id: disc
-        property bool expanded: false
-        property real contentHeight: 0
-        property bool reduceMotion: Theme.reduceMotion
-        property bool animationsPaused: false
-        default property alias content: discContent.children
-        readonly property real progress: disc._p.value
-        clip: true
-        enabled: disc.expanded || disc._p.running
-
-        Item {
-            id: discContent
-            width: parent.width
-            height: disc.contentHeight
-            y: (1 - disc._p.value) * (disc.reduceMotion ? 0 : -8)
-            opacity: disc._p.value
-        }
-        property SpringValue _p: SpringValue {
-            response: 0.22
-            epsilon: 0.002
-            reduceMotion: false  // RM handled below: fade, no height travel
-            paused: disc.animationsPaused
-            onValueChanged: {
-                if (!disc.reduceMotion)
-                    disc.height = value * disc.contentHeight
-            }
-        }
-        function _apply(animate) {
-            if (disc.reduceMotion) {
-                // RM1: final height frame 1, opacity fade only.
-                disc._p.response = 0.10
-                if (animate)
-                    disc._p.setTarget(disc.expanded ? 1 : 0)
-                else
-                    disc._p.jumpTo(disc.expanded ? 1 : 0)
-                disc.height = disc.expanded ? disc.contentHeight : 0
-                return
-            }
-            disc._p.response = 0.22
-            if (animate)
-                disc._p.setTarget(disc.expanded ? 1 : 0)
-            else
-                disc._p.jumpTo(disc.expanded ? 1 : 0)
-        }
-        onExpandedChanged: disc._apply(true)
-        onContentHeightChanged: disc.height = disc._p.value * disc.contentHeight
-        Component.onCompleted: disc._apply(false)
-        function stepForTest(dtMs) { disc._p.stepForTest(dtMs) }
     }
 }

@@ -5157,12 +5157,23 @@ int transcribeTimeoutMs() {
     return ok && v > 0 ? v : 300000;
 }
 // Every ggml model where shell dictation looks, best first:
-// the GLASS_DICTATION_MODEL override, then each directory
-// with multilingual models before English-only ones.
+// each directory with multilingual models before
+// English-only ones. GLASS_DICTATION_MODEL is a test-harness
+// override only (security batch566): honoured solely under
+// GLASS_TRANSLATE_TEST_HARNESS=1, so leaked session env can
+// never shadow the real model or feed whisper-cli an
+// arbitrary file. A model must be a regular file either
+// way -- a planted FIFO/device symlink would hang or stream
+// into the recogniser instead of being refused by name.
 QStringList findDictationModels() {
     QStringList models;
-    const QString env = qEnvironmentVariable("GLASS_DICTATION_MODEL");
-    if (!env.isEmpty() && QFile::exists(env)) models << env;
+    if (qEnvironmentVariable("GLASS_TRANSLATE_TEST_HARNESS")
+            == QStringLiteral("1")) {
+        const QString env =
+            qEnvironmentVariable("GLASS_DICTATION_MODEL");
+        if (!env.isEmpty() && QFileInfo(env).isFile())
+            models << env;
+    }
     const QStringList dirs = {
         QDir::homePath() + QStringLiteral("/.local/share/whisper"),
         QStringLiteral("/usr/share/whisper.cpp"),
@@ -5171,8 +5182,10 @@ QStringList findDictationModels() {
         const QStringList names = GlassDictation::modelCandidates(
             QDir(dir).entryList({QStringLiteral("ggml-*.bin")},
                                 QDir::Files, QDir::Name));
-        for (const QString& name : names)
-            models << dir + QLatin1Char('/') + name;
+        for (const QString& name : names) {
+            const QString path = dir + QLatin1Char('/') + name;
+            if (QFileInfo(path).isFile()) models << path;
+        }
     }
     models.removeDuplicates();
     return models;

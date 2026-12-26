@@ -759,10 +759,7 @@ GlassWindow {
                text: field.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
-    component SectionLabel: Text {
-        color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-    }
+    component SectionLabel: GlassSectionLabel { }
     component SearchPill: Rectangle {
         id: searchPill
         property alias text: pillInput.text

@@ -1,5 +1,7 @@
 #include "personalinputbackend.h"
+#include "procinput.h"  // batch501
 #include "glasswallpaper.h"
+#include "settingsfixturegate.h"
 #include <QDateTime>
 #include <QDir>
 #include <QUrl>
@@ -1095,59 +1097,10 @@ static QString verifySystemUnitRunning(const QString& unit,
     return QString();
 }
 
-struct InputDevice {
-    QString name, section;
-    bool touchpad = false, mouse = false;
-};
+using InputDevice =
+    GlassSettingsProcInput::SettingsInputDevice;
 static QVector<InputDevice> inputDevices() {
-    // Same fixture hook SettingsBackend uses for its device rows.
-    QString path = qEnvironmentVariable("GLASS_SETTINGS_PROC_INPUT");
-    if (path.isEmpty())
-        path = QStringLiteral("/proc/bus/input/devices");
-    QFile f(path);
-    QVector<InputDevice> out;
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    InputDevice cur;
-    int vendor = 0, product = 0;
-    QString handlers;
-    auto flush = [&] {
-        if (cur.name.isEmpty()) return;
-        const QString lower = cur.name.toLower();
-        cur.touchpad = lower.contains(QStringLiteral("touchpad"))
-            || lower.contains(QStringLiteral("trackpad"))
-            || lower.contains(QStringLiteral("glidepoint"))
-            || lower.contains(QStringLiteral("touch pad"));
-        cur.mouse = !cur.touchpad
-            && handlers.contains(QStringLiteral("mouse"))
-            && !lower.contains(QStringLiteral("keyboard"));
-        if (cur.touchpad || cur.mouse) {
-            cur.section = QStringLiteral("Libinput][%1][%2][%3")
-                              .arg(vendor).arg(product).arg(cur.name);
-            out.append(cur);
-        }
-        cur = InputDevice(); vendor = product = 0; handlers.clear();
-    };
-    for (const QString& line :
-         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
-        if (line.trimmed().isEmpty()) { flush(); continue; }
-        if (line.startsWith(QStringLiteral("I:"))) {
-            static const QRegularExpression vre(
-                QStringLiteral("Vendor=([0-9a-fA-F]+)"));
-            static const QRegularExpression pre(
-                QStringLiteral("Product=([0-9a-fA-F]+)"));
-            vendor = vre.match(line).captured(1).toInt(nullptr, 16);
-            product = pre.match(line).captured(1).toInt(nullptr, 16);
-        } else if (line.startsWith(QStringLiteral("N: Name="))) {
-            cur.name = line.mid(8).trimmed();
-            if (cur.name.startsWith(QLatin1Char('"'))
-                && cur.name.endsWith(QLatin1Char('"')))
-                cur.name = cur.name.mid(1, cur.name.size() - 2);
-        } else if (line.startsWith(QStringLiteral("H: Handlers="))) {
-            handlers = line.mid(12).trimmed();
-        }
-    }
-    flush();
-    return out;
+    return GlassSettingsProcInput::settingsInputDevices();
 }
 static QString kcmPath() {
     return configDir() + QStringLiteral("/kcminputrc");
@@ -1463,6 +1416,15 @@ static QString expandHome(QString path) {
 // existing ancestor so a link under home/temp cannot escape.
 static QString gatedTestRoot(const char* envName,
                              const QString& systemPath) {
+    // Security batch561: fixture roots are harness-only. A
+    // leaked session env must not redirect Settings reads/
+    // writes (pacman.conf, crypttab, passwd, systemd units)
+    // to a user-writable tree in production; the temp/home
+    // allowance below only applies under the explicit
+    // GLASS_SETTINGS_TEST_HARNESS=1 opt-in, like trustedExe.
+    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return systemPath;
     const QString env = qEnvironmentVariable(envName);
     if (env.isEmpty() || !env.startsWith(QLatin1Char('/')))
         return systemPath;
@@ -2236,13 +2198,19 @@ void PersonalInputBackend::readAll() {
             m_firewallBlockAll = out == QStringLiteral("drop")
                 || out == QStringLiteral("block");
     } else {
-        // Test hook (inert when unset): fixture /etc/default/ufw.
-        QString path = qEnvironmentVariable("GLASS_SETTINGS_UFW_DEFAULT");
-        if (path.isEmpty()) path = QStringLiteral("/etc/default/ufw");
-        QFile f(path);
-        if (f.open(QIODevice::ReadOnly))
+        // Test hook gated by settingsfixturegate.h (batch526:
+        // harness + canonical temp file only; production reads
+        // the real /etc/default/ufw, bounded so no source can
+        // hang the GUI).
+        const QString path =
+            GlassSettingsFixture::fixtureFilePath(
+                "GLASS_SETTINGS_UFW_DEFAULT",
+                QStringLiteral("/etc/default/ufw"));
+        const QByteArray bytes =
+            GlassSettingsFixture::readBounded(path, 64 * 1024);
+        if (!bytes.isEmpty())
             for (const QString& raw :
-                 QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+                 QString::fromUtf8(bytes).split(QLatin1Char('\n'))) {
                 const QString line = raw.trimmed();
                 if (!line.startsWith(QStringLiteral("DEFAULT_INPUT_POLICY")))
                     continue;
@@ -2408,10 +2376,9 @@ void PersonalInputBackend::readAll() {
     // Root volume from /proc/mounts (test hook like the others).
     m_rootVolume = tr("Unknown");
     {
-        QString mountsPath =
-            qEnvironmentVariable("GLASS_SETTINGS_PROC_MOUNTS");
-        if (mountsPath.isEmpty())
-            mountsPath = QStringLiteral("/proc/mounts");
+        const QString mountsPath = gatedTestRoot(
+            "GLASS_SETTINGS_PROC_MOUNTS",
+            QStringLiteral("/proc/mounts"));
         QFile mounts(mountsPath);
         if (mounts.open(QIODevice::ReadOnly))
             for (const QString& line :
@@ -5460,7 +5427,9 @@ void PersonalInputBackend::setOverviewGesture(const QString& label) {
 // detected trackpad's kcminputrc [Libinput] Enabled flag, then
 // asks KWin to reconfigure. Env hooks match the backend's own
 // (GLASS_SETTINGS_PROC_INPUT / XDG_CONFIG_HOME) so the harness
-// can run the exact shipped script against fixtures.
+// can run the exact shipped script against fixtures -- batch501:
+// the proc hook is harness-temp-regular only in the script too,
+// else the real proc node (procinput.h).
 static QString trackpadGuardUnit(const QString& ext) {
     return configDir()
         + QStringLiteral("/systemd/user/glass-trackpad-guard.")
@@ -5476,17 +5445,28 @@ static QString trackpadGuardScript(const QString& busctl) {
     return QString::fromUtf8(R"PY(#!/usr/bin/env python3
 # Vision OS trackpad guard: disable the built-in trackpad in
 # kcminputrc while a mouse is present, re-enable it otherwise.
-import os, re, subprocess, sys
+import os, re, stat, subprocess, sys
 
-proc = os.environ.get("GLASS_SETTINGS_PROC_INPUT",
-                      "/proc/bus/input/devices")
+# batch501: fixture hook honoured only under the test harness
+# for a canonical temp regular file; a leaked env must not
+# hang this 20s timer on a FIFO or spoof devices (procinput.h).
+proc = "/proc/bus/input/devices"
+if os.environ.get("GLASS_SETTINGS_TEST_HARNESS") == "1":
+    cand = os.path.realpath(os.environ.get(
+        "GLASS_SETTINGS_PROC_INPUT", ""))
+    if cand.startswith(("/tmp/", "/var/tmp/", "/dev/shm/")):
+        try:
+            if stat.S_ISREG(os.stat(cand).st_mode):
+                proc = cand
+        except OSError:
+            pass
 cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser(
     "~/.config")
 path = os.path.join(cfg, "kcminputrc")
 
 devices, cur = [], {}
 try:
-    lines = open(proc).read().splitlines()
+    lines = open(proc).read(262144).splitlines()
 except OSError as e:
     # Unreadable device list is failure, not "no trackpad":
     # exiting 0 left the guard silently doing nothing.
@@ -5495,7 +5475,9 @@ except OSError as e:
     sys.exit(1)
 for line in lines + [""]:
     if not line.strip():
-        if cur.get("name"):
+        if cur.get("name") and len(cur["name"]) <= 128 and not any(
+                c in "[]" or ord(c) < 32 or ord(c) == 127
+                for c in cur["name"]):
             devices.append(cur)
         cur = {}
     elif line.startswith("I:"):

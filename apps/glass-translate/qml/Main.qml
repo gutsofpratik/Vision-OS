@@ -605,10 +605,7 @@ GlassWindow {
                     hoverEnabled: chip.enabled; enabled: chip.enabled
                     onClicked: { chip.forceActiveFocus(); chip.tapped() } }
     }
-    component SectionLabel: Text {
-        color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-    }
+    component SectionLabel: GlassSectionLabel { }
     // Language dropdown button (mac Translate grammar): pill with
     // the language name and a chevron; opens the searchable
     // picker popover. Keyboard + Accessible press included.

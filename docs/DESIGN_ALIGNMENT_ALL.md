@@ -106,7 +106,8 @@ Inline components (usage `Team8Motion.PanelTransition { … }` etc.):
   `targetX/Y/Width/Height`, pill springs there; first placement is exact
   (never slides from 0,0); arrow-key repeat retargets continuously without
   lagging selection. Radius 9 = sidebar row radius.
-- **`Disclosure`** — accordion (27-C21): height springs at control response,
+- **`GlassDisclosure`** (glass-ui, frontend522; dead docs/team8
+  Disclosure copy deleted) — accordion (27-C21): height springs at control response,
   content fades + rises 8 px, chevron rotation is caller's binding
   `rotation: progress * 90`. RM: final height frame 1, fade only.
 

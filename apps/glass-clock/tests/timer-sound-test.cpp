@@ -2,6 +2,7 @@
 // Usage: timer-sound-test <sounds-dir>   (the app's bundled sounds/)
 #include "alarmstore.h"
 #include <QCoreApplication>
+#include <QTemporaryDir>
 #include <cstdio>
 #include <cstdlib>
 
@@ -45,7 +46,10 @@ int main(int argc, char** argv) {
     expect(!GlassAlarm::isKnownTimerSound(QStringLiteral("Radial")), "unknown: Radial");
     expect(!GlassAlarm::isKnownTimerSound(QString()), "unknown: empty");
 
-    // Resolution against the real bundled tones.
+    // Resolution against the real bundled tones (copied to a temp
+    // dir by the runner: the env override is a harness+temp
+    // fixture only, security batch521).
+    qputenv("GLASS_CLOCK_TEST_HARNESS", "1");
     qputenv("GLASS_ALARM_SOUND_DIR", argv[1]);
     qunsetenv("GLASS_ALARM_SOUND");
     for (const QString& tone : GlassAlarm::bundledAlarmSounds()) {
@@ -87,6 +91,68 @@ int main(int argc, char** argv) {
                || GlassAlarm::clockExeIsTrusted(emptyPathProgram),
            "empty PATH: trusted player or honest absence");
     qputenv("PATH", path);
+
+    // batch521 env gate: without the harness opt-in the data /
+    // alarms / sound overrides are ignored (production paths);
+    // with it, temp fixtures are honoured and symlink escapes /
+    // non-temp paths refused.
+    {
+        QTemporaryDir td;
+        expect(td.isValid(), "batch521 temp dir");
+        const QString spoof = td.path() + QStringLiteral("/spoof");
+        QDir().mkpath(spoof);
+        QFile(spoof + QStringLiteral("/evil.wav")).open(QIODevice::WriteOnly);
+        qputenv("GLASS_CLOCK_DATA_DIR", spoof.toLocal8Bit());
+        qputenv("GLASS_ALARMS_FILE",
+                (spoof + QStringLiteral("/victim.json")).toLocal8Bit());
+        qputenv("GLASS_ALARM_SOUND",
+                (spoof + QStringLiteral("/evil.wav")).toLocal8Bit());
+        qputenv("GLASS_ALARM_SOUND_DIR", spoof.toLocal8Bit());
+        qunsetenv("GLASS_CLOCK_TEST_HARNESS");
+        expect(GlassAlarm::dataDir() != spoof
+                   && GlassAlarm::dataDir().endsWith(
+                       QStringLiteral("/GlassOS/glass-clock")),
+               "batch521 no-harness data dir ignored");
+        expect(!GlassAlarm::alarmsPath().startsWith(spoof),
+               "batch521 no-harness alarms file ignored");
+        GlassAlarm::AlarmSettings s;
+        expect(GlassAlarm::resolveAlarmSoundFile(s)
+                   != spoof + QStringLiteral("/evil.wav"),
+               "batch521 no-harness alarm sound ignored");
+        expect(!GlassAlarm::alarmSoundDirs().contains(spoof),
+               "batch521 no-harness sound dir ignored");
+        qputenv("GLASS_CLOCK_TEST_HARNESS", "1");
+        expect(GlassAlarm::dataDir() == spoof,
+               "batch521 harness temp data dir honoured");
+        expect(GlassAlarm::alarmsPath()
+                   == spoof + QStringLiteral("/victim.json"),
+               "batch521 harness temp alarms file honoured");
+        expect(GlassAlarm::resolveAlarmSoundFile(s)
+                   == spoof + QStringLiteral("/evil.wav"),
+               "batch521 harness temp alarm sound honoured");
+        const QString fresh = td.path() + QStringLiteral("/not-yet/data");
+        qputenv("GLASS_CLOCK_DATA_DIR", fresh.toLocal8Bit());
+        expect(GlassAlarm::dataDir() == fresh,
+               "batch521 harness not-yet-created temp honoured");
+        qunsetenv("GLASS_ALARMS_FILE");  // else dataDir derives from it
+        const QString link = td.path() + QStringLiteral("/escape");
+        QFile::link(QDir::homePath(), link);
+        qputenv("GLASS_CLOCK_DATA_DIR",
+                (link + QStringLiteral("/data")).toLocal8Bit());
+        expect(GlassAlarm::dataDir() != link + QStringLiteral("/data")
+                   && GlassAlarm::dataDir().endsWith(
+                       QStringLiteral("/GlassOS/glass-clock")),
+               "batch521 symlink escape refused");
+        qputenv("GLASS_CLOCK_DATA_DIR", "/etc/glass-clock-spoof");
+        expect(GlassAlarm::dataDir().endsWith(
+                   QStringLiteral("/GlassOS/glass-clock")),
+               "batch521 non-temp refused");
+        qunsetenv("GLASS_CLOCK_DATA_DIR");
+        qunsetenv("GLASS_ALARMS_FILE");
+        qunsetenv("GLASS_ALARM_SOUND");
+        qunsetenv("GLASS_ALARM_SOUND_DIR");
+        qunsetenv("GLASS_CLOCK_TEST_HARNESS");
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

@@ -1,5 +1,7 @@
 #include "settingsbackend.h"
+#include "procinput.h"  // batch501
 #include "glasswallpaper.h"
+#include "settingsfixturegate.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -4527,21 +4529,24 @@ static QVariantMap readBatterySysfs() {
 // one "timestamp percent state" line per reading. Summary only —
 // the pane shows how much history exists and how fresh it is, not
 // an invented graph. GLASS_SETTINGS_UPOWER_HISTORY_DIR is the
-// fake-tool harness hook (inert when unset, like the sys root).
+// fake-tool harness hook, gated by settingsfixturegate.h
+// (batch526: harness + canonical temp dir only).
 static QString readBatteryHistory() {
-    QString dir = qEnvironmentVariable(
-        "GLASS_SETTINGS_UPOWER_HISTORY_DIR");
-    if (dir.isEmpty()) dir = QStringLiteral("/var/lib/upower");
+    const QString dir = GlassSettingsFixture::fixtureDirPath(
+        "GLASS_SETTINGS_UPOWER_HISTORY_DIR",
+        QStringLiteral("/var/lib/upower"));
     qint64 readings = 0;
     qint64 latest = 0;
     const QDir d(dir);
     for (const QString& name : d.entryList(
              {QStringLiteral("history-charge-*.dat")}, QDir::Files)) {
-        QFile f(d.filePath(name));
-        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
-        while (!f.atEnd()) {
+        // Bounded tail read: a huge/FIFO history file must not
+        // hang or stream unbounded into the GUI (batch526).
+        const QByteArray bytes = GlassSettingsFixture::readBounded(
+            d.filePath(name), 4 * 1024 * 1024, true);
+        for (const QByteArray& raw : bytes.split('\n')) {
             const QString line =
-                QString::fromUtf8(f.readLine()).trimmed();
+                QString::fromUtf8(raw).trimmed();
             if (line.isEmpty()) continue;
             bool ok = false;
             const qint64 ts =
@@ -4960,6 +4965,15 @@ static QString configBaseDir() {
 // existing ancestor so a link under home/temp cannot escape.
 static QString gatedTestRoot(const char* envName,
                              const QString& systemPath) {
+    // Security batch561: fixture roots are harness-only. A
+    // leaked session env must not redirect Settings reads/
+    // writes (pacman.conf, crypttab, passwd, systemd units)
+    // to a user-writable tree in production; the temp/home
+    // allowance below only applies under the explicit
+    // GLASS_SETTINGS_TEST_HARNESS=1 opt-in, like trustedExe.
+    if (qEnvironmentVariable("GLASS_SETTINGS_TEST_HARNESS")
+        != QStringLiteral("1"))
+        return systemPath;
     const QString env = qEnvironmentVariable(envName);
     if (env.isEmpty() || !env.startsWith(QLatin1Char('/')))
         return systemPath;
@@ -7851,59 +7865,10 @@ static bool iniSet(const QString& path, const QString& section,
 static QString kcmPath() {
     return configBaseDir() + QStringLiteral("/kcminputrc");
 }
-struct InputDevice {
-    QString name, section;
-    bool touchpad = false, mouse = false;
-};
+using InputDevice =
+    GlassSettingsProcInput::SettingsInputDevice;
 static QVector<InputDevice> inputDevices() {
-    // Test hook: GLASS_SETTINGS_PROC_INPUT points at a fixture file.
-    QString path = qEnvironmentVariable("GLASS_SETTINGS_PROC_INPUT");
-    if (path.isEmpty())
-        path = QStringLiteral("/proc/bus/input/devices");
-    QFile f(path);
-    QVector<InputDevice> out;
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    InputDevice cur;
-    int vendor = 0, product = 0;
-    QString handlers;
-    auto flush = [&] {
-        if (cur.name.isEmpty()) return;
-        const QString lower = cur.name.toLower();
-        cur.touchpad = lower.contains(QStringLiteral("touchpad"))
-            || lower.contains(QStringLiteral("trackpad"))
-            || lower.contains(QStringLiteral("glidepoint"))
-            || lower.contains(QStringLiteral("touch pad"));
-        cur.mouse = !cur.touchpad
-            && handlers.contains(QStringLiteral("mouse"))
-            && !lower.contains(QStringLiteral("keyboard"));
-        if (cur.touchpad || cur.mouse) {
-            cur.section = QStringLiteral("Libinput][%1][%2][%3")
-                              .arg(vendor).arg(product).arg(cur.name);
-            out.append(cur);
-        }
-        cur = InputDevice(); vendor = product = 0; handlers.clear();
-    };
-    for (const QString& line :
-         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
-        if (line.trimmed().isEmpty()) { flush(); continue; }
-        if (line.startsWith(QStringLiteral("I:"))) {
-            static const QRegularExpression vre(
-                QStringLiteral("Vendor=([0-9a-fA-F]+)"));
-            static const QRegularExpression pre(
-                QStringLiteral("Product=([0-9a-fA-F]+)"));
-            vendor = vre.match(line).captured(1).toInt(nullptr, 16);
-            product = pre.match(line).captured(1).toInt(nullptr, 16);
-        } else if (line.startsWith(QStringLiteral("N: Name="))) {
-            cur.name = line.mid(8).trimmed();
-            if (cur.name.startsWith(QLatin1Char('"'))
-                && cur.name.endsWith(QLatin1Char('"')))
-                cur.name = cur.name.mid(1, cur.name.size() - 2);
-        } else if (line.startsWith(QStringLiteral("H: Handlers="))) {
-            handlers = line.mid(12).trimmed();
-        }
-    }
-    flush();
-    return out;
+    return GlassSettingsProcInput::settingsInputDevices();
 }
 void SettingsBackend::refreshWired() {
     if (m_wiredBusy) return;
@@ -8137,17 +8102,21 @@ void SettingsBackend::readWired(std::function<void()> done) {
                   QString::fromUtf8(conf.readAll()))
             : tr("pacman.conf not readable");
     }
-    // Update history from the pacman log (test hook inert when
-    // unset): last date with [ALPM] upgraded lines + how many
-    // packages that date upgraded. No log / no upgrades is
-    // stated, never guessed.
+    // Update history from the pacman log (test hook gated by
+    // settingsfixturegate.h, batch526): last date with [ALPM]
+    // upgraded lines + how many packages that date upgraded.
+    // No log / no upgrades is stated, never guessed.
     {
-        QString logPath =
-            qEnvironmentVariable("GLASS_SETTINGS_PACMAN_LOG");
-        if (logPath.isEmpty())
-            logPath = QStringLiteral("/var/log/pacman.log");
-        QFile log(logPath);
-        if (!log.open(QIODevice::ReadOnly)) {
+        const QString logPath =
+            GlassSettingsFixture::fixtureFilePath(
+                "GLASS_SETTINGS_PACMAN_LOG",
+                QStringLiteral("/var/log/pacman.log"));
+        // Bounded tail read: recent history is what is shown;
+        // a huge/FIFO log must not hang the GUI (batch526).
+        const QByteArray logBytes =
+            GlassSettingsFixture::readBounded(
+                logPath, 16 * 1024 * 1024, true);
+        if (logBytes.isEmpty() && !QFileInfo::exists(logPath)) {
             m_updateHistory = tr("No pacman log readable");
         } else {
             static const QRegularExpression upRe(
@@ -8157,7 +8126,7 @@ void SettingsBackend::readWired(std::function<void()> done) {
             QString lastDate;
             int lastCount = 0;
             for (const QString& line :
-                 QString::fromUtf8(log.readAll())
+                 QString::fromUtf8(logBytes)
                      .split(QLatin1Char('\n'))) {
                 const auto m = upRe.match(line);
                 if (!m.hasMatch()) continue;
@@ -9582,10 +9551,9 @@ QString SettingsBackend::diskEncryption() const {
     // stack; a plain partition root is not encrypted. crypttab is
     // the second signal for encrypted non-root volumes.
     QString rootSource;
-    QString mountsPath =
-        qEnvironmentVariable("GLASS_SETTINGS_PROC_MOUNTS");
-    if (mountsPath.isEmpty())
-        mountsPath = QStringLiteral("/proc/mounts");
+    const QString mountsPath = gatedTestRoot(
+        "GLASS_SETTINGS_PROC_MOUNTS",
+        QStringLiteral("/proc/mounts"));
     for (const QString& line :
          readTextFile(mountsPath).split(QLatin1Char('\n'))) {
         const QStringList f = line.split(QLatin1Char(' '));

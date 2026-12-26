@@ -662,12 +662,7 @@ GlassWindow {
         Accessible.onPressAction: sr.clicked()
     }
 
-    component SectionLabel: Text {
-        width: parent ? parent.width : implicitWidth
-        elide: Text.ElideRight
-        color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-    }
+    component SectionLabel: GlassSectionLabel { }
 
     // Single-choice capsule chip (smart-folder rule pickers).
     component ChoiceChip: Rectangle {
@@ -1820,8 +1815,7 @@ GlassWindow {
                                             onMinimiseClicked: win.showMinimized()
                                             onZoomClicked: win.toggleMaximised() } }
                         Column { width: parent.width; spacing: 4
-                            GlassSidebarSection { text: qsTr("On My Vision"); topPadding: 2; bottomPadding: 2
-                                           leftPadding: 8 }
+                            GlassSidebarSection { text: qsTr("On My Vision"); compact: true; inset: 8 }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: [
                                         { name: "All Notes", icon: "note" },
@@ -1835,8 +1829,7 @@ GlassWindow {
                                                  return Notes.folderCount(modelData.name) }
                                         onClicked: win.folder = modelData.name } } } }
                         Column { width: parent.width; spacing: 4
-                            GlassSidebarSection { text: qsTr("Folders"); topPadding: 2; bottomPadding: 2
-                                           leftPadding: 8 }
+                            GlassSidebarSection { text: qsTr("Folders"); compact: true; inset: 8 }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.folders
                                     Rectangle { id: fRow
@@ -1930,8 +1923,7 @@ GlassWindow {
                                             win.folder = fRow.modelData } } } }
                         Column { width: parent.width; spacing: 4
                             visible: Notes.smartFolders.length > 0
-                            GlassSidebarSection { text: qsTr("Smart Folders"); topPadding: 2; bottomPadding: 2
-                                           leftPadding: 8 }
+                            GlassSidebarSection { text: qsTr("Smart Folders"); compact: true; inset: 8 }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.smartFolders
                                     Rectangle { id: smartRow
@@ -2027,8 +2019,7 @@ GlassWindow {
                                       onPicked: win.openSmartEditor(null, "") } }
                         Column { width: parent.width; spacing: 4
                             visible: Notes.tags.length > 0
-                            GlassSidebarSection { text: qsTr("Tags"); topPadding: 2; bottomPadding: 2
-                                           leftPadding: 8 }
+                            GlassSidebarSection { text: qsTr("Tags"); compact: true; inset: 8 }
                             Text { visible: Notes.tags.length === 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8

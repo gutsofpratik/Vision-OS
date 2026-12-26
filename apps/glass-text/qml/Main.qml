@@ -1423,7 +1423,7 @@ GlassWindow {
         Accessible.onPressAction: toggle.toggled() }
 
     component SectionHeader: GlassSidebarSection {
-        topPadding: 2; bottomPadding: 2
+        compact: true
     }
 
     // Fixed left toggle both states (was right-side, the only
@@ -1619,8 +1619,15 @@ GlassWindow {
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.recentsList.length > 0
                             Item { width: parent.width; height: 18
+                                // Reserve the clear button's 22px
+                                // (+ gap) so a long/translated
+                                // label elides before it, never
+                                // under it; x flips in RTL where
+                                // the button mirrors to the left
+                                // (testing524 F1/F2).
                                 SectionHeader { text: qsTr("Recent")
-                                    anchors.left: parent.left
+                                    x: LayoutMirroring.enabled ? 30 : 0
+                                    width: Math.max(0, parent.width - 30)
                                     anchors.verticalCenter: parent.verticalCenter }
                                 Rectangle { anchors.right: parent.right
                                             anchors.verticalCenter: parent.verticalCenter

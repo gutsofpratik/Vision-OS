@@ -74,7 +74,7 @@ cat > "$work/daemon-run.sh" <<'EOS'
 set -eu
 work=$1
 export XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config"
-export GLASS_REMINDD_SNOOZE_SECONDS=2 FAKE_NOTIFICATIONS_SNOOZE=1
+export GLASS_REMINDERS_TEST_HARNESS=1 GLASS_REMINDD_SNOOZE_SECONDS=2 FAKE_NOTIFICATIONS_SNOOZE=1
 "$work/fake-notifications" > "$work/fake.log" 2>&1 &
 fake_pid=$!
 i=0
@@ -123,6 +123,23 @@ for absent in DoneItem NoDue Stale InvalidDue SubDone Parent FutureDateOnly; do
         echo "FAIL $absent must not notify"; exit 1
     fi
 done
+# Leaked production env (batch546): no harness opt-in, a huge
+# missed window + 2s snooze must be ignored -- Stale (3d old,
+# default grace 1440min) stays silent, count unchanged.
+unset GLASS_REMINDERS_TEST_HARNESS
+export GLASS_REMINDD_MISSED_MINUTES=100000 GLASS_REMINDD_SNOOZE_SECONDS=2
+rm -f "$work/data/GlassOS/glass-reminders/remindd-state.json"
+"$work/fake-notifications" >> "$work/fake.log" 2>&1 &
+fake_pid=$!
+sleep 1
+"$work/glass-remindd" >> "$work/daemon.log" 2>&1 &
+daemon_pid=$!
+sleep 4
+kill $daemon_pid $fake_pid 2>/dev/null || true
+if grep -q 'summary="Stale"' "$work/fake.log"; then
+    echo "FAIL leaked GLASS_REMINDD_* honoured without harness"; cat "$work/fake.log"; exit 1
+fi
+echo "PASS leaked remindd env ignored without harness"
 grep -q 'FutureDateOnly' "$work/check.log" \
     || { echo "FAIL --check lists date-only"; cat "$work/check.log"; exit 1; }
 grep -q 'T09:00' "$work/check.log" \

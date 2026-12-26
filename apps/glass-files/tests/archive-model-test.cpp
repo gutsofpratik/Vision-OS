@@ -479,12 +479,30 @@ int main(int argc, char** argv) {
                          0, true}})
                   && patchDeclaredSizes(sizeLie, 10),
               "size-lie zip fixture");
+        qputenv("GLASS_FILES_TEST_HARNESS", "1");
         qputenv("GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES", "1048576");
         check(!model.extractPath(sizeLie),
               "size-lie extraction refused by size monitor");
         qunsetenv("GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES");
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
         check(!QFileInfo(root.filePath("home/sizelie")).exists(),
               "size-lie partial tree removed");
+        // Leaked limit hook without harness opt-in is ignored
+        // (security batch536): a session env carrying
+        // GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES=1 must not break
+        // production extraction of a small archive.
+        const QString leakedCap =
+            root.filePath("home/leakedcap.zip");
+        check(writeZip(leakedCap, {{"a.txt", "hello"}}),
+              "leaked-cap fixture");
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
+        qputenv("GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES", "1");
+        const bool leakedOk = model.extractPath(leakedCap);
+        qunsetenv("GLASS_FILES_EXTRACT_MAX_TOTAL_BYTES");
+        check(leakedOk
+                  && QFileInfo(root.filePath(
+                         "home/leakedcap/a.txt")).exists(),
+              "no-harness leaked cap ignored, extract ok");
         // Failed extraction (bad CRC) leaves no partial tree.
         const QString badCrc = root.filePath("home/badcrc.zip");
         check(writeZip(badCrc, {{"a.txt", "hello"}}),

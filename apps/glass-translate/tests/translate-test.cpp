@@ -1009,6 +1009,36 @@ int main(int argc, char** argv) {
                      QStringLiteral("ggml speech model")),
           "tools without a model refuse naming the model");
 
+    // Env model override is harness-only (security batch566):
+    // a leaked GLASS_DICTATION_MODEL must not shadow the real
+    // model dirs or feed whisper-cli an arbitrary file, and a
+    // non-regular target (device/FIFO) is never a model.
+    {
+        QFile planted(fakeDir.path()
+                      + QStringLiteral("/planted-ggml.bin"));
+        check(planted.open(QIODevice::WriteOnly),
+              "planted env model written");
+        planted.write("fake");
+        planted.close();
+        qputenv("GLASS_DICTATION_MODEL",
+                planted.fileName().toUtf8());
+        qunsetenv("GLASS_TRANSLATE_TEST_HARNESS");
+        check(!b.startDictation(QStringLiteral("en"))
+                  && b.error().contains(
+                         QStringLiteral("ggml speech model")),
+              "leaked env model ignored without harness");
+        qputenv("GLASS_TRANSLATE_TEST_HARNESS", "1");
+        check(b.dictationAvailable(),
+              "env model honoured under harness opt-in");
+        qputenv("GLASS_DICTATION_MODEL", "/dev/null");
+        check(!b.dictationAvailable()
+                  && !b.startDictation(QStringLiteral("en"))
+                  && b.error().contains(
+                         QStringLiteral("ggml speech model")),
+              "non-regular env model refused naming the model");
+        qunsetenv("GLASS_DICTATION_MODEL");
+    }
+
     // English-only model: Hindi refused by name, English works.
     QDir().mkpath(modelDir);
     {

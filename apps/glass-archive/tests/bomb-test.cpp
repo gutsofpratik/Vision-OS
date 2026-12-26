@@ -161,6 +161,29 @@ int main(int argc, char* argv[]) {
         check(!QFileInfo(root + "/home/ratiobomb").exists(),
               "ratio bomb wrote nothing");
     }
+    // Leaked limit hooks without harness opt-in are ignored
+    // (security batch536): production extraction of a small
+    // archive must not break because the session env carries
+    // GLASS_ARCHIVE_EXTRACT_MAX_*=1.
+    {
+        const QString zip = root + "/home/leakedcap.zip";
+        check(writeZip(zip, {{"a.txt", "hello"},
+                             {"b.txt", "world"}}),
+              "leaked-cap fixture");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
+        qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES", "1");
+        qputenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES", "1");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        const bool idle = waitIdle(arc);
+        qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES");
+        check(idle && !arc.isError()
+                  && QFileInfo(root + "/home/leakedcap/a.txt")
+                         .exists(),
+              "no-harness leaked caps ignored, extract ok: "
+                  + arc.status());
+    }
     // Entry-count cap (env hook only lowers it for the test).
     {
         QList<ZipFixture> many;
@@ -169,11 +192,13 @@ int main(int argc, char* argv[]) {
                 QStringLiteral("f%1.txt").arg(i), "x"});
         const QString zip = root + "/home/many.zip";
         check(writeZip(zip, many), "many-entry fixture");
+        qputenv("GLASS_ARCHIVE_TEST_HARNESS", "1");
         qputenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES", "3");
         ArchiveBackend arc;
         arc.extract(zip, true);
         const bool idle = waitIdle(arc);
         qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
         check(idle && arc.isError()
                   && arc.status().contains("entries"),
               "count cap refuses: " + arc.status());
@@ -188,12 +213,14 @@ int main(int argc, char* argv[]) {
                               QByteArray(5 * 1024 * 1024, '\0'),
                               0, true, 10, false}}),
               "size-lie fixture");
+        qputenv("GLASS_ARCHIVE_TEST_HARNESS", "1");
         qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
                 "1048576");
         ArchiveBackend arc;
         arc.extract(zip, true);
         const bool idle = waitIdle(arc);
         qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
         check(idle && arc.isError()
                   && arc.status().contains("zip-bomb"),
               "size-lie refused by monitor: " + arc.status());
@@ -353,12 +380,14 @@ int main(int argc, char* argv[]) {
                               QByteArray(200000, '\0'),
                               0, true, 10, false}}),
               "divergent control-char fixture");
+        qputenv("GLASS_ARCHIVE_TEST_HARNESS", "1");
         qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
                 "1048576");
         ArchiveBackend arc;
         arc.extract(zip, true);
         const bool idle = waitIdle(arc);
         qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
         check(idle && arc.isError()
                   && arc.status().contains("different name"),
               "control-char lying-header entry refuses: "
@@ -423,6 +452,7 @@ int main(int argc, char* argv[]) {
                     QByteArray(60 * 1024 * 1024, '\0'), 0,
                     true}}),
               "sweep fixture");
+        qputenv("GLASS_ARCHIVE_TEST_HARNESS", "1");
         qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
                 "104857600");
         ArchiveBackend arc;
@@ -445,6 +475,7 @@ int main(int argc, char* argv[]) {
         }
         const bool idle = waitIdle(arc);
         qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
         check(planted && idle && arc.isError()
                   && arc.status().contains("zip-bomb"),
               "unlisted file in fresh folder trips limits: "
@@ -487,11 +518,13 @@ int main(int argc, char* argv[]) {
         const QString zip = root + "/home/nest.zip";
         check(writeZip(zip, {{nestName, "x"}}),
               "nested-tree fixture");
+        qputenv("GLASS_ARCHIVE_TEST_HARNESS", "1");
         qputenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES", "10");
         ArchiveBackend arc;
         arc.extract(zip, true);
         const bool idle = waitIdle(arc);
         qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_ENTRIES");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
         check(idle && arc.isError()
                   && arc.status().contains("too many entries"),
               "fresh tree over entry cap trips budget: "
@@ -512,6 +545,7 @@ int main(int argc, char* argv[]) {
                     QByteArray(60 * 1024 * 1024, '\0'), 0,
                     true}}),
               "non-UTF-8 sweep fixture");
+        qputenv("GLASS_ARCHIVE_TEST_HARNESS", "1");
         qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
                 "104857600");
         ArchiveBackend arc;
@@ -534,6 +568,7 @@ int main(int argc, char* argv[]) {
         }
         const bool idle = waitIdle(arc);
         qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        qunsetenv("GLASS_ARCHIVE_TEST_HARNESS");
         check(planted && idle && arc.isError()
                   && arc.status().contains("zip-bomb"),
               "unlisted non-UTF-8 link trips limits: "

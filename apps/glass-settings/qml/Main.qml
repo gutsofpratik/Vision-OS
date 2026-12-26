@@ -464,7 +464,6 @@ GlassWindow {
                         Item { visible: grp.index > 0
                                width: 1; height: 14 }
                         GlassSidebarSection {
-                               visible: grp.modelData.title.length > 0
                                text: grp.modelData.title
                                topPadding: grp.index > 0 ? 2 : 14 }
                         Repeater { model: grp.modelData.panes

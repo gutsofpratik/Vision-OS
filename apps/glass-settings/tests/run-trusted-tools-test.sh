@@ -224,6 +224,7 @@ EOF
 chmod +x "$work/bin"/*
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
+    GLASS_SETTINGS_TEST_HARNESS=1 \
     GLASS_SETTINGS_ETC_ROOT="$work/etc" \
     TRUSTED_TEST_MARKERS="$work/markers" \
     QT_QPA_PLATFORM=offscreen "$work/trusted-tools-test"

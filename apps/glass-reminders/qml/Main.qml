@@ -722,10 +722,7 @@ GlassWindow {
         Accessible.onPressAction: sr.clicked()
     }
 
-    component SectionLabel: Text {
-        color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-    }
+    component SectionLabel: GlassSectionLabel { }
 
     // Single-choice capsule chip (smart-list rule pickers).
     component ChoiceChip: Rectangle {
@@ -905,8 +902,9 @@ GlassWindow {
                                 } }
                         }
                         Item { width: parent.width; height: 26
-                            GlassSidebarSection { text: qsTr("My Lists"); topPadding: 2; bottomPadding: 2
-                                           leftPadding: 8
+                            GlassSidebarSection { text: qsTr("My Lists"); compact: true; inset: 8
+                                           x: LayoutMirroring.enabled ? 36 : 0
+                                           width: Math.max(0, parent.width - 36)
                                            anchors.verticalCenter: parent.verticalCenter }
                             GlassGroup { anchors.right: parent.right
                                          anchors.verticalCenter: parent.verticalCenter
@@ -1099,8 +1097,9 @@ GlassWindow {
                         }
                         Item { width: parent.width; height: 26
                             visible: Reminders.smartLists.length > 0
-                            GlassSidebarSection { text: qsTr("Smart Lists"); topPadding: 2; bottomPadding: 2
-                                           leftPadding: 8
+                            GlassSidebarSection { text: qsTr("Smart Lists"); compact: true; inset: 8
+                                           x: LayoutMirroring.enabled ? 36 : 0
+                                           width: Math.max(0, parent.width - 36)
                                            anchors.verticalCenter: parent.verticalCenter }
                             GlassGroup { anchors.right: parent.right
                                          anchors.verticalCenter: parent.verticalCenter

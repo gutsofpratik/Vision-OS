@@ -6,7 +6,12 @@
 // Location: $XDG_DATA_HOME/GlassOS/glass-clock/ (Qt AppDataLocation for
 // org "GlassOS" / app "glass-clock"; the daemon must NOT use its own
 // AppDataLocation, so the path is spelled out from GenericDataLocation).
-// Overrides (tests / debugging): GLASS_CLOCK_DATA_DIR, GLASS_ALARMS_FILE.
+// Overrides (QA fixtures only, security batch521):
+// GLASS_CLOCK_DATA_DIR, GLASS_ALARMS_FILE, GLASS_ALARM_SOUND and
+// GLASS_ALARM_SOUND_DIR are honoured solely under explicit
+// GLASS_CLOCK_TEST_HARNESS=1 with a canonical temp path (see
+// fixtureClockPath below); production always uses the real
+// data dir / bundled tones.
 //
 // alarms.json: JSON array of alarm records:
 //   {id, time "HH:mm", label, enabled, days, armedAt?}
@@ -68,16 +73,57 @@
 
 namespace GlassAlarm {
 
+// Security batch521: the data/sound env overrides above were
+// honoured unconditionally by BOTH the Clock UI and the
+// glass-alarmd daemon, so leaked/planted session (or user-manager)
+// env could redirect alarms.json/settings.json/snooze.json/
+// alarmd-state.json reads AND writes at an arbitrary directory or
+// victim file (spoofed alarms ring, real ones vanish, a victim
+// file is overwritten on the next save) and steer the ring sound
+// at an arbitrary file/dir for the player to parse. Fixtures
+// only: explicit GLASS_CLOCK_TEST_HARNESS=1 plus a canonical temp
+// path (/tmp, /var/tmp, /dev/shm); a symlink escaping temp is
+// refused, a not-yet-created path under a canonical temp ancestor
+// is honoured (harnesses create the data dir lazily). Renumber
+// guard D297 by landing order, never force.
+inline QString fixtureClockPath(const QString& candidate) {
+    if (candidate.isEmpty()
+        || qgetenv("GLASS_CLOCK_TEST_HARNESS") != "1")
+        return QString();
+    const QString clean = QDir::cleanPath(
+        QFileInfo(candidate).absoluteFilePath());
+    QString ancestor = clean;
+    QString suffix;
+    while (!QFileInfo::exists(ancestor)) {
+        const int slash = ancestor.lastIndexOf(QLatin1Char('/'));
+        if (slash <= 0) return QString();
+        suffix = ancestor.mid(slash) + suffix;
+        ancestor = ancestor.left(slash);
+    }
+    const QString canon = QFileInfo(ancestor).canonicalFilePath();
+    if (canon == QStringLiteral("/tmp")
+        || canon == QStringLiteral("/var/tmp")
+        || canon == QStringLiteral("/dev/shm")
+        || canon.startsWith(QStringLiteral("/tmp/"))
+        || canon.startsWith(QStringLiteral("/var/tmp/"))
+        || canon.startsWith(QStringLiteral("/dev/shm/")))
+        return canon + suffix;
+    return QString();
+}
 inline QString dataDir() {
-    const QString overrideDir = QString::fromLocal8Bit(qgetenv("GLASS_CLOCK_DATA_DIR"));
+    const QString overrideDir = fixtureClockPath(
+        QString::fromLocal8Bit(qgetenv("GLASS_CLOCK_DATA_DIR")));
     if (!overrideDir.isEmpty()) return overrideDir;
-    const QString alarmsOverride = QString::fromLocal8Bit(qgetenv("GLASS_ALARMS_FILE"));
-    if (!alarmsOverride.isEmpty()) return QFileInfo(alarmsOverride).absolutePath();
+    const QString alarmsOverride = fixtureClockPath(
+        QString::fromLocal8Bit(qgetenv("GLASS_ALARMS_FILE")));
+    if (!alarmsOverride.isEmpty())
+        return QFileInfo(alarmsOverride).absolutePath();
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
          + QStringLiteral("/GlassOS/glass-clock");
 }
 inline QString alarmsPath() {
-    const QString overridePath = QString::fromLocal8Bit(qgetenv("GLASS_ALARMS_FILE"));
+    const QString overridePath = fixtureClockPath(
+        QString::fromLocal8Bit(qgetenv("GLASS_ALARMS_FILE")));
     return overridePath.isEmpty() ? dataDir() + QStringLiteral("/alarms.json")
                                   : overridePath;
 }
@@ -189,7 +235,8 @@ inline QVariantMap loadSettingsMap(const QString& key) {
 
 inline QStringList alarmSoundDirs() {
     QStringList dirs;
-    const QString env = QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND_DIR"));
+    const QString env = fixtureClockPath(
+        QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND_DIR")));
     if (!env.isEmpty()) dirs << env;
     const QString exeDir = QCoreApplication::applicationDirPath();
     if (!exeDir.isEmpty()) {
@@ -204,11 +251,12 @@ inline QStringList alarmSoundDirs() {
 }
 
 // Resolve the file to play, or "" for intentionally silent / not found.
-// Precedence: $GLASS_ALARM_SOUND (test/debug override) > custom
+// Precedence: $GLASS_ALARM_SOUND (harness+temp fixture, batch521) > custom
 // alarmSoundFile > bundled tone by name > freedesktop fallback sound.
 inline QString resolveAlarmSoundFile(const AlarmSettings& s, bool* silent = nullptr) {
     if (silent) *silent = false;
-    const QString env = QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND"));
+    const QString env = fixtureClockPath(
+        QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND")));
     if (!env.isEmpty() && QFileInfo::exists(env)) return env;
     if (!s.soundFile.isEmpty() && QFileInfo::exists(s.soundFile))
         return s.soundFile;

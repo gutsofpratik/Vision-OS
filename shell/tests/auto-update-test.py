@@ -32,6 +32,7 @@ def make_env(tmp, pacman_body):
     os.chmod(fake, 0o755)
     env = dict(os.environ)
     env.update({
+        "GLASS_AUTO_UPDATE_TEST_HARNESS": "1",
         "GLASS_DB_LOCK": os.path.join(tmp, "db.lck"),
         "GLASS_AUTO_UPDATE_STATUS_DIR": os.path.join(tmp, "status"),
         "GLASS_AUTO_UPDATE_LOCK": os.path.join(tmp, "own.lock"),

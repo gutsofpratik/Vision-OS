@@ -28,7 +28,27 @@ Rectangle {
     // so the natural size never truncates; a caller-imposed narrower
     // width elides labels inside their cells instead.
     property real _naturalCell: 92
-    readonly property int _count: seg.options.length
+    // Normalised options: a caller binding that transiently yields
+    // null / junk entries (async model, cleared picker) must not
+    // throw in _count/_index/_syncCell and strand stale cells.
+    // Keep only {label, value} objects, coerce both to strings.
+    readonly property var _opts: {
+        var out = []
+        var raw = seg.options
+        if (!raw || typeof raw.length !== "number")
+            return out
+        for (var i = 0; i < raw.length; ++i) {
+            var o = raw[i]
+            if (!o || typeof o !== "object"
+                    || o.value === undefined || o.value === null)
+                continue
+            out.push({ label: o.label === undefined || o.label === null
+                              ? "" : String(o.label),
+                       value: String(o.value) })
+        }
+        return out
+    }
+    readonly property int _count: seg._opts.length
     // Pill/hover-wash geometry shared: both recomputed the same
     // (segmentedH - segmentedPillH) / 2 + height + radius triple.
     readonly property real _pillY: (Theme.segmentedH - Theme.segmentedPillH) / 2
@@ -45,10 +65,15 @@ Rectangle {
     activeFocusOnTab: seg.enabled && seg._count > 0
     Accessible.role: Accessible.List
     Accessible.name: seg.label
+    // VoiceOver announces the selected segment, not just the list
+    // name; focusable mirrors the Tab gate (Slider/Toggle grammar).
+    Accessible.description: seg._index >= 0
+        ? seg._opts[seg._index].label : ""
+    Accessible.focusable: seg.enabled && seg._count > 0
 
     readonly property int _index: {
         for (var i = 0; i < seg._count; ++i)
-            if (seg.options[i].value === seg.value)
+            if (seg._opts[i].value === seg.value)
                 return i
         return -1
     }
@@ -145,7 +170,7 @@ Rectangle {
         // bindings to cell.selected / cell.modelData.label
         // corrupt the heap on Qt 6.4 unbound inline components
         // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
-        var optLabel = seg.options[i].label
+        var optLabel = seg._opts[i].label
         var label = item.children[0]
         if (label) {
             if (label.text !== optLabel)
@@ -274,6 +299,17 @@ Rectangle {
         }
     }
     function _indexAt(mx) {
+        // Mirrored (RTL): cells lay out right-to-left, so the
+        // arithmetic LTR mapping picks the wrong segment; walk
+        // the real cell geometry instead.
+        if (seg.LayoutMirroring.enabled) {
+            for (var m = 0; m < seg._count; ++m) {
+                var mc = segRepeater.itemAt(m)
+                if (mc && mx >= 4 + mc.x && mx < 4 + mc.x + mc.width)
+                    return m
+            }
+            return -1
+        }
         // Equal widths: arithmetic, no delegate walk per hover pixel.
         if (seg.equalWidths && seg._cellWidth > 0) {
             var idx = Math.floor((mx - 4) / seg._cellWidth)
@@ -362,7 +398,7 @@ Rectangle {
         spacing: 0
         Repeater {
             id: segRepeater
-            model: seg.options
+            model: seg._opts
             // Delegates are recreated when options change; the
             // onOptionsChanged sync can run before they exist, so
             // resync as each delegate lands.
@@ -382,6 +418,9 @@ Rectangle {
                     id: cellText
                     anchors.centerIn: parent
                     elide: Text.ElideRight
+                    // Labels are data, never markup: a "<font...>"
+                    // label must render (and announce) literally.
+                    textFormat: Text.PlainText
                     horizontalAlignment: Text.AlignHCenter
                     color: Theme.text
                     opacity: 0.65
@@ -480,8 +519,13 @@ Rectangle {
                 // floor as _indexAt, clamped), no delegate walk.
                 var centre = pill.x + seg._dragPillW / 2
                 if (seg.equalWidths && seg._cellWidth > 0) {
+                    // Mirrored: segment 0 sits at the right edge.
+                    var rawIdx = seg.LayoutMirroring.enabled
+                        ? Math.floor((seg.width - 4 - centre)
+                                     / seg._cellWidth)
+                        : Math.floor((centre - 4) / seg._cellWidth)
                     seg._select(Math.max(0, Math.min(seg._count - 1,
-                        Math.floor((centre - 4) / seg._cellWidth))))
+                                                     rawIdx)))
                     return
                 }
                 var best = seg._index
@@ -529,7 +573,7 @@ Rectangle {
         for (var hops = 0; next >= 0 && hops < 8; ++hops) {
             seg._pendingSelect = -1
             if (seg.enabled && next < seg._count) {
-                var v = seg.options[next].value
+                var v = seg._opts[next].value
                 if (v !== seg.value) {
                     seg.value = v // commits frame 1, pill tails
                     seg.changed(v)
@@ -557,9 +601,14 @@ Rectangle {
     onActiveFocusChanged: if (seg.activeFocus) Theme.noteFocusArrival()
     Keys.onPressed: event => {
         Theme.noteKeyboard()
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
+        // Mirrored: Left/Right follow the visual direction
+        // (mac RTL segmented); Up/Down stay list-order.
+        var rtl = seg.LayoutMirroring.enabled
+        if (event.key === Qt.Key_Up
+                || event.key === (rtl ? Qt.Key_Right : Qt.Key_Left))
             seg._step(-1)
-        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
+        else if (event.key === Qt.Key_Down
+                || event.key === (rtl ? Qt.Key_Left : Qt.Key_Right))
             seg._step(1)
         else if (event.key === Qt.Key_Home)
             seg._select(0)

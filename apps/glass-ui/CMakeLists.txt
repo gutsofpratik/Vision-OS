@@ -50,11 +50,11 @@ qt_add_qml_module(glass-ui
         qml/SidebarItem.qml qml/EmptyState.qml qml/GlassDialog.qml
         qml/GlassAlert.qml qml/GlassSheet.qml qml/GlassPopover.qml
         qml/GlassContextMenu.qml
-        qml/GlassToolbar.qml qml/GlassScrollEdge.qml qml/GlassSidebar.qml qml/GlassSidebarSection.qml qml/GlassCapsule.qml
+        qml/GlassToolbar.qml qml/GlassScrollEdge.qml qml/GlassSidebar.qml qml/GlassSidebarSection.qml qml/GlassSectionLabel.qml qml/GlassCapsule.qml
         qml/GlassIcon.qml qml/GlassGroup.qml qml/GlassIconButton.qml
         qml/GlassSegmented.qml qml/GlassTitle.qml
         qml/GlassSidebarToggle.qml qml/GlassNavButtons.qml
-        qml/GlassSpring.qml qml/GlassChevron.qml qml/GlassTooltip.qml
+        qml/GlassSpring.qml qml/GlassChevron.qml qml/GlassDisclosure.qml qml/GlassTooltip.qml
         qml/GlassPopupButton.qml qml/GlassScrollBar.qml
         qml/GlassSharePopover.qml qml/GlassSlab.qml qml/GlassContourGlow.qml
         qml/VisionLogo.qml qml/IconMap.js)

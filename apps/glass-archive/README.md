@@ -36,7 +36,9 @@ size-monitored while the tool runs and re-judged after (declared
 sizes can lie), partial files removed on failure/cancel/limit
 break, tool-option env (UNZIP/TAR_OPTIONS/…) scrubbed, GNU tar
 --no-acls/--no-xattrs, capability xattr stripped. Nothing is
-written when refused — harness-verified
+written when refused (the GLASS_ARCHIVE_EXTRACT_MAX_* test
+caps are honoured only under GLASS_ARCHIVE_TEST_HARNESS=1,
+batch536) — harness-verified
 (`tests/run-bomb-test.sh`). Password-protected
 zip/7z archives pause for their password (see below).
 

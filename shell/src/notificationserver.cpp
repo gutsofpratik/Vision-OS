@@ -1157,7 +1157,7 @@ void NotificationServer::scheduleTick() {
     }
     const bool sharingNeeded = m_hidePreviewsSharing
         || !m_allowWhileSharing
-        || qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE");
+        || GlassTrusted::sharingFixture() >= 0;
     if (sharingNeeded)
         consider(m_sharingPollBusy ? now + 1000
                                    : m_nextSharingPollMs);
@@ -1177,7 +1177,7 @@ void NotificationServer::tick() {
     // watchdog hang-killed the shell in a 2-4 min cycle.
     // Sharing state only gates notification previews; a
     // minute of detection lag is the right trade.
-    if (qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE")
+    if (GlassTrusted::sharingFixture() >= 0
             || QDateTime::currentMSecsSinceEpoch()
                    >= m_nextSharingPollMs)
         pollSharing();
@@ -1378,11 +1378,10 @@ void NotificationServer::pollSharing() {
         QDateTime::currentMSecsSinceEpoch()
         + (m_items.isEmpty() && m_bannerIds.isEmpty()
                ? 300000 : 60000);
-    // Harness fixture hook (inert when unset).
-    if (qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE")) {
-        setSharingActive(qEnvironmentVariable(
-                             "GLASS_SHELL_SHARING_FIXTURE")
-                         == QLatin1String("1"));
+    // Harness fixture hook (batch511: harness-gated only).
+    if (const int fixture = GlassTrusted::sharingFixture();
+            fixture >= 0) {
+        setSharingActive(fixture == 1);
         return;
     }
     // Neither pref needs the state: never spawn the probes.
@@ -1431,8 +1430,7 @@ void NotificationServer::pollSharing() {
             if (m_nextSharingPollMs
                     - QDateTime::currentMSecsSinceEpoch() <= 60000)
                 m_sharingFailStreak = 0;
-            if (!qEnvironmentVariableIsSet(
-                    "GLASS_SHELL_SHARING_FIXTURE"))
+            if (GlassTrusted::sharingFixture() < 0)
                 setSharingActive(remote || cast || mirror);
         };
         if (!sharingToolPresent("kscreen-doctor")) {

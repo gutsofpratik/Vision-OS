@@ -10,6 +10,7 @@
 // XDG_CONFIG_HOME set by run-livetext-test.sh.
 #include "backend.h"
 #include "livetext.h"
+#include "livetexttimeout.h"
 #include <QClipboard>
 #include <QDir>
 #include <QElapsedTimer>
@@ -205,6 +206,32 @@ int main(int argc, char* argv[]) {
           "timeout error verbatim");
     qunsetenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS");
     qunsetenv("FAKE_TESSERACT_SLEEP");
+
+    // --- timeout override gate (security batch531) ------------------
+    // Production (no harness opt-in) ignores the override both
+    // ways: INT_MAX must not disable the watchdog, 1 ms must not
+    // break OCR. Under the harness it is honoured (700 above);
+    // junk/non-positive keeps the fallback either way.
+    qunsetenv("GLASS_PHOTOS_TEST_HARNESS");
+    qputenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", "2147483647");
+    CHECK(GlassLiveTextTimeout::timeoutMs(60000) == 60000,
+          "no-harness INT_MAX override ignored");
+    qputenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", "1");
+    CHECK(GlassLiveTextTimeout::timeoutMs(10000) == 10000,
+          "no-harness 1ms override ignored");
+    qputenv("GLASS_PHOTOS_TEST_HARNESS", "1");
+    qputenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", "700");
+    CHECK(GlassLiveTextTimeout::timeoutMs(60000) == 700,
+          "harness override honoured");
+    qputenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", "junk");
+    CHECK(GlassLiveTextTimeout::timeoutMs(60000) == 60000,
+          "harness junk override keeps fallback");
+    qputenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", "0");
+    CHECK(GlassLiveTextTimeout::timeoutMs(10000) == 10000,
+          "harness zero override keeps fallback");
+    qunsetenv("GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS");
+    CHECK(GlassLiveTextTimeout::timeoutMs(60000) == 60000,
+          "unset override keeps fallback");
 
     // --- missing tesseract: honest install-fix state ------------------
     // No harness opt-in and an empty PATH: only a trusted-dirs

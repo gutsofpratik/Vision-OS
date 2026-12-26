@@ -1,6 +1,7 @@
 
 import QtQuick
 import QtQuick.Window
+import QtQuick.Shapes
 import GlassUI
 import GlassSettings
 // Team1 Input & Accounts: Internet Accounts, Passwords & Keys, Apps, Devices, Keyboard, Trackpad, Mouse, Printers & Scanners, Advanced.
@@ -386,10 +387,10 @@ Flickable {
         property bool last: false
         property string ctx: ""
         signal navClicked(string title, string target)
-        readonly property string label: (rw.row[0] || "").replace("{app}", rw.ctx)
-        readonly property string detail: (rw.row[1] || "").replace("{app}", rw.ctx)
+        readonly property string label: (rw.row[0] || "").split("{app}").join(rw.ctx)
+        readonly property string detail: (rw.row[1] || "").split("{app}").join(rw.ctx)
         readonly property string kind: rw.row[2] || "info"
-        readonly property string key: (rw.row[3] || "").replace("{app}",
+        readonly property string key: (rw.row[3] || "").split("{app}").join(
             rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
         readonly property var def: rw.row[4]
         readonly property string target: rw.row[5] || ""
@@ -1482,18 +1483,40 @@ Flickable {
         property string title: ""
         property var rows: []
         property string ctx: ""
+        // Surface behind the card, for the corner cutouts that
+        // keep row hover/pressed fill inside the card radius
+        // (batch507 F2). Panes sit on contentSurface; the
+        // Connect sheet passes Theme.panelColor.
+        property color surfaceColor: Theme.contentSurface
         signal navClicked(string title, string target)
-        width: parent ? parent.width : 520; spacing: Theme.sectionHeaderGap
+        width: parent ? parent.width : 520
+        spacing: Theme.sectionHeaderGap
         Text { visible: sec.title.length > 0
-               text: sec.title.replace("{app}", sec.ctx)
-               color: Theme.text; font.family: Theme.font
+               // split/join: replace() substitutes only the
+               // first {app} and expands $-patterns in ctx
+               // (batch507 F3).
+               text: sec.title.split("{app}").join(sec.ctx)
+               color: sec.enabled ? Theme.text : Theme.disabledText
+               font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
-               width: parent.width; leftPadding: 2; rightPadding: 14
-               elide: Text.ElideRight }
+               width: parent.width
+               leftPadding: LayoutMirroring.enabled ? 14 : 2
+               rightPadding: LayoutMirroring.enabled ? 2 : 14
+               horizontalAlignment: LayoutMirroring.enabled
+                   ? Text.AlignRight : Text.AlignLeft
+               elide: LayoutMirroring.enabled ? Text.ElideLeft
+                                              : Text.ElideRight
+               Accessible.role: Accessible.Heading
+               Accessible.name: text }
         Rectangle { width: parent.width; radius: 12
-            color: Theme.grouped
-            border.color: Theme.separator; border.width: 1
+            color: sec.enabled ? Theme.grouped
+                : Qt.rgba(Theme.grouped.r, Theme.grouped.g,
+                          Theme.grouped.b, Theme.grouped.a * 0.5)
+            border.color: sec.enabled ? Theme.separator
+                                      : Theme.disabledGlyph
+            border.width: 1
             implicitHeight: secCol.implicitHeight
+            Accessible.ignored: true
             Column { id: secCol; width: parent.width
                 Repeater { model: sec.rows
                     delegate: T1Row { id: r
@@ -1501,7 +1524,45 @@ Flickable {
                         required property int index
                         row: r.modelData; ctx: sec.ctx
                         last: r.index === sec.rows.length - 1
-                        onNavClicked: (t, tg) => sec.navClicked(t, tg) } } } }
+                        onNavClicked: (t, tg) => sec.navClicked(t, tg) } } }
+            // Corner cutouts + border overlay (batch507 F2): row
+            // hover/pressed fill (radius Theme.radiusRow) poked
+            // past the card's radius-12 corners and painted over
+            // the hairline border. Cutouts repaint the surface
+            // outside each corner arc; the overlay redraws the
+            // border above the rows. No shader mask: MultiEffect
+            // renders nothing under the software RHI backend
+            // (GlassIcon.qml).
+            Repeater { model: 4
+                delegate: Shape {
+                    required property int index
+                    readonly property bool isRight: index % 2 === 1
+                    readonly property bool isBottom: index >= 2
+                    width: 12; height: 12; z: 2
+                    x: isRight ? parent.width - width : 0
+                    y: isBottom ? parent.height - height : 0
+                    Accessible.ignored: true
+                    ShapePath {
+                        fillColor: sec.surfaceColor
+                        strokeWidth: 0; strokeColor: "transparent"
+                        startX: isRight ? 12 : 0
+                        startY: isBottom ? 12 : 0
+                        PathLine { x: isRight ? 0 : 12
+                                   y: isBottom ? 12 : 0 }
+                        PathArc { x: isRight ? 12 : 0
+                                  y: isBottom ? 0 : 12
+                                  radiusX: 12; radiusY: 12
+                                  direction: (isRight === isBottom)
+                                      ? PathArc.Counterclockwise
+                                      : PathArc.Clockwise }
+                        PathLine { x: isRight ? 12 : 0
+                                   y: isBottom ? 12 : 0 } } } }
+            Rectangle { anchors.fill: parent; radius: 12; z: 3
+                color: "transparent"
+                border.color: sec.enabled ? Theme.separator
+                                          : Theme.disabledGlyph
+                border.width: 1
+                Accessible.ignored: true } }
     }
 
     Column { id: col

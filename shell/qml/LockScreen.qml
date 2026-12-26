@@ -229,13 +229,45 @@ Window {
     readonly property color pillPlaceholder: Qt.rgba(1, 1, 1, 0.72)
     // Liquid Glass capsule material for lock fields/buttons: top
     // light falloff + fading specular rim, same recipe as shell
-    // GlassPanel. Flat under Reduce Transparency. Zero Vision
-    // text on lock is untouched.
+    // GlassPanel. Flat under Reduce Transparency AND Increase
+    // Contrast (pillGlass goes solid under both, batch514 F3).
+    // Zero Vision text on lock is untouched. Decorative only:
+    // ignored by AT, never a tab stop, steals no clicks.
+    // Callers pass hostRadius (their capsule radius) and
+    // hostActive (false while authenticating, to dim with the
+    // disabled field); both have finite fallbacks so a plain
+    // Item host or a tiny field can never paint NaN/negative
+    // geometry over the wallpaper (batch514 F2/F4/F5).
     component LockGlassSheen: Item {
+        id: sheen
         anchors.fill: parent
-        visible: !win.reduceTransparency
+        clip: true
+        Accessible.ignored: true
+        property real hostRadius: -1
+        property bool hostActive: true
+        readonly property real _hostR: {
+            var r = sheen.hostRadius
+            if (!isFinite(r) || r < 0)
+                r = sheen.parent && isFinite(sheen.parent.radius)
+                    ? sheen.parent.radius
+                    : Math.min(sheen.width, sheen.height) / 2
+            return Math.max(0, Math.min(r,
+                Math.min(sheen.width, sheen.height) / 2)) }
+        // Specular inset scales with capsule radius (2r at the
+        // 230x36 design size, so the rim starts well inside the
+        // capsule's straight top run, never over bare wallpaper
+        // at the curve) and with width on wide fields; capped
+        // so tiny fields keep a non-negative rim width.
+        readonly property real _specMargin: sheen.width <= 0 ? 0
+            : Math.max(0, Math.min(
+                Math.max(2 * sheen._hostR, sheen.width * 0.156),
+                Math.min(sheen.width * 0.35,
+                         Math.max(0, (sheen.width - 8) / 2))))
+        visible: !win.reduceTransparency && !Theme.increaseContrast
+        opacity: sheen.enabled && sheen.hostActive ? 1 : 0.35
         Rectangle { anchors.fill: parent; anchors.margins: 1
-            radius: Math.max(0, parent.parent.radius - 1)
+            Accessible.ignored: true
+            radius: Math.max(0, sheen._hostR - 1)
             gradient: Gradient {
                 GradientStop { position: 0.0
                     color: win.light ? Qt.rgba(1,1,1,0.22)
@@ -246,9 +278,13 @@ Window {
                     color: win.light ? Qt.rgba(0,0,0,0.03)
                                      : Qt.rgba(0,0,0,0.10) }
             } }
-        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
-            anchors.left: parent.left; anchors.leftMargin: 28
-            anchors.right: parent.right; anchors.rightMargin: 28
+        Rectangle { anchors.top: parent.top
+            anchors.topMargin: Math.max(1, sheen.height * 0.028)
+            anchors.left: parent.left
+            anchors.leftMargin: sheen._specMargin
+            anchors.right: parent.right
+            anchors.rightMargin: sheen._specMargin
+            Accessible.ignored: true
             height: 1
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -689,6 +725,8 @@ Window {
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
             anchors.horizontalCenter: parent.horizontalCenter
+            LockGlassSheen { hostRadius: parent.radius
+                             hostActive: !System.authenticating }
             TextInput { id: userNameInput; anchors.fill: parent
                 Accessible.role: Accessible.EditableText
                 Accessible.name: "Name"
@@ -718,6 +756,8 @@ Window {
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
             anchors.horizontalCenter: parent.horizontalCenter
+            LockGlassSheen { hostRadius: parent.radius
+                             hostActive: !System.authenticating }
             TextInput { id: password; anchors.fill: parent
                 Accessible.role: Accessible.EditableText
                 Accessible.name: "Password"

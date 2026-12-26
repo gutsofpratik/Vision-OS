@@ -92,6 +92,7 @@ chmod +x "$work/bin/systemctl"
 ln -s "$shadow/eviacam" "$work/linkbin/eviacam"
 PATH="$shadow:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
+    GLASS_SETTINGS_TEST_HARNESS=1 \
     GLASS_SETTINGS_ETC_ROOT="$work/etc" \
     GLASS_SETTINGS_SYS_ROOT="$work/sys" \
     GLASS_SETTINGS_DEV_ROOT="$work/dev" \

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Window
+import QtQuick.Shapes
 import GlassUI
 import GlassInstaller
 
@@ -272,9 +273,91 @@ GlassWindow {
                text: parent.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: 15 }
     }
-    component GroupCard: Rectangle {
-        radius: 16; color: Theme.grouped
-        border.width: 1; border.color: Theme.hairline
+    // Grouped card (testing499 F1-F6): rounded clip + hairline
+    // live HERE so all 9 call sites inherit them. QML clip is
+    // rectangular, so full-bleed square children (selected
+    // language/region rows, account focus rect) poked past the
+    // radius-16 corners and painted over the border. Content is
+    // rectangular-clipped by default (no-clip welcome/account/
+    // summary/sheet sites spilled overflowing children), the
+    // four corners outside the arc are cut out in the flat
+    // installer background colour (this window is a plain flat
+    // surface by design, see header -- no glass/wallpaper
+    // behind a card), and the hairline is an overlay above the
+    // content. Fill is installer-local: Theme.grouped follows
+    // the Clear/Tinted glassAlpha slider, which must not move
+    // a flat installer card; values match grouped at Clear
+    // (dark 0.06 / light 0.049) and its solid RT/IC step.
+    component GroupCard: Item {
+        id: card
+        default property alias content: contentItem.data
+        property alias color: bg.color
+        property alias border: borderRect.border
+        readonly property real radius:
+            Math.max(0, Math.min(16, width / 2, height / 2))
+        clip: true
+        // Decorative container: no unnamed AT node per card;
+        // children keep their own accessibility.
+        Accessible.ignored: true
+        // Sane floor (one summary row) instead of bare 0x0;
+        // every call site sets both dims explicitly. Radius
+        // above clamps on tiny cards; negative height formulas
+        // paint nothing (radius 0, clipped) without breaking
+        // the caller's binding by assigning width/height here.
+        implicitWidth: 320; implicitHeight: 56
+        Rectangle {
+            id: bg; anchors.fill: parent; radius: card.radius
+            color: !card.enabled
+                ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.03)
+                              : Qt.rgba(0, 0, 0, 0.025))
+                : Theme.solidGlass
+                ? (Theme.dark ? "#292929" : "#f0f0f2")
+                : (Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
+                              : Qt.rgba(0, 0, 0, 0.049))
+        }
+        Item {
+            id: contentItem; anchors.fill: parent; clip: true
+            opacity: card.enabled ? 1 : 0.6
+        }
+        // Corner cutouts: area outside the quarter arc, in the
+        // flat window background, above content.
+        Repeater {
+            model: 4
+            Shape {
+                required property int index
+                readonly property bool isRight: index % 2 === 1
+                readonly property bool isBottom: index >= 2
+                width: card.radius; height: card.radius; z: 2
+                x: isRight ? card.width - width : 0
+                y: isBottom ? card.height - height : 0
+                ShapePath {
+                    fillColor: Theme.dark ? "#1c1c1e" : "#f5f5f7"
+                    strokeWidth: 0; strokeColor: "transparent"
+                    startX: isRight ? card.radius : 0
+                    startY: isBottom ? card.radius : 0
+                    PathLine {
+                        x: isRight ? 0 : card.radius
+                        y: isBottom ? card.radius : 0 }
+                    PathArc {
+                        x: isRight ? card.radius : 0
+                        y: isBottom ? 0 : card.radius
+                        radiusX: card.radius; radiusY: card.radius
+                        direction: (isRight === isBottom)
+                            ? PathArc.Counterclockwise
+                            : PathArc.Clockwise }
+                    PathLine {
+                        x: isRight ? card.radius : 0
+                        y: isBottom ? card.radius : 0 }
+                }
+            }
+        }
+        Rectangle {
+            id: borderRect; anchors.fill: parent; z: 3
+            radius: card.radius; color: "transparent"
+            border.width: 1
+            border.color: card.enabled ? Theme.hairline
+                                       : Theme.disabledGlyph
+        }
     }
     component FieldRow: Item {
         id: fieldRow

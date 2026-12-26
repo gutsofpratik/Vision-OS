@@ -83,7 +83,7 @@ cat > "$work/daemon-run.sh" <<'EOS'
 set -eu
 work=$1
 export XDG_DATA_HOME="$work/daemon-data" XDG_CONFIG_HOME="$work/config"
-export GLASS_CALENDARD_SNOOZE_SECONDS=2 FAKE_NOTIFICATIONS_SNOOZE=1
+export GLASS_CALENDAR_TEST_HARNESS=1 GLASS_CALENDARD_SNOOZE_SECONDS=2 FAKE_NOTIFICATIONS_SNOOZE=1
 "$work/fake-notifications" > "$work/fake.log" 2>&1 &
 fake_pid=$!
 # Wait for the fake server to own the name before the daemon fires.
@@ -126,6 +126,23 @@ for absent in NoAlert Skipped Declined Stale AllDayFuture; do
         echo "FAIL $absent must not alert"; exit 1
     fi
 done
+# Leaked production env (batch546): no harness opt-in, a huge
+# missed window + 2s snooze must be ignored -- Stale (2h old,
+# default grace 15min) stays silent, count unchanged.
+unset GLASS_CALENDAR_TEST_HARNESS
+export GLASS_CALENDARD_MISSED_MINUTES=100000 GLASS_CALENDARD_SNOOZE_SECONDS=2
+rm -f "$work/daemon-data/GlassOS/glass-calendar/alertd-state.json"
+"$work/fake-notifications" >> "$work/fake.log" 2>&1 &
+fake_pid=$!
+sleep 1
+"$work/glass-calendard" >> "$work/daemon.log" 2>&1 &
+daemon_pid=$!
+sleep 4
+kill $daemon_pid $fake_pid 2>/dev/null || true
+if grep -q 'summary="Stale"' "$work/fake.log"; then
+    echo "FAIL leaked GLASS_CALENDARD_* honoured without harness"; cat "$work/fake.log"; exit 1
+fi
+echo "PASS leaked calendard env ignored without harness"
 grep -q 'AllDayFuture' "$work/check.log" || { echo "FAIL --check lists all-day"; cat "$work/check.log"; exit 1; }
 grep -q 'T09:00' "$work/check.log" || { echo "FAIL all-day 09:00 anchor"; cat "$work/check.log"; exit 1; }
 echo "PASS daemon fires due + recurring, snooze refires, restart dedupes"

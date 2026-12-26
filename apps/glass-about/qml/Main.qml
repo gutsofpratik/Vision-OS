@@ -444,16 +444,11 @@ GlassWindow {
                                       && win.childName.length === 0
                             onClicked: win.select(cat.index, "")
                             onChevronClicked: win.toggleExpand(cat.modelData.name) }
-                        Column { visible: height > 1; clip: true
-                                 opacity: win.expanded[cat.modelData.name] === true
-                                          ? 1 : 0
-                                 height: win.expanded[cat.modelData.name] === true
-                                         ? implicitHeight : 0
-                                 Behavior on height { NumberAnimation {
-                                     duration: Theme.sidebarAnimMs
-                                     easing.type: Easing.OutCubic } }
-                                 Behavior on opacity { NumberAnimation {
-                                     duration: Theme.sidebarFadeMs } }
+                        GlassDisclosure {
+                                 width: parent.width
+                                 expanded: win.expanded[cat.modelData.name] === true
+                                 contentHeight: childCol.implicitHeight
+                            Column { id: childCol
                                  width: parent.width; spacing: 1
                             Repeater { model: cat.modelData.children
                                 delegate: TreeRow { id: childRow
@@ -465,7 +460,7 @@ GlassWindow {
                                               && win.childName
                                                  === childRow.modelData.name
                                     onClicked: win.select(cat.index,
-                                                          childRow.modelData.name) } } } } } } }
+                                                          childRow.modelData.name) } } } } } } } }
 
     }
 

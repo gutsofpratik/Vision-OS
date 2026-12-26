@@ -36,6 +36,39 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
 MODE="${1:-install}"
+# Env overrides are test fixtures only (security batch506):
+# this script runs as root from systemd units (no User=), so
+# honouring GLASS_PACMAN/GLASS_REFLECTOR/GLASS_SNAPPER or the
+# mirrorlist/db-lock/status/lock paths from a leaked/manager
+# environment would let it point root at a user-writable
+# binary, rm an arbitrary "db lock", or mv a healed mirrorlist
+# over an arbitrary file. An override is honoured only under
+# GLASS_AUTO_UPDATE_TEST_HARNESS=1 AND when its canonical path
+# (symlinks resolved) is under a temp dir; anything else is
+# unset and the compiled-in default below wins. Numeric hooks
+# are likewise harness-only and bounded after the defaults
+# (TIMEOUT=0 is "no timeout" to GNU timeout).
+_au_harness=0
+[ "${GLASS_AUTO_UPDATE_TEST_HARNESS:-}" = "1" ] && _au_harness=1
+_au_gate_path() {
+  eval "_au_val=\${$1:-}"
+  [ -n "$_au_val" ] || return 0
+  if [ "$_au_harness" != "1" ]; then unset "$1"; return 0; fi
+  _au_canon=$(readlink -f -- "$_au_val" 2>/dev/null) || _au_canon=""
+  case "$_au_canon" in
+    /tmp/*|/var/tmp/*|/dev/shm/*) eval "$1=\$_au_canon" ;;
+    *) unset "$1" ;;
+  esac
+}
+for _au_var in GLASS_DB_LOCK GLASS_AUTO_UPDATE_STATUS_DIR \
+    GLASS_AUTO_UPDATE_LOCK GLASS_PACMAN GLASS_SNAPPER \
+    GLASS_MIRRORLIST GLASS_REFLECTOR; do
+  _au_gate_path "$_au_var"
+done
+if [ "$_au_harness" != "1" ]; then
+  unset GLASS_AUTO_UPDATE_TIMEOUT GLASS_AUTO_UPDATE_RETRY_SECS \
+    GLASS_AUTO_UPDATE_MAX_WAIT
+fi
 DB_LOCK="${GLASS_DB_LOCK:-/var/lib/pacman/db.lck}"
 STATUS_DIR="${GLASS_AUTO_UPDATE_STATUS_DIR:-/var/lib/glassos}"
 STATUS_FILE="$STATUS_DIR/auto-update-status"
@@ -48,8 +81,12 @@ MAX_WAIT="${GLASS_AUTO_UPDATE_MAX_WAIT:-7200}"
 MIRRORLIST="${GLASS_MIRRORLIST:-/etc/pacman.d/mirrorlist}"
 REFLECTOR="${GLASS_REFLECTOR:-/usr/bin/reflector}"
 MIRROR_HEALED=0
-case "$RETRY_SECS" in ''|*[!0-9]*|0) RETRY_SECS=60 ;; esac
-case "$MAX_WAIT" in ''|*[!0-9]*) MAX_WAIT=7200 ;; esac
+case "$RETRY_SECS" in ''|*[!0-9]*|0|??????*) RETRY_SECS=60 ;; esac
+case "$MAX_WAIT" in ''|*[!0-9]*|??????*) MAX_WAIT=7200 ;; esac
+case "$TIMEOUT_SECS" in ''|*[!0-9]*|0|??????*) TIMEOUT_SECS=3600 ;; esac
+[ "$RETRY_SECS" -gt 3600 ] && RETRY_SECS=3600
+[ "$MAX_WAIT" -gt 7200 ] && MAX_WAIT=7200
+[ "$TIMEOUT_SECS" -gt 7200 ] && TIMEOUT_SECS=7200
 
 log() { echo "glass-auto-update: $*"; }
 

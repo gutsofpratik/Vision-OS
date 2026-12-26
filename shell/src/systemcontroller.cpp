@@ -1036,11 +1036,11 @@ namespace {
 // is the harness fixture hook (inert when unset), same pattern as
 // GLASS_SHELL_BACKLIGHT_ROOT above.
 QString a11yConfigRoot(){
-    const QString root=qEnvironmentVariable("GLASS_SHELL_CONFIG_ROOT");
-    return root.isEmpty()
-        ? QStandardPaths::writableLocation(
-              QStandardPaths::ConfigLocation)
-        : root;
+    // Batch511: fixture root only under harness+temp gate.
+    return GlassTrusted::fixtureRoot(
+        "GLASS_SHELL_CONFIG_ROOT",
+        QStandardPaths::writableLocation(
+            QStandardPaths::ConfigLocation));
 }
 QString iniGet(const QString& path,const QString& section,
                const QString& key){
@@ -1577,8 +1577,9 @@ QString SystemController::backlightDir() const {
     // The chosen device is cached per root: listing
     // /sys/class/backlight on every refresh is pure waste, and
     // a vanished device clears the cache in refreshBrightness().
-    QString root=qEnvironmentVariable("GLASS_SHELL_BACKLIGHT_ROOT");
-    if(root.isEmpty()) root=QStringLiteral("/sys/class/backlight");
+    const QString root=GlassTrusted::fixtureRoot(
+        "GLASS_SHELL_BACKLIGHT_ROOT",
+        QStringLiteral("/sys/class/backlight"));
     if(root==m_backlightRoot && !m_backlightDir.isEmpty())
         return m_backlightDir;
     const QStringList entries=QDir(root)
@@ -2378,9 +2379,9 @@ static double ambientLux(){
     static QString sensorPath, sensorRoot;
     static double cachedLux=-1;
     static qint64 cachedAtMs=0, lastScanMs=0;
-    QString root=qEnvironmentVariable("GLASS_SHELL_IIO_ROOT");
-    if(root.isEmpty())
-        root=QStringLiteral("/sys/bus/iio/devices");
+    const QString root=GlassTrusted::fixtureRoot(
+        "GLASS_SHELL_IIO_ROOT",
+        QStringLiteral("/sys/bus/iio/devices"));
     const qint64 now=QDateTime::currentMSecsSinceEpoch();
     if(root!=sensorRoot){
         sensorRoot=root; sensorPath.clear();
@@ -3104,8 +3105,8 @@ QString SystemController::autoLoginUser() const{
     // is Settings' drop-in; the live ISO's glass.conf counts
     // too -- logging out of the live session really does
     // autologin straight back).
-    QString root=qEnvironmentVariable("GLASS_SHELL_SDDM_ROOT");
-    if(root.isEmpty()) root=QStringLiteral("/etc");
+    const QString root=GlassTrusted::fixtureRoot(
+        "GLASS_SHELL_SDDM_ROOT", QStringLiteral("/etc"));
     auto autologinUserIn=[](const QString& path){
         QFile f(path);
         if(!f.open(QIODevice::ReadOnly|QIODevice::Text))
@@ -3684,8 +3685,20 @@ void SystemController::setDictation(const QString& state,
     emit changed();
 }
 static QString dictationModel(){
-    const QString env=qEnvironmentVariable("GLASS_DICTATION_MODEL");
-    if(!env.isEmpty() && QFile::exists(env)) return env;
+    // GLASS_DICTATION_MODEL is a test-harness override only
+    // (security batch566): honoured solely under
+    // GLASS_SHELL_TEST_HARNESS=1, so leaked session env can
+    // never shadow the real model, feed whisper-cli an
+    // arbitrary file, or steer voice-control transcripts.
+    // A model must be a regular file either way -- a planted
+    // FIFO/device symlink would wedge Transcribing forever
+    // (no shell transcription watchdog) instead of refusing.
+    if(qEnvironmentVariable("GLASS_SHELL_TEST_HARNESS")
+            ==QStringLiteral("1")){
+        const QString env=
+            qEnvironmentVariable("GLASS_DICTATION_MODEL");
+        if(!env.isEmpty() && QFileInfo(env).isFile()) return env;
+    }
     const QStringList dirs={
         QDir::homePath()+QStringLiteral("/.local/share/whisper"),
         QStringLiteral("/usr/share/whisper.cpp"),
@@ -3693,7 +3706,10 @@ static QString dictationModel(){
     for(const QString& d:dirs){
         const QStringList models=QDir(d).entryList(
             {QStringLiteral("ggml-*.bin")},QDir::Files,QDir::Name);
-        if(!models.isEmpty()) return d+QLatin1Char('/')+models.first();
+        for(const QString& name:models){
+            const QString path=d+QLatin1Char('/')+name;
+            if(QFileInfo(path).isFile()) return path;
+        }
     }
     return QString();
 }

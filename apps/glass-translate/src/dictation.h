@@ -9,8 +9,9 @@
 // dictation: PipeWire's pw-record captures 16 kHz mono audio
 // and whisper.cpp's whisper-cli transcribes it on-device with
 // a ggml model found the same places the shell looks
-// (GLASS_DICTATION_MODEL, ~/.local/share/whisper,
-// /usr/share/whisper.cpp, /usr/share/whisper). Nothing is
+// (~/.local/share/whisper, /usr/share/whisper.cpp,
+// /usr/share/whisper; GLASS_DICTATION_MODEL is a
+// test-harness-only override, security batch566). Nothing is
 // recorded or recognised here and no model is bundled or
 // downloaded: a missing recorder, recogniser or model, an
 // English-only model asked for Hindi/Marathi, or a recording

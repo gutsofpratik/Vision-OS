@@ -46,5 +46,6 @@ EOF
 chmod +x "$work/bin/pkexec"
 PATH="$work/bin:/usr/bin:/bin" HOME="$work/home" USER=tester \
     XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
+    GLASS_SETTINGS_TEST_HARNESS=1 \
     GLASS_SETTINGS_ETC_ROOT="$work/etc" \
     QT_QPA_PLATFORM=offscreen "$work/app-source-siglevel-test"

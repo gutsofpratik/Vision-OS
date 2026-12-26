@@ -663,6 +663,8 @@ int main(int argc, char** argv) {
               true);
     sharedSet("notifications/notifications-when-mirroring-or-sharing-the-display",
               false);
+    // Batch511: fixture hooks need explicit harness opt-in.
+    qputenv("GLASS_SHELL_TEST_HARNESS", "1");
     qputenv("GLASS_SHELL_SHARING_FIXTURE", "1");
     spin(5600); // fixture is read on the 5s sharing cadence
     const int bannersBeforeShare = server.banners().size();

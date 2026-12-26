@@ -404,14 +404,14 @@ public:
         // thins the veil, Tinted (0.78) firms it to the cap.
         const double scale = a <= 0.2 ? 0.6 + 2.0 * a
                                       : qMin(2.0, 1.0 + (a - 0.2) * 2.4);
-        const QString root = qEnvironmentVariable(
-            "GLASS_SHELL_CONFIG_ROOT");
+        // Batch511: same harness+temp gate as a11yConfigRoot.
+        const QString root = GlassTrusted::fixtureRoot(
+            "GLASS_SHELL_CONFIG_ROOT",
+            QStandardPaths::writableLocation(
+                QStandardPaths::ConfigLocation));
         if (root != m_glassRoot || m_glassPath.isEmpty()) {
             m_glassRoot = root;
-            m_glassPath = (root.isEmpty()
-                ? QStandardPaths::writableLocation(
-                      QStandardPaths::ConfigLocation) : root)
-                + QStringLiteral("/kwinrc");
+            m_glassPath = root + QStringLiteral("/kwinrc");
             m_lastGlassStamp = {};
             m_lastGlassAlpha = -1;
         }

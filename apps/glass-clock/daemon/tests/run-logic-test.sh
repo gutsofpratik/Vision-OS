@@ -23,8 +23,10 @@
 set -u
 DAEMON=$(readlink -f "$1"); FAKE=$(readlink -f "$2")
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
-SOUNDS="$SCRIPT_DIR/../../sounds"
 WORK=$(mktemp -d /tmp/glass-alarmd-test.XXXXXX)
+# Sound-dir override is harness+temp only (batch521): copy tones.
+SOUNDS="$WORK/sounds"; mkdir -p "$SOUNDS"
+cp "$SCRIPT_DIR"/../../sounds/*.wav "$SOUNDS/"
 # Never touch the real RTC / user manager / player from tests: fake
 # wakealarm file, helper routes off unless a scenario overrides them,
 # and a short ring cap in case bundled tones are installed system-wide.

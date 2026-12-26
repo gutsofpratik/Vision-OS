@@ -154,14 +154,38 @@ inline bool isBuiltin(const QString& id) {
         if (id == QLatin1String(list[i].id)) return true;
     return false;
 }
+// Security batch516: the built-in wallpaper dir overrides
+// ($GLASS_WALLPAPER_DIR and the qa/wallpaper-dir dirOverride the
+// shell passes through) were honoured unconditionally, so leaked
+// session env or a planted qa pref redirected the desktop AND
+// lock built-in picture at an arbitrary directory -- and
+// syncGreeterMirror() then copied that spoofed lock picture into
+// the SDDM greeter mirror, persisting it past logout. Overrides
+// are QA fixtures only: honoured solely under explicit
+// GLASS_WALLPAPER_TEST_HARNESS=1 with a canonical temp dir
+// (symlink escapes refused); production always uses the packaged
+// dir. Renumber guard D296 by landing order, never force.
+inline QString fixtureWallpaperDir(const QString& candidate) {
+    if (candidate.isEmpty()
+        || qgetenv("GLASS_WALLPAPER_TEST_HARNESS") != "1")
+        return QString();
+    const QString canon = QFileInfo(candidate).canonicalFilePath();
+    if (canon.startsWith(QStringLiteral("/tmp/"))
+        || canon.startsWith(QStringLiteral("/var/tmp/"))
+        || canon.startsWith(QStringLiteral("/dev/shm/")))
+        return canon;
+    return QString();
+}
 inline QString wallpaperDir() {
-    const QString env = QString::fromLocal8Bit(qgetenv("GLASS_WALLPAPER_DIR"));
-    return env.isEmpty() ? QStringLiteral("/usr/share/backgrounds/glassos")
-                         : env;
+    const QString fixture = fixtureWallpaperDir(
+        QString::fromLocal8Bit(qgetenv("GLASS_WALLPAPER_DIR")));
+    return fixture.isEmpty()
+        ? QStringLiteral("/usr/share/backgrounds/glassos") : fixture;
 }
 inline QString builtinPath(const QString& id, bool dark,
                            const QString& dirOverride) {
-    const QString dir = dirOverride.isEmpty() ? wallpaperDir() : dirOverride;
+    const QString fixture = fixtureWallpaperDir(dirOverride);
+    const QString dir = fixture.isEmpty() ? wallpaperDir() : fixture;
     return dir + QStringLiteral("/glass-") + id
            + (dark ? QStringLiteral("-dark.jpg")
                    : QStringLiteral("-light.jpg"));

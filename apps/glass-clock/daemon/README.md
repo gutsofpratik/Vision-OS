@@ -30,7 +30,9 @@ GenericDataLocation because its own AppDataLocation would differ):
   `missedDismissed[]` (the daemon merges tombstones, never resurrects).
 
 Overrides for tests/debugging: `GLASS_CLOCK_DATA_DIR`,
-`GLASS_ALARMS_FILE`, `GLASS_ALARM_SOUND`, `GLASS_ALARM_SOUND_DIR`,
+`GLASS_ALARMS_FILE`, `GLASS_ALARM_SOUND`, `GLASS_ALARM_SOUND_DIR`
+(honoured only under `GLASS_CLOCK_TEST_HARNESS=1` with a canonical
+temp path — security batch521; production ignores them),
 `GLASS_ALARMD_MISSED_WINDOW_MIN` (default 15),
 `GLASS_ALARMD_RING_SECONDS` (default 300), `GLASS_ALARMD_RTC=off`,
 `GLASS_ALARMD_WAKEALARM` (wakealarm path; temp regular file under

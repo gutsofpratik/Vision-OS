@@ -86,7 +86,8 @@ toolbar button and tile-menu entry entirely, closes the inspector
 and cancels/drops any job, live via a config-file watch. On: the
 Live Text inspector recognises the current photo with the system
 tesseract CLI, async with cancel and timeouts (10 s --list-langs,
-60 s OCR), languages from `tesseract --list-langs` at runtime
+60 s OCR; the GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS override is
+honoured only under GLASS_PHOTOS_TEST_HARNESS=1, batch531), languages from `tesseract --list-langs` at runtime
 (locale language first, then eng, plus hin/mar when their
 traineddata is installed; osd never). The photo is decoded off
 the UI thread (EXIF orientation applied, longest side capped at
