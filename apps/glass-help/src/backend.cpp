@@ -65,36 +65,80 @@ HelpBackend::HelpBackend(QObject* parent) : QObject(parent) {
             "including the unfinished parts.")),
     };
 }
+namespace {
+// Backend batch1188 (helpfold1188): batch843 tokenised on
+// whitespace only and compared each word raw, so punctuation
+// joining words defeated the match -- "voice-memos" missed
+// "Voice Memos", "english-hindi" missed the en-dash body,
+// "qt6-qml" missed "Qt6/QML", "voice_memos"/"dock/windows"
+// found nothing. Fold both sides Books-style: case-fold, NFD,
+// combining marks dropped after Latin bases only (a Hindi mark
+// is part of the word), Latin expansions, and punctuation /
+// symbols as word separators. Token semantics (every word must
+// substring-match title or body) are unchanged; a punctuation-
+// only query folds to no words and matches nothing.
+QString helpSearchKey(const QString& in) {
+    const QString decomposed =
+        in.toCaseFolded().normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (!latinBase) out += c;
+            continue;
+        }
+        if (!c.isLetterOrNumber()) {
+            if (!out.isEmpty() && !out.endsWith(QLatin1Char(' ')))
+                out += QLatin1Char(' ');
+            lastBase = 0;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break;
+        case 0x0153: out += QStringLiteral("oe"); break;
+        case 0x00df: out += QStringLiteral("ss"); break;
+        case 0x00f8: out += QLatin1Char('o'); break;
+        case 0x0111: out += QLatin1Char('d'); break;
+        case 0x0142: out += QLatin1Char('l'); break;
+        case 0x00fe: out += QStringLiteral("th"); break;
+        case 0x00f0: out += QLatin1Char('d'); break;
+        case 0x0131: out += QLatin1Char('i'); break;
+        default: out += c; break;
+        }
+    }
+    return out.trimmed();
+}
+} // namespace
 QVariantList HelpBackend::search(const QString& query) const {
     if (query.trimmed().isEmpty()) return m_topics;
-    // Backend batch843: match every word, not the whole query as
-    // one substring. "memo recording" / "dock windows" found
-    // nothing because that exact phrase appears nowhere, even
-    // though one topic contains both words. Each word keeps the
-    // old case-insensitive substring test against title or body;
-    // punctuation clinging to a word ("dock,") is trimmed so it
-    // cannot defeat the match. A query with no words at all
-    // ("!!!") still matches nothing, as before.
-    QStringList words;
-    for (QString word : query.simplified().split(QLatin1Char(' '))) {
-        while (!word.isEmpty() && !word.front().isLetterOrNumber())
-            word.remove(0, 1);
-        while (!word.isEmpty() && !word.back().isLetterOrNumber())
-            word.chop(1);
-        if (!word.isEmpty()) words << word;
-    }
+    // Backend batch843: match every word, not the whole query
+    // as one substring ("memo recording" / "dock windows").
+    // Batch1188 folds punctuation to separators first, so
+    // "voice-memos" tokenises like "voice memos".
+    const QStringList words = helpSearchKey(query).split(
+        QLatin1Char(' '), Qt::SkipEmptyParts);
     if (words.isEmpty()) return {};
     QVariantList out;
     for (const QVariant& v : m_topics) {
         const QVariantMap m = v.toMap();
-        const QString title =
-            m.value(QStringLiteral("title")).toString();
-        const QString body =
-            m.value(QStringLiteral("body")).toString();
+        const QString title = helpSearchKey(
+            m.value(QStringLiteral("title")).toString());
+        const QString body = helpSearchKey(
+            m.value(QStringLiteral("body")).toString());
         bool all = true;
         for (const QString& word : words) {
-            if (!title.contains(word, Qt::CaseInsensitive)
-                    && !body.contains(word, Qt::CaseInsensitive)) {
+            if (!title.contains(word) && !body.contains(word)) {
                 all = false;
                 break;
             }

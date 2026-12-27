@@ -17,8 +17,7 @@ import GlassCode
 GlassWindow {
     id: win
     width: 1024; height: 680; visible: true; title: qsTr("Code")
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     sidebarPaneWidth: win.sidebarWidth
     appId: "org.glassos.Code"; appName: qsTr("Code")
     glassControls: false

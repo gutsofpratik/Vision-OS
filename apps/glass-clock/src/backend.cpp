@@ -108,11 +108,31 @@ QVariantList loadList(const QString& name) {
     }
     return doc.array().toVariantList();
 }
+QByteArray serializeStore(const QVariantList& list) {
+    return QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+}
+bool storeFits(const QVariantList& list) {
+    return serializeStore(list).size() <= kMaxClockStoreBytes;
+}
 bool saveList(const QString& name, const QVariantList& list) {
+    // Backend batch1158 (clock1158): never persist a store the
+    // loader would refuse whole. readBoundedList caps each
+    // store at kMaxClockStoreBytes and moves an oversize one
+    // aside as .corrupt-*, but saveList wrote unbounded -- one
+    // pasted 5 MiB alarm label saved "successfully" and every
+    // alarm vanished on the next launch. Refuse before
+    // touching the file so the previous store stays byte-exact.
+    const QByteArray bytes = serializeStore(list);
+    if (bytes.size() > kMaxClockStoreBytes) return false;
     // Atomic replace: a crash/power loss mid-write keeps the old file.
     QSaveFile f(dataFile(name));
     if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
+    // A short write (full disk / size limit) must never rename
+    // the truncated temp over the store and report success.
+    if (f.write(bytes) != bytes.size()) {
+        f.cancelWriting();
+        return false;
+    }
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
@@ -244,7 +264,15 @@ void ClockBackend::persist() {
     const bool ok = saveList(QStringLiteral("alarms.json"), m_alarms)
                  && saveList(QStringLiteral("zones.json"), z)
                  && saveList(QStringLiteral("settings.json"), settings);
+    // Backend batch1158 (clock1158): name the size refusal
+    // honestly instead of a generic write failure.
+    const bool oversize = !storeFits(m_alarms) || !storeFits(z)
+        || !storeFits(settings);
     m_error = ok ? QString()
+        : oversize ? QStringLiteral(
+              "That change is too large to save (the clock store "
+              "is limited to 4 MB), so the previous clock data "
+              "was left unchanged. Shorten it and try again.")
                  : QStringLiteral("Could not write clock data in the app data folder.");
     publishMenuBar();
     emit changed();
@@ -642,12 +670,25 @@ void ClockBackend::saveSleepFocus(bool on) {
 void ClockBackend::addAlarm(const QString& time, const QString& label,
                             const QString& daysCsv) {
     if (!validAlarmTime(time)) return;
-    m_alarms << QVariantMap{{QStringLiteral("id"), newId()},
+    QVariantList candidate = m_alarms;
+    candidate << QVariantMap{{QStringLiteral("id"), newId()},
                             {QStringLiteral("time"), time.trimmed()},
                             {QStringLiteral("label"), label.trimmed()},
                             {QStringLiteral("enabled"), true},
                             {QStringLiteral("days"), daysCsv},
                             {QStringLiteral("armedAt"), nowIso()}};
+    // Backend batch1158 (clock1158): refuse before mutating
+    // memory or disk when the candidate store would pass the
+    // loader's 4 MiB bound (saveList is the backstop for every
+    // other mutator).
+    if (!storeFits(candidate)) {
+        m_error = QStringLiteral(
+            "That alarm is too large to save (the clock store "
+            "is limited to 4 MB). Shorten the label and try again.");
+        emit changed();
+        return;
+    }
+    m_alarms = candidate;
     persist();
 }
 void ClockBackend::editAlarm(const QString& id, const QString& time,
@@ -721,7 +762,8 @@ void ClockBackend::editAlarm(const QString& id, const QString& time,
         return;
     }
     if (!validAlarmTime(time)) return;
-    for (QVariant& v : m_alarms) {
+    QVariantList candidate = m_alarms;
+    for (QVariant& v : candidate) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
             m[QStringLiteral("time")] = time.trimmed();
@@ -733,6 +775,17 @@ void ClockBackend::editAlarm(const QString& id, const QString& time,
             break;
         }
     }
+    // Backend batch1158 (clock1158): same candidate bound as
+    // addAlarm -- an oversize edit must not poison the
+    // in-memory list so every later save keeps failing.
+    if (!storeFits(candidate)) {
+        m_error = QStringLiteral(
+            "That alarm is too large to save (the clock store "
+            "is limited to 4 MB). Shorten the label and try again.");
+        emit changed();
+        return;
+    }
+    m_alarms = candidate;
     persist();
 }
 void ClockBackend::toggleAlarm(const QString& id) {

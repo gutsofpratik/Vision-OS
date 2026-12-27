@@ -2773,7 +2773,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            anchors.verticalCenter: parent.verticalCenter
                            active: !!menuItem.modelData.submenu
                            sourceComponent: GlassUI.GlassIcon {
-                               name: win.rtl ? "chevron-left" : "chevron-right"; width: 13; height: 13
+                               name: "chevron-right"; width: 13; height: 13
                                haloColor: win.highlight === menuItem.index
                                       && menuItem.modelData.enabled !== false
                                       ? "transparent" : win.menuHalo

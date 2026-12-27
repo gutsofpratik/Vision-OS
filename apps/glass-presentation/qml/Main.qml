@@ -9,8 +9,7 @@ GlassWindow {
     width: 1024; height: 680; minimumWidth: 760; minimumHeight: 480
     visible: true
     title: qsTr("Presentation") + (win.dirty ? " •" : "")
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     // Unsaved-changes guard (Keynote grammar): close vetoes into
     // the Save/Discard/Cancel sheet instead of discarding.
     closeGuard: function() {

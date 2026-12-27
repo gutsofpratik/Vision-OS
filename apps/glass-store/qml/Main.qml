@@ -37,6 +37,17 @@ GlassWindow {
     property string currentCategory: ""
     property var detailApp: null // app shown on the detail page
     property string detailFrom: "discover" // page Back returns to
+    // batch1172: Back destination is a display name, not the raw
+    // page id ("Back: discover" tooltip).
+    readonly property string detailFromName:
+        detailFrom === "create" ? qsTr("Create")
+        : detailFrom === "work" ? qsTr("Work")
+        : detailFrom === "play" ? qsTr("Play")
+        : detailFrom === "develop" ? qsTr("Develop")
+        : detailFrom === "categories" ? qsTr("Categories")
+        : detailFrom === "updates" ? qsTr("Updates")
+        : detailFrom === "compatibility" ? qsTr("Compatibility")
+        : qsTr("Discover")
     property var compat: null
     property string leftoverText: ""
     property string pendingUninstall: ""
@@ -941,7 +952,7 @@ GlassWindow {
                 GlassNavButtons { showForward: false
                     visible: win.page === "detail"
                     canBack: win.page === "detail"
-                    backDestination: win.detailFrom
+                    backDestination: win.detailFromName
                     anchors.verticalCenter: parent.verticalCenter
                     onBack: win.closeDetail() }
                 GlassTitle { title: win.pageTitle; size: Theme.largeTitle

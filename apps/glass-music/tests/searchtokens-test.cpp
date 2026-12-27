@@ -38,8 +38,21 @@ int main(int argc, char** argv) {
         + QStringLiteral("/Abbey Road/The Beatles - Come Together.mp3");
     const QString money = music
         + QStringLiteral("/Dark Side/Pink Floyd - Money.mp3");
+    // Backend batch1173 (musicfold1173): accented artist/title/
+    // album, a curly-apostrophe album, and a Hindi title whose
+    // vowel sign is part of the word.
+    const QString cafe = music + QStringLiteral(
+        "/Renaissance/Beyonc\u00e9 - Caf\u00e9.mp3");
+    const QString joga = music + QStringLiteral(
+        "/Don\u2019t Stop/Bj\u00f6rk - J\u00f3ga.mp3");
+    const QString kitab = music + QStringLiteral(
+        "/Hindi/\u0915\u093f\u0924\u093e\u092c - "
+        "\u0915\u0939\u093e\u0928\u0940.mp3");
     CHECK(makeTrack(come));
     CHECK(makeTrack(money));
+    CHECK(makeTrack(cafe));
+    CHECK(makeTrack(joga));
+    CHECK(makeTrack(kitab));
 
     MusicBackend m;
     QElapsedTimer wait;
@@ -47,13 +60,13 @@ int main(int argc, char** argv) {
     while ((!m.libraryLoaded() || m.scanning()) && wait.elapsed() < 15000)
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     CHECK(m.libraryLoaded());
-    CHECK(m.tracks().size() == 2);
+    CHECK(m.tracks().size() == 5);
 
     // Single-word and exact-phrase behaviour is unchanged.
     CHECK(hits(m, QStringLiteral("beatles")) == 1);
     CHECK(hits(m, QStringLiteral("come together")) == 1);
     CHECK(hits(m, QStringLiteral("abbey road")) == 1);
-    CHECK(hits(m, QStringLiteral("")) == 2);
+    CHECK(hits(m, QStringLiteral("")) == 5);
     CHECK(hits(m, QStringLiteral("xyzzy")) == 0);
 
     // Batch889: every word may live in a different field, any order.
@@ -70,6 +83,26 @@ int main(int argc, char** argv) {
     CHECK(hits(m, QStringLiteral("beatles xyzzy")) == 0);
     CHECK(hits(m, QStringLiteral("beatles money")) == 0);
     CHECK(hits(m, QStringLiteral("floyd abbey")) == 0);
+
+    // Backend batch1173 (musicfold1173): search was diacritic-
+    // blind -- a keyboard query never found an accented artist,
+    // title or album, a composed query missed a decomposed
+    // spelling (and vice versa), and ASCII "don't" never found
+    // the curly-apostrophe album. Fold both sides; a Hindi
+    // vowel sign is part of the word and must not fold away,
+    // and a marks-only query matches nothing, never everything.
+    CHECK(hits(m, QStringLiteral("beyonce")) == 1);
+    CHECK(hits(m, QStringLiteral("cafe")) == 1);
+    CHECK(hits(m, QStringLiteral("beyonce cafe")) == 1);
+    CHECK(hits(m, QStringLiteral("bjork")) == 1);
+    CHECK(hits(m, QStringLiteral("joga")) == 1);
+    CHECK(hits(m, QStringLiteral("don't")) == 1);
+    CHECK(hits(m, QStringLiteral("beyonce\u0301")) == 1);
+    CHECK(hits(m, QStringLiteral("BEYONC\u00c9")) == 1);
+    CHECK(hits(m, QStringLiteral("\u0915\u0924")) == 0);
+    CHECK(hits(m, QStringLiteral(
+              "\u0915\u093f\u0924\u093e\u092c")) == 1);
+    CHECK(hits(m, QStringLiteral("\u0301")) == 0);
 
     // Favourites-only still composes with the token match.
     CHECK(hits(m, QStringLiteral("beatles abbey"), true) == 0);

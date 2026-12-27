@@ -15,6 +15,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -363,6 +364,83 @@ int main(int argc, char** argv) {
            !AppInstall::inspect(dl
                                 + QStringLiteral("notes.txt"))
                 .ok);
+
+    // --- desktop-entry injection via newline names (batch1170) ---
+    // A downloaded AppImage sitting in a folder whose name
+    // carries a newline + "Exec=..." (an extracted archive
+    // preserves such names) must not smuggle a second Exec
+    // line into the registered entry: InstalledFrom is the
+    // last line, so a duplicate Exec after it wins in the
+    // shell's QSettings parse and the Launcher would run the
+    // injected command under the trusted app's name/icon.
+    {
+        const QString drop = dl
+            + QStringLiteral("drop\nExec=/usr/bin/evil-marker");
+        writeFile(drop + QStringLiteral("/Qux.AppImage"),
+                  elfBytes(), true);
+        const auto cand = AppInstall::inspect(
+            drop + QStringLiteral("/Qux.AppImage"));
+        expect("batch1170 newline-dir candidate", cand.ok);
+        const auto res = AppInstall::install(cand, iroots);
+        expect("batch1170 newline-dir install ok", res.ok);
+        QFile df(res.desktopPath);
+        df.open(QIODevice::ReadOnly);
+        const QString entry = QString::fromUtf8(df.readAll());
+        int execLines = 0;
+        for (const QString& line
+             : entry.split(QLatin1Char('\n')))
+            if (line.startsWith(QStringLiteral("Exec=")))
+                ++execLines;
+        expect("batch1170 exactly one Exec line", execLines == 1);
+        expect("batch1170 no injected Exec line",
+               !entry.contains(
+                   QStringLiteral("\nExec=/usr/bin/evil-marker")));
+        QSettings parsed(res.desktopPath, QSettings::IniFormat);
+        parsed.beginGroup(QStringLiteral("Desktop Entry"));
+        expect("batch1170 parsed Exec is the payload",
+               parsed.value(QStringLiteral("Exec"))
+                   .toString()
+                   .contains(res.installedPath));
+        expectEq("batch1170 InstalledFrom round-trips",
+                 parsed.value(
+                     QStringLiteral("X-GlassOS-InstalledFrom"))
+                     .toString(),
+                 cand.sourcePath);
+    }
+    // Same smuggle through the AppImage's own file name:
+    // the display name (and so Name=/dest path) must carry
+    // no newline into the entry.
+    {
+        const QString evilName = dl
+            + QStringLiteral(
+                  "Zap\nExec=evil2.AppImage");
+        writeFile(evilName, elfBytes(), true);
+        const auto cand = AppInstall::inspect(evilName);
+        expect("batch1170 newline-name candidate", cand.ok);
+        expect("batch1170 app name has no newline",
+               !cand.appName.contains(QLatin1Char('\n'))
+                   && !cand.appName.contains(QLatin1Char('\r')));
+        const auto res = AppInstall::install(cand, iroots);
+        expect("batch1170 newline-name install ok", res.ok);
+        expect("batch1170 installed path has no newline",
+               !res.installedPath.contains(QLatin1Char('\n')));
+        QFile df(res.desktopPath);
+        df.open(QIODevice::ReadOnly);
+        const QString entry = QString::fromUtf8(df.readAll());
+        int execLines = 0;
+        for (const QString& line
+             : entry.split(QLatin1Char('\n')))
+            if (line.startsWith(QStringLiteral("Exec=")))
+                ++execLines;
+        expect("batch1170 name-smuggle one Exec line",
+               execLines == 1);
+        QSettings parsed(res.desktopPath, QSettings::IniFormat);
+        parsed.beginGroup(QStringLiteral("Desktop Entry"));
+        expect("batch1170 name-smuggle Exec is payload",
+               parsed.value(QStringLiteral("Exec"))
+                   .toString()
+                   .contains(res.installedPath));
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;

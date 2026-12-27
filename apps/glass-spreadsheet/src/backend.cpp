@@ -89,12 +89,33 @@ struct Grid {
                 }
                 // F8: percent postfix on any factor: =50%, =A1%, =(1+1)%.
                 double pct(double v) { while (err.isEmpty() && eat(QLatin1Char('%'))) v /= 100.0; return v; }
-                double term() {
+                // Backend batch1128: ^ was missing entirely, so
+                // =2^3 / =A1^2 / =SUM(A1:B1)^2 all read #ERR.
+                // Excel/Sheets grammar: ^ binds tighter than
+                // * / + -, unary minus binds tighter than ^
+                // (=-2^2 is 4, factor() already ate the sign),
+                // and ^ is left-associative (=2^3^2 is 64).
+                // Percent stays postfix on base and exponent
+                // (=50%^2 is 0.25, =2^50% is sqrt(2)). A
+                // non-finite power is #ERR here, not masked by
+                // a later ^0 or MIN().
+                double power() {
                     double v = pct(factor());
+                    while (err.isEmpty() && eat(QLatin1Char('^'))) {
+                        const double e = pct(factor());
+                        if (!err.isEmpty()) break;
+                        v = std::pow(v, e);
+                        if (!std::isfinite(v))
+                            err = QStringLiteral("#ERR");
+                    }
+                    return v;
+                }
+                double term() {
+                    double v = power();
                     while (err.isEmpty()) {
-                        if (eat(QLatin1Char('*'))) v *= pct(factor());
+                        if (eat(QLatin1Char('*'))) v *= power();
                         else if (eat(QLatin1Char('/'))) {
-                            double d = pct(factor());
+                            double d = power();
                             if (err.isEmpty() && d == 0) err = QStringLiteral("#DIV/0");
                             else v /= d;
                         } else break;
@@ -170,6 +191,47 @@ struct Grid {
                                             if (!g.raw[i].trimmed().isEmpty()) vals << 1;
                                         } else if (g.numeric[i]) vals << cv;
                                     }
+                            } else if ([&] {
+                                // Backend batch1198: a bare cell
+                                // reference argument follows range
+                                // semantics, not expression
+                                // semantics. Evaluated as an
+                                // expression, an empty cell counted
+                                // as numeric 0 (COUNT(C1)=1,
+                                // AVERAGE(A1,C1) halved,
+                                // COUNTA(C1)=1) and a label cell
+                                // made SUM/COUNT/COUNTA #VALUE,
+                                // while the same cells in a range
+                                // are ignored (COUNTA: counted when
+                                // non-empty). Only a reference
+                                // immediately followed by , ; or )
+                                // is bare; C1+0 stays an expression
+                                // and still counts / #VALUEs.
+                                pos = save2; err.clear();
+                                int idx = -1;
+                                if (!cellRef(idx)) return false;
+                                const int afterRef = pos;
+                                skip();
+                                if (pos >= s.size()
+                                    || (s[pos] != QLatin1Char(',')
+                                        && s[pos] != QLatin1Char(';')
+                                        && s[pos] != QLatin1Char(')'))) {
+                                    pos = save2; err.clear();
+                                    return false;
+                                }
+                                pos = afterRef;
+                                if (!err.isEmpty()) return true;
+                                QString ce;
+                                const double cv =
+                                    g.cellValue(idx, ce);
+                                if (!ce.isEmpty()) { err = ce; return true; }
+                                if (up == QStringLiteral("COUNTA")) {
+                                    if (!g.raw[idx].trimmed().isEmpty())
+                                        vals << 1;
+                                } else if (g.numeric[idx]) vals << cv;
+                                return true;
+                            }()) {
+                                if (!err.isEmpty()) return 0;
                             } else {
                                 pos = save2; err.clear();
                                 vals << expr();

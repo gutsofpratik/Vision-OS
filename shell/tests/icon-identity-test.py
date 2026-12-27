@@ -57,5 +57,18 @@ for name in list(want) + ["split-below"]:
 check("split-below != split-right artwork",
       read("assets/system-icons/mactahoe/split-below.svg") !=
       read("assets/system-icons/mactahoe/split-right.svg"))
+
+# batch1187: IconMap.js == manifest + primitives, generated in sync
+import re as _re, subprocess as _sp
+_im = read("apps/glass-ui/qml/IconMap.js")
+_pairs = dict(_re.findall(r'^\s*"([^"]+)":\s*"([^"]+)",?$', _im, _re.M))
+check("IconMap keys = manifest+export+menu",
+      set(_pairs) == set(manifest) | {"export", "menu"})
+check("IconMap values = manifest",
+      all(_pairs.get(k) == v["mactahoe_symbolic"]
+          for k, v in manifest.items()))
+check("IconMap generator --check",
+      _sp.run(["python3", "assets/system-icons/generate_icon_map.py",
+               "--check"], cwd=ROOT).returncode == 0)
 print(f"{n - len(fails)}/{n} checks passed")
 sys.exit(1 if fails else 0)

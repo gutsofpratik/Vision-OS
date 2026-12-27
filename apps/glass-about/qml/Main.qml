@@ -180,6 +180,21 @@ GlassWindow {
         var e = Object.assign({}, win.expanded)
         e[name] = !e[name]; win.expanded = e
     }
+    // batch1132 F4: expanding reveals children, collapsing clamps.
+    function revealDisclosure(catItem, discItem, expanded) {
+        var maxY = Math.max(0, treeFlick.contentHeight - treeFlick.height)
+        if (!expanded) {
+            treeFlick.contentY = Math.min(treeFlick.contentY, maxY)
+            return
+        }
+        var top = catItem.mapToItem(treeFlick.contentItem, 0, 0).y
+        var bottom = top + catItem.height
+        if (bottom > treeFlick.contentY + treeFlick.height)
+            treeFlick.contentY = Math.min(maxY,
+                bottom - treeFlick.height + 16)
+        else if (top < treeFlick.contentY)
+            treeFlick.contentY = Math.max(0, top - 8)
+    }
 
     // One tree row (category or child).
     component TreeRow: Rectangle {
@@ -188,6 +203,8 @@ GlassWindow {
         property bool selected: false
         property bool isCategory: false
         property bool isExpanded: true
+        // batch1132 F2: chevron rides disclosure progress, one clock.
+        property real expandProgress: tr.isExpanded ? 1 : 0
         // Collapsed children stay in the tree (height 0, clipped)
         // but must leave Tab order / AT focus, and a focus that
         // outlives a mouse collapse must not activate invisibly.
@@ -421,9 +438,7 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron-right"
-            rotation: tr.isExpanded ? 90 : 0
-            Behavior on rotation { NumberAnimation { duration: Theme.sidebarAnimMs
-                                                     easing.type: Easing.OutCubic } }
+            rotation: tr.expandProgress * 90
             width: 11; height: 11
             color: !tr._live ? Theme.disabledText
                  : tr.selected ? tr.selectedFg : Theme.muted
@@ -472,6 +487,11 @@ GlassWindow {
                              : qsTr("Collapsed. Right arrow expands."))
             : ""
         Accessible.selected: tr.selected
+        // batch1132 F9: real expand/collapse AT action + state.
+        Accessible.checkable: tr.isCategory
+        Accessible.checked: tr.isCategory && tr.isExpanded
+        Accessible.onToggleAction: if (tr._usable && tr.isCategory)
+                                       tr.chevronClicked()
         Accessible.onPressAction: if (tr._usable) tr.clicked()
     }
 
@@ -519,22 +539,25 @@ GlassWindow {
                         topPadding: cat.index > 0 ? 10 : 0
                         TreeRow { label: cat.modelData.name; isCategory: true
                             flick: treeFlick
+                            expandProgress: disc.progress
                             isExpanded: win.expanded[cat.modelData.key] === true
                             selected: win.catIndex === cat.index
                                       && win.childName.length === 0
                             onClicked: win.select(cat.index, "")
                             onChevronClicked: win.toggleExpand(cat.modelData.key) }
-                        GlassDisclosure {
+                        GlassDisclosure { id: disc
                                  width: parent.width
                                  expanded: win.expanded[cat.modelData.key] === true
                                  contentHeight: childCol.implicitHeight
+                                 onSettled: expanded =>
+                                     win.revealDisclosure(cat, disc, expanded)
                             Column { id: childCol
                                  width: parent.width; spacing: 1
                             Repeater { model: cat.modelData.children
                                 delegate: TreeRow { id: childRow
                                     required property var modelData
                                     flick: treeFlick
-                                    tabbable: win.expanded[cat.modelData.key] === true
+                                    tabbable: disc.interactive
                                     label: childRow.modelData.name
                                     selected: win.catIndex === cat.index
                                               && win.childName

@@ -44,7 +44,11 @@
 #include <QSet>
 #include <QUuid>
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 // tesseract (Live Text) and spd-say/espeak (audio descriptions)
@@ -183,47 +187,109 @@ PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
     });
     watchLiveTextPref();
 }
+// Security batch1180: the four config stores (favourites,
+// people -- named people/pets + tagged paths, deleted-photos,
+// photo-locations -- precise lat/lon + labels) are private.
+// Batch451 bounded the deleted/locations loads, but
+// loadFavourites/loadPeople were still bare QFile ReadOnly +
+// readAll() in the constructor: a planted FIFO (or symlink to
+// one/device) hung Photos on open forever and an oversize
+// store streamed whole into memory. Judge the opened fd
+// itself (symlink-swap-proof): regular file only, bounded
+// read (8 MiB is far above any real store); anything else
+// reads as absent/unreadable, never a hang. Mirrors Weather
+// batch1175 / Podcasts batch381.
+constexpr qint64 kMaxPhotosStoreBytes = 8 * 1024 * 1024;
+static bool readBoundedStoreFile(const QString& path,
+                                 QByteArray* out) {
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+              && st.st_size <= kMaxPhotosStoreBytes;
+    QByteArray data;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxPhotosStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (ok) *out = data;
+    return ok;
+}
+// Security batch1180: every store save used a bare QSaveFile
+// with no permissions -- stores landed default-umask 0644
+// (people/locations/favourites readable by other local
+// accounts wherever home is traversable; the other private
+// stores save 0600), a pre-existing loose store stayed loose,
+// and commit wrote through a planted symlink at the store
+// path, overwriting its target outside the config dir. Drop
+// the link first so the save lands as a regular file here
+// (the rename also replaces a FIFO entry instead of blocking
+// on it), write checked (write + flush, so a short write
+// never commits a truncated temp over the previous store),
+// and set 0600 on the open temp so the renamed store is
+// owner-only from birth.
+static bool writePrivateStore(const QString& path,
+                              const QByteArray& bytes) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
+}
 static QString favouritesFile() {
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
         + QStringLiteral("/favourites.json");
 }
 void PhotosBackend::loadFavourites() {
-    QFile f(favouritesFile());
-    if (!f.open(QIODevice::ReadOnly)) return;
-    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    QByteArray raw;
+    if (!readBoundedStoreFile(favouritesFile(), &raw)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(raw);
     for (const QJsonValue& v : doc.array()) if (v.isString()) m_favourites.append(v.toString());
 }
 bool PhotosBackend::saveFavourites() {
-    QDir().mkpath(QFileInfo(favouritesFile()).absolutePath());
-    QSaveFile f(favouritesFile());
-    if (!f.open(QIODevice::WriteOnly)) return false;
     QJsonArray arr; for (const QString& p : m_favourites) arr.append(p);
-    QByteArray bytes = QJsonDocument(arr).toJson();
-    return f.write(bytes) == bytes.size() && f.commit();
+    return writePrivateStore(favouritesFile(),
+                             QJsonDocument(arr).toJson());
 }
 static QString peopleFile() {
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
         + QStringLiteral("/people.json");
 }
 void PhotosBackend::loadPeople() {
-    QFile f(peopleFile());
-    if (!f.exists()) return;
-    if (!f.open(QIODevice::ReadOnly)) {
+    if (!QFileInfo::exists(peopleFile())) return;
+    QByteArray raw;
+    if (!readBoundedStoreFile(peopleFile(), &raw)) {
         m_peopleUnreadable = true;
         return;
     }
     bool ok = false;
-    m_people = GlassPeople::parsePeople(f.readAll(), &ok);
+    m_people = GlassPeople::parsePeople(raw, &ok);
     // A file that is not people data is never overwritten blind:
     // mutations refuse until the user fixes/removes it.
     m_peopleUnreadable = !ok;
 }
 bool PhotosBackend::savePeople() {
-    QDir().mkpath(QFileInfo(peopleFile()).absolutePath());
-    QSaveFile f(peopleFile());
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    const QByteArray bytes = GlassPeople::serializePeople(m_people);
-    return f.write(bytes) == bytes.size() && f.commit();
+    return writePrivateStore(
+        peopleFile(), GlassPeople::serializePeople(m_people));
 }
 // Card data against the live library (src/people.* summarize):
 // tags pointing outside the library count as missing, never as
@@ -1908,32 +1974,15 @@ static QString tombstonesFile() {
                QStandardPaths::AppConfigLocation)
         + QStringLiteral("/deleted-photos.json");
 }
-// Security batch451: both stores load in the constructor, so a
-// planted FIFO/device symlink at either path hung Photos on
-// open and a huge store streamed whole via readAll(). Regular
-// files only, bounded read (8 MiB is far above 10k real
-// entries); anything else loads as empty, never a hang.
-static QByteArray readBoundedStoreFile(const QString& path) {
-    constexpr qint64 kMaxStoreBytes = 8 * 1024 * 1024;
-    const QFileInfo info(path);
-    if (!info.isFile() || info.size() > kMaxStoreBytes)
-        return {};
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    const QByteArray data = f.read(kMaxStoreBytes + 1);
-    return data.size() > kMaxStoreBytes ? QByteArray() : data;
-}
 void PhotosBackend::loadTombstones() {
-    m_tombstones = GlassAutoLibrary::parseTombstones(
-        readBoundedStoreFile(tombstonesFile()));
+    QByteArray raw;
+    readBoundedStoreFile(tombstonesFile(), &raw);
+    m_tombstones = GlassAutoLibrary::parseTombstones(raw);
 }
 bool PhotosBackend::saveTombstones() {
-    QDir().mkpath(QFileInfo(tombstonesFile()).absolutePath());
-    QSaveFile f(tombstonesFile());
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    const QByteArray bytes =
-        GlassAutoLibrary::serializeTombstones(m_tombstones);
-    return f.write(bytes) == bytes.size() && f.commit();
+    return writePrivateStore(
+        tombstonesFile(),
+        GlassAutoLibrary::serializeTombstones(m_tombstones));
 }
 void PhotosBackend::recordDeleted(const QString& path, bool withHash) {
     const QFileInfo info(path);
@@ -1956,16 +2005,14 @@ static QString userLocationsFile() {
         + QStringLiteral("/photo-locations.json");
 }
 void PhotosBackend::loadUserLocations() {
-    m_userLocations = GlassAutoLibrary::parseUserLocations(
-        readBoundedStoreFile(userLocationsFile()));
+    QByteArray raw;
+    readBoundedStoreFile(userLocationsFile(), &raw);
+    m_userLocations = GlassAutoLibrary::parseUserLocations(raw);
 }
 bool PhotosBackend::saveUserLocations() {
-    QDir().mkpath(QFileInfo(userLocationsFile()).absolutePath());
-    QSaveFile f(userLocationsFile());
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    const QByteArray bytes =
-        GlassAutoLibrary::serializeUserLocations(m_userLocations);
-    return f.write(bytes) == bytes.size() && f.commit();
+    return writePrivateStore(
+        userLocationsFile(),
+        GlassAutoLibrary::serializeUserLocations(m_userLocations));
 }
 QVariantMap PhotosBackend::photoLocation(const QString& path) const {
     const auto it = m_userLocations.constFind(path);

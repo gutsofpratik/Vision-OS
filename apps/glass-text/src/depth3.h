@@ -59,14 +59,26 @@ inline QString smartTitle(const QString& in) {
         QStringLiteral("with"), QStringLiteral("as"),
         QStringLiteral("from"), QStringLiteral("over")};
     // Word spans (letters with internal apostrophes).
+    // Backend batch1133: the curly apostrophe U+2019 is just as
+    // word-internal as ASCII ' ("don’t" was split and came back
+    // "Don’T"), and combining/spacing marks belong to the letter
+    // before them ("cafe\u0301x" restarted at the x).
     struct Span { int start, end; };
     QList<Span> words;
+    auto isMark = [](QChar c) {
+        const QChar::Category cat = c.category();
+        return cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing;
+    };
     for (int i = 0; i < in.size();) {
         if (!in[i].isLetter()) { i++; continue; }
         int j = i;
         while (j < in.size()
-               && (in[j].isLetter()
-                   || (in[j] == QLatin1Char('\'') && j + 1 < in.size()
+               && (in[j].isLetter() || isMark(in[j])
+                   || ((in[j] == QLatin1Char('\'')
+                        || in[j].unicode() == 0x2019)
+                       && j + 1 < in.size()
                        && in[j + 1].isLetter())))
             j++;
         words.append({i, j});

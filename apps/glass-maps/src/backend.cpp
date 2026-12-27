@@ -87,6 +87,31 @@ bool openUrlTrustedHandler(const QUrl& url) {
     proc.setProcessEnvironment(env);
     return proc.startDetached();
 }
+
+// Backend batch1138: load() caps the stored list at 10,000
+// pins and refuses a pins.json past 4 MiB whole, but
+// addPin()/updatePin() had no intake bound -- the 10,001st
+// pin reported success and vanished on the next launch, and
+// one pasted multi-megabyte name/note saved "successfully"
+// into a store the loader then refused whole, taking every
+// existing pin with it. One shared bound, judged on the
+// candidate list at intake: never persist a store the loader
+// would refuse. Serialise compact (the indented form could
+// also expand a near-bound store past the bound on re-save).
+constexpr qint64 kMaxPinsBytes = 4 * 1024 * 1024;
+constexpr int kMaxStoredPins = 10000;
+QByteArray serializePins(const QVariantList& pins) {
+    QJsonArray arr;
+    for (const QVariant& v : pins) {
+        const QVariantMap p = v.toMap();
+        arr << QJsonObject{
+            {QStringLiteral("name"), p.value(QStringLiteral("name")).toString()},
+            {QStringLiteral("lat"), p.value(QStringLiteral("lat")).toDouble()},
+            {QStringLiteral("lon"), p.value(QStringLiteral("lon")).toDouble()},
+            {QStringLiteral("note"), p.value(QStringLiteral("note")).toString()}};
+    }
+    return QJsonDocument(arr).toJson(QJsonDocument::Compact);
+}
 } // namespace
 
 MapsBackend::MapsBackend(QObject* parent) : QObject(parent) { load(); }
@@ -112,9 +137,8 @@ void MapsBackend::load() {
     // name, finite in-range JSON-number coordinates. A
     // wrong-typed note loads empty (same as absent), pin kept.
     // The sidebar Repeater instantiates every pin, so the
-    // stored list is capped like other stored lists.
-    constexpr qint64 kMaxPinsBytes = 4 * 1024 * 1024;
-    constexpr int kMaxStoredPins = 10000;
+    // stored list is capped like other stored lists
+    // (kMaxPinsBytes/kMaxStoredPins, batch1138).
     const QString path = storePath();
     if (!QFileInfo(path).isFile()) return; // first run / not regular
     QFile f(path);
@@ -149,18 +173,9 @@ void MapsBackend::load() {
 }
 
 void MapsBackend::save() const {
-    QJsonArray arr;
-    for (const QVariant& v : m_pins) {
-        QVariantMap p = v.toMap();
-        arr << QJsonObject{
-            {QStringLiteral("name"), p.value(QStringLiteral("name")).toString()},
-            {QStringLiteral("lat"), p.value(QStringLiteral("lat")).toDouble()},
-            {QStringLiteral("lon"), p.value(QStringLiteral("lon")).toDouble()},
-            {QStringLiteral("note"), p.value(QStringLiteral("note")).toString()}};
-    }
     QFile f(storePath());
     if (f.open(QIODevice::WriteOnly))
-        f.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+        f.write(serializePins(m_pins));
 }
 
 bool MapsBackend::validate(const QString& name, double lat, double lon) {
@@ -183,10 +198,26 @@ bool MapsBackend::validate(const QString& name, double lat, double lon) {
 bool MapsBackend::addPin(const QString& name, double lat, double lon,
                          const QString& note) {
     if (!validate(name, lat, lon)) return false;
-    m_pins << QVariantMap{{QStringLiteral("name"), name.trimmed()},
-                          {QStringLiteral("lat"), lat},
-                          {QStringLiteral("lon"), lon},
-                          {QStringLiteral("note"), note.trimmed()}};
+    // Batch1138 intake bound (see serializePins): a full list
+    // or a candidate store past the loader's byte bound is
+    // refused whole, existing pins untouched.
+    if (m_pins.size() >= kMaxStoredPins) {
+        m_error = QStringLiteral("Your pin list is full.");
+        emit changed();
+        return false;
+    }
+    QVariantList candidate = m_pins;
+    candidate << QVariantMap{{QStringLiteral("name"), name.trimmed()},
+                             {QStringLiteral("lat"), lat},
+                             {QStringLiteral("lon"), lon},
+                             {QStringLiteral("note"), note.trimmed()}};
+    if (serializePins(candidate).size() > kMaxPinsBytes) {
+        m_error = QStringLiteral(
+            "That pin name or note is too long to save.");
+        emit changed();
+        return false;
+    }
+    m_pins = candidate;
     save();
     emit changed();
     return true;
@@ -196,10 +227,18 @@ bool MapsBackend::updatePin(int index, const QString& name, double lat,
                             double lon, const QString& note) {
     if (index < 0 || index >= m_pins.size()) return false;
     if (!validate(name, lat, lon)) return false;
-    m_pins[index] = QVariantMap{{QStringLiteral("name"), name.trimmed()},
-                                {QStringLiteral("lat"), lat},
-                                {QStringLiteral("lon"), lon},
-                                {QStringLiteral("note"), note.trimmed()}};
+    QVariantList candidate = m_pins;
+    candidate[index] = QVariantMap{{QStringLiteral("name"), name.trimmed()},
+                                   {QStringLiteral("lat"), lat},
+                                   {QStringLiteral("lon"), lon},
+                                   {QStringLiteral("note"), note.trimmed()}};
+    if (serializePins(candidate).size() > kMaxPinsBytes) {
+        m_error = QStringLiteral(
+            "That pin name or note is too long to save.");
+        emit changed();
+        return false;
+    }
+    m_pins = candidate;
     save();
     emit changed();
     return true;

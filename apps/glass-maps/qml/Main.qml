@@ -6,8 +6,7 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Maps")
     // Material law (batch612 F5): content pure white / pure dark.
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     // F4: live-bind Prefs like fixed apps, not a one-time copy, so a
     // Settings appearance flip repaints an open Maps window.
     function applyPrefs() {
@@ -267,6 +266,7 @@ GlassWindow {
             GlassTextField { id: searchField
                              width: win.narrow
                                  ? Math.max(110, win.width - 260) : 240
+                             search: true; clearButton: true; label: qsTr("Search a place")
                              placeholder: qsTr("Search a place in OpenStreetMap")
                              onAccepted: win.submitSearch() }
             GlassButton { label: win.narrow ? qsTr("Search")

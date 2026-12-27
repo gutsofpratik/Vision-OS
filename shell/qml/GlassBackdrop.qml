@@ -160,7 +160,7 @@ Item {
     // per instance); any >1px move restores the 100 ms tick.
     property bool _plateSlow: false
     Timer { id: plateTimer
-            interval: root._plateSlow ? 1000 : 100; repeat: true
+            interval: root._plateSlow ? 1000 : 33; repeat: true
             running: root.canvasEnabled && root.surface !== ""
                      && root.visible && root.winVisible
             onTriggered: {
@@ -171,8 +171,12 @@ Item {
                     root.lastPlateX = px; root.lastPlateY = py
                     root._plateSettleTicks = 0
                     root._plateSlow = false
-                    root.schedule()
-                } else if (++root._plateSettleTicks >= 20) {
+                    // Batch1122 F9: movement repaints directly
+                    // (cap-gated in repaint, debounce lands the
+                    // settled sample) -- schedule()+debounce
+                    // trailed press/drag/panel springs.
+                    root.repaint()
+                } else if (++root._plateSettleTicks >= 60) {
                     root._plateSlow = true } } }
     function rearmPlateTimer() {
         root._plateSettleTicks = 0
@@ -454,11 +458,15 @@ Item {
     property real lastSchedW: -1
     property real lastSchedH: -1
     function scheduleJump() {
-        var jump = Math.abs(root.plateX - root.lastSchedX) > 8
-            || Math.abs(root.plateY - root.lastSchedY) > 8
+        // Batch1122 F9: surface mode never sets plateX/Y --
+        // jump test read 0 forever, position jumps debounced.
+        root.refreshPlate()
+        var jump = Math.abs(root.effPlateX - root.lastSchedX) > 8
+            || Math.abs(root.effPlateY - root.lastSchedY) > 8
             || Math.abs(root.width - root.lastSchedW) > 8
             || Math.abs(root.height - root.lastSchedH) > 8
-        root.lastSchedX = root.plateX; root.lastSchedY = root.plateY
+        root.lastSchedX = root.effPlateX
+        root.lastSchedY = root.effPlateY
         root.lastSchedW = root.width; root.lastSchedH = root.height
         // VM cheap: magnification/panel springs resize the
         // plate every frame; immediate repaint per jump
@@ -556,7 +564,7 @@ Item {
     // Debounced: auto-hide slide / resize springs move the
     // plate every frame; the blurred copy riding along for
     // Theme.backdropDebounceMs is invisible, per-frame is not.
-    Timer { id: debounce; interval: root.vmCheap ? 320
+    Timer { id: debounce; interval: root.vmCheap ? 160
                                      : Theme.backdropDebounceMs
             onTriggered: root.repaint() }
     function schedule() { if (!root.ready) return
@@ -618,7 +626,7 @@ Item {
         // (painted=false) is never capped.
         if (root.painted
                 && Date.now() - root.paintStartedMs
-                   < (root.vmCheap ? 400 : 200)) {
+                   < (root.vmCheap ? 200 : 100)) {
             debounce.restart(); return }
         root.pendingPaintKey = key
         root.paintInFlight = true

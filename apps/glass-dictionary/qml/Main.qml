@@ -19,8 +19,7 @@ import GlassDictionary
 GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Dictionary")
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     sidebarPaneWidth: Math.round(win.sideWidth)
     readonly property real sideWidth: win.width >= 760 ? 360
         : Math.max(72, Math.min(360, win.width * 0.38))

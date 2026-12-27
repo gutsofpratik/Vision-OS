@@ -1396,7 +1396,7 @@ GlassWindow {
                         GlassPanel { width: (parent.width - 12) / 2; height: paneRow.height
                                      radius: Theme.radiusCard
                                      color: Theme.glass
-                                     border.width: 1; border.color: Theme.hairline
+                                     border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                             Column { id: sourceCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
                                 Row { width: parent.width; spacing: 8
@@ -1615,7 +1615,7 @@ GlassWindow {
                                      height: paneRow.height
                                      radius: Theme.radiusCard
                                      color: Theme.glass
-                                     border.width: 1; border.color: Theme.hairline
+                                     border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                             Column { id: targetCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
                                 Row { width: parent.width; spacing: 8
@@ -2350,7 +2350,7 @@ GlassWindow {
                     // the bundled dictionary everywhere.
                     Column { width: parent.width; spacing: 8
                              visible: win.section === "dictionary"
-                        SectionLabel { text: qsTr("My glossary (%1)")
+                        SectionLabel { live: true; text: qsTr("My glossary (%1)")
                                            .arg(Translator.glossaryCount) }
                         Flow { width: parent.width; spacing: 8
                                layoutDirection: Qt.application.layoutDirection

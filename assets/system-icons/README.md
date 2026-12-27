@@ -8,7 +8,7 @@ it will not suit").
   `assets/icon-theme-src/aliases.tsv`.
 - System glyphs — sidebar, menu bar, Control Centre, Settings,
   toolbars, dialogs, notifications, status: **MacTahoe symbolic**
-  subset vendored in `mactahoe/` (171 Vision names, one SVG each,
+  subset vendored in `mactahoe/` (172 Vision names, one SVG each,
   placeholder-white fill tinted at runtime by GlassIcon/IconTint).
   `manifest.json` maps every Vision name to its MacTahoe symbolic
   glyph. Unknown name = loud magenta `?`, never a quiet ring.
@@ -18,5 +18,9 @@ it will not suit").
   icon family.
 - Honest style note: MacTahoe symbolic glyphs are 16px GNOME-register
   outlines, thinner than Tahoe's solid system symbols. Coverage is
-  complete (171/171 mapped, zero missing); the register difference
+  complete (172/172 mapped, zero missing); the register difference
   is a known gap, not hidden.
+
+- `IconMap.js` is generated from `manifest.json` by
+  `generate_icon_map.py` (batch1187); never hand-edit it, and
+  never reintroduce the legacy 58-icon generator/svg set.

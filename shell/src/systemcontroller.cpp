@@ -3361,28 +3361,35 @@ static qint64 monoNowMs(){
     return (qint64)ts.tv_sec*1000+ts.tv_nsec/1000000;
 }
 void SystemController::reloadIdleAutolock(){
-    // User config wins; the shipped /etc/xdg file (Autolock=
-    // false, kscreenlocker disabled) is the fallback so a fresh
-    // install does not autolock until the user turns the
-    // Settings row on. Neither file: the Settings defaults
-    // (on, 5 minutes, no grace).
+    // Security batch1135: cascade PER KEY (user, then shipped
+    // /etc/xdg Autolock=false, then Settings defaults on /
+    // 5 minutes / no grace). Picking one whole file meant a
+    // partial user file (setting only Require password)
+    // dropped the shipped false and the shell autolocked
+    // after 5 minutes the user never enabled.
     const QString cfg=qEnvironmentVariable("XDG_CONFIG_HOME");
     const QString userPath=(cfg.isEmpty()
         ? QDir::homePath()+QStringLiteral("/.config") : cfg)
         +QStringLiteral("/kscreenlockerrc");
-    const QString path=QFileInfo::exists(userPath) ? userPath
-        : QStringLiteral("/etc/xdg/kscreenlockerrc");
-    QSettings locker(path,QSettings::IniFormat);
+    QSettings userLocker(userPath,QSettings::IniFormat);
+    QSettings etcLocker(QStringLiteral("/etc/xdg/kscreenlockerrc"),
+                        QSettings::IniFormat);
+    auto lockerValue=[&](const QString& key,
+                         const QVariant& fallback){
+        return userLocker.contains(key) ? userLocker.value(key)
+            : etcLocker.contains(key) ? etcLocker.value(key)
+                                      : fallback;
+    };
     auto truthy=[](const QVariant& v,bool fallback){
         if(!v.isValid()) return fallback;
         const QString s=v.toString().trimmed().toLower();
         return s==QStringLiteral("true")||s==QStringLiteral("1");
     };
-    const bool on=truthy(locker.value(
-        QStringLiteral("Daemon/Autolock")),true);
-    const int timeout=locker.value(
+    const bool on=truthy(lockerValue(
+        QStringLiteral("Daemon/Autolock"),true),true);
+    const int timeout=lockerValue(
         QStringLiteral("Daemon/Timeout"),5).toInt();
-    const int grace=locker.value(
+    const int grace=lockerValue(
         QStringLiteral("Daemon/LockGrace"),0).toInt();
     const bool wasOn=m_idleAutolockOn;
     m_idleAutolockOn=on&&timeout>0;
@@ -3552,16 +3559,27 @@ void SystemController::onPrepareForSleep(bool sleeping){
                    acquireSleepInhibitor(); return; }
     m_sleepPreparing=true;
     // Settings > Lock Screen > Require password writes
-    // ~/.config/kscreenlockerrc [Daemon] LockOnResume (absent =
-    // on, matching the Settings read default). LockGrace is the
-    // post-saver window and does not apply to a sleep the user
-    // already chose: resume must ask immediately.
-    QSettings locker(QDir::homePath()
-        +QStringLiteral("/.config/kscreenlockerrc"),
+    // kscreenlockerrc [Daemon] LockOnResume. Security
+    // batch1135: cascade per key like Settings (user under
+    // XDG_CONFIG_HOME, then shipped /etc/xdg
+    // LockOnResume=false, then on) -- reading only the user
+    // file defaulted true, so a fresh install whose Settings
+    // row read Never still demanded a password on resume.
+    // LockGrace is the post-saver window and does not apply
+    // to a sleep the user already chose: resume asks at once.
+    const QString cfg=qEnvironmentVariable("XDG_CONFIG_HOME");
+    QSettings userLocker((cfg.isEmpty()
+        ? QDir::homePath()+QStringLiteral("/.config") : cfg)
+        +QStringLiteral("/kscreenlockerrc"),
         QSettings::IniFormat);
-    const QString v=locker.value(
-        QStringLiteral("Daemon/LockOnResume"),
-        QStringLiteral("true")).toString().toLower();
+    QSettings etcLocker(QStringLiteral("/etc/xdg/kscreenlockerrc"),
+                        QSettings::IniFormat);
+    const QString key=QStringLiteral("Daemon/LockOnResume");
+    const QString v=(userLocker.contains(key)
+            ? userLocker.value(key)
+            : etcLocker.contains(key) ? etcLocker.value(key)
+                                      : QStringLiteral("true"))
+        .toString().trimmed().toLower();
     if(v==QStringLiteral("true")||v==QStringLiteral("1"))
         emit lockRequested();
     // Lock surface raised (or not required): drop the delay

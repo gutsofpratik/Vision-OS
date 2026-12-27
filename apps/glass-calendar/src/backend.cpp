@@ -2188,8 +2188,20 @@ QVariantMap componentToMap(const ICal::Component& comp,
     for (const ICal::Property& p : comp.props) {
         if (managedProps().contains(p.name)) continue;
         QString line = p.name;
-        for (auto it = p.params.constBegin(); it != p.params.constEnd(); ++it)
-            line += QLatin1Char(';') + it.key() + QLatin1Char('=') + it.value();
+        for (auto it = p.params.constBegin(); it != p.params.constEnd(); ++it) {
+            // Backend batch1148 (extra1148): quote param values
+            // holding ':'/';'/',' exactly as ICal::propertyLine
+            // does. splitLine stripped the quotes on parse, so
+            // rebuilding unquoted (ALTREP=cid:p1@x, CN=Doe; Jo)
+            // made mapToComponent split inside the value and
+            // corrupt the property on re-export/sync.
+            QString v = it.value();
+            if (v.contains(QLatin1Char(':'))
+                || v.contains(QLatin1Char(';'))
+                || v.contains(QLatin1Char(',')))
+                v = QLatin1Char('"') + v + QLatin1Char('"');
+            line += QLatin1Char(';') + it.key() + QLatin1Char('=') + v;
+        }
         extra << line + QLatin1Char(':') + p.value;
     }
     m[QStringLiteral("extraProps")] = extra;
@@ -2327,14 +2339,33 @@ ICal::Component mapToComponent(const QVariantMap& m) {
             else if (line[i] == QLatin1Char(':') && !inQuotes) { colon = i; break; }
         }
         if (colon <= 0) continue;
-        const QStringList head = line.left(colon).split(QLatin1Char(';'));
+        // Backend batch1148 (extra1148): split the head on ';'
+        // outside quotes and strip the quotes again, mirroring
+        // ICal::splitLine -- a quoted CN="Doe; Jo" is one param,
+        // and keeping its quotes would make propertyLine wrap
+        // it a second time.
+        QStringList head;
+        QString cur;
+        bool headQuotes = false;
+        for (const QChar c : line.left(colon)) {
+            if (c == QLatin1Char('"')) { headQuotes = !headQuotes; cur += c; }
+            else if (c == QLatin1Char(';') && !headQuotes) {
+                head << cur; cur.clear();
+            } else cur += c;
+        }
+        head << cur;
         ICal::Property p;
         p.name = head.first().toUpper();
         if (managedProps().contains(p.name)) continue;
         for (int i = 1; i < head.size(); ++i) {
             const int eq = head[i].indexOf(QLatin1Char('='));
-            if (eq > 0)
-                p.params[head[i].left(eq).toUpper()] = head[i].mid(eq + 1);
+            if (eq > 0) {
+                QString v = head[i].mid(eq + 1).trimmed();
+                if (v.size() >= 2 && v.startsWith(QLatin1Char('"'))
+                    && v.endsWith(QLatin1Char('"')))
+                    v = v.mid(1, v.size() - 2);
+                p.params[head[i].left(eq).trimmed().toUpper()] = v;
+            }
         }
         p.value = line.mid(colon + 1);
         comp.props.append(p);

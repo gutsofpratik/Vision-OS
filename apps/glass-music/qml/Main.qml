@@ -2985,7 +2985,7 @@ GlassWindow {
                         : Math.min(705, parent.width - sidebar.width - 32)
         Behavior on width { NumberAnimation { duration: Theme.springMs
                                               easing.type: Easing.OutCubic } }
-        height: 51; radius: 26; color: Theme.glassStrong; z: 10
+        height: 51; radius: 26; color: Theme.panelGlass; z: 10
         Row { id: transportRow
               anchors.left: parent.left; anchors.leftMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4

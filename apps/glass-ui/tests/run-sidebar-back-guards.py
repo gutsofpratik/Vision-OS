@@ -38,7 +38,7 @@ has("apps/glass-ui/qml/GlassNavButtons.qml", "showForward", "single-back mode")
 has("apps/glass-ui/qml/Theme.qml", "disabledGlyph", "pale disabled chevron")
 has("apps/glass-ui/qml/GlassIconButton.qml", "Theme.disabledGlyph", "uses pale glyph")
 has("apps/glass-ui/qml/GlassIconButton.qml", "glyphSize", "small-hit glyph override")
-has("apps/glass-ui/qml/GlassIconButton.qml", "area.pressed ? Theme.sidebarSelectionHover",
+has("apps/glass-ui/qml/GlassIconButton.qml", "_pressedVisual ? Theme.sidebarSelectionHover",
     "pressed pill")
 
 # Sidebar toggle adoption: one shared component, fixed x=78 cluster.

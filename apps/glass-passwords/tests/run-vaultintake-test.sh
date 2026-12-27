@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build + run the Passwords vault-intake harness (batch758).
-# Needs Qt6 Core/Qml dev files (pkg-config) and moc.
+# Needs Qt6 Core/Qml/Gui dev files (pkg-config) and moc.
 # XDG dirs are throwaway.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -13,7 +13,7 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$here/vaultintake-test.cpp" "$app/src/backend.cpp" \
     "$app/src/totp.cpp" "$work/moc_backend.cpp" \
-    $(pkg-config --cflags --libs Qt6Core Qt6Qml) \
+    $(pkg-config --cflags --libs Qt6Core Qt6Qml Qt6Gui) \
     -o "$work/vaultintake-test"
 XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     timeout 30 "$work/vaultintake-test"

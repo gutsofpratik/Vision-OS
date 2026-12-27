@@ -87,10 +87,22 @@ inline QString titleCase(const QString& s) {
             wordStart = false;
         } else {
             out += c;
-            // Apostrophes keep the word going ("don't" stays
-            // "Don't", never "Don'T").
-            if (c != QLatin1Char('\''))
+            // Backend batch1133: apostrophes keep the word going
+            // ("don't" stays "Don't", never "Don'T") -- including
+            // the curly U+2019 every word processor writes, which
+            // split "don’t" into "Don’T". A combining/spacing
+            // mark belongs to the letter before it, so it never
+            // restarts the word ("cafe\u0301x", Devanagari vowel
+            // signs).
+            const QChar::Category cat = c.category();
+            if (cat == QChar::Mark_NonSpacing
+                || cat == QChar::Mark_SpacingCombining
+                || cat == QChar::Mark_Enclosing) {
+                // wordStart unchanged: mark joins its base letter
+            } else if (c != QLatin1Char('\'')
+                       && c.unicode() != 0x2019) {
                 wordStart = !c.isNumber();
+            }
         }
     }
     return out;

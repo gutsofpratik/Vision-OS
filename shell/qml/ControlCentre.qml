@@ -482,6 +482,19 @@ Window {
     // inner rim, specular top arc fading before the corners,
     // bottom shade line -- light from above, never a closed
     // bright ring. Flat under Reduce Transparency.
+    // Batch1122 (Testing1119 F1-F10, rebased on the Dec 26
+    // fake-rim removal: no painted sheen/arc returns):
+    // hover steps the veil HERE (host colour sits under the
+    // opaque backdrop, so host-side hover was buried on
+    // default-veil pills); solid gate is RT||IC
+    // (win.ccSolid), flat like RT; dim fades the veil only,
+    // backdrop stays opaque; finish insets 1px inside the
+    // host border so the hairline (Light bottom definition)
+    // and keyboard focus ring read continuous; radius
+    // clamped inside the curve at any size; veil
+    // cross-fades with host colours on appearance flips;
+    // overGlass composites the pill veil beneath (badge /
+    // disc overlap is double glass, not a wallpaper hole).
     component CcGlass: Item {
         id: ccg
         property int radius: 21
@@ -494,18 +507,48 @@ Window {
         // backdrop:false for opaque fills (blue on-discs).
         property color veil: win.ccGlass
         property bool backdrop: true
+        property bool hovered: false
+        property real dim: 1.0
+        property bool overGlass: false
+        readonly property real effStrength:
+            Math.max(0, Math.min(1, ccg.strength))
+        readonly property real effDim:
+            Math.max(0, Math.min(1, ccg.dim))
+        readonly property real r: Math.max(0,
+            Math.min(ccg.radius, width / 2, height / 2))
+        readonly property color baseVeil: ccg.hovered
+            ? win.ccGlassHover : ccg.veil
+        // Over another pill the sampled wallpaper lacks the
+        // pill veil beneath: composite it (double veil) so
+        // the overlap keeps the underlying tint.
+        readonly property color effVeil: {
+            var base = ccg.baseVeil
+            var a = ccg.overGlass
+                ? 1 - (1 - base.a) * (1 - win.ccGlass.a)
+                : base.a
+            return Qt.rgba(base.r, base.g, base.b,
+                           a * ccg.effDim)
+        }
         GlassBackdrop { anchors.fill: parent
-            visible: ccg.backdrop && !Theme.reduceTransparency
+            anchors.margins: 1
+            visible: ccg.backdrop && !win.ccSolid
             surface: "controlcentre"; anchorKind: "top-right"
-            radius: ccg.radius
-            blurSigma: Theme.ccBlurSigma; bezel: Theme.ccBezel
+            radius: Math.max(0, ccg.r - 1)
+            blurSigma: Theme.ccBlurSigma
+                * (ccg.overGlass ? 1.4 : 1.0)
+                * (0.7 + 0.3 * ccg.effStrength)
+            bezel: Theme.ccBezel
             rimShift: Theme.ccRimShift
             rimExponent: Theme.ccRimCurve
             rimSharp: Theme.ccRimSharp; smoothBlur: true
             saturation: Theme.ccSaturation }
-        Rectangle { anchors.fill: parent; radius: ccg.radius
-            visible: ccg.backdrop && !Theme.reduceTransparency
-            color: ccg.veil }
+        Rectangle { anchors.fill: parent
+            anchors.margins: 1
+            radius: Math.max(0, ccg.r - 1)
+            visible: ccg.backdrop && !win.ccSolid
+            color: ccg.effVeil
+            Behavior on color { ColorAnimation {
+                duration: Theme.fadeMs } } }
         // Dec 26: no painted sheen/specular arc (fake rim);
         // pill = backdrop displacement + veil + hairline.
     }
@@ -718,7 +761,7 @@ Window {
             border.width: Theme.increaseContrast ? 2
                           : Theme.focusBorderWidth }
         CcGlass { anchors.fill: parent; radius: 11; strength: 0.7
-                  veil: minusBadge.color }
+                  veil: minusBadge.color; overGlass: true }
         // Batch60: badge floats half off the pill over raw
         // wallpaper; unhaloed white minus washed invisible
         // Dark over mint/lavender (same-wallpaper harness,
@@ -1192,7 +1235,8 @@ Window {
         }
         CcPieceShadow { hostHeight: tile.height
             hostRadius: tile.radius }
-        CcGlass { anchors.fill: parent; radius: tile.radius }
+        CcGlass { anchors.fill: parent; radius: tile.radius
+                  hovered: tileArea.containsMouse }
         Rectangle { id: circle; width: 39; height: 39; radius: 20
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -1211,7 +1255,7 @@ Window {
                                              : Theme.fadeMs } }
             CcGlass { anchors.fill: parent; radius: 20
                 strength: 0.8
-                veil: circle.color
+                veil: circle.color; overGlass: true
                 backdrop: !(tile.on && tile.available) }
             Rectangle { visible: !tile.on && tile.slash
                 anchors.centerIn: parent; width: 24; height: 2
@@ -1269,12 +1313,11 @@ Window {
             Behavior on opacity { NumberAnimation {
                 duration: Theme.reduceMotion ? 0
                                              : Theme.fadeMs } } }
-        GlassUI.GlassIcon { name: win.rtl ? "chevron-left" : "chevron-right"
+        GlassUI.GlassIcon { name: "chevron-right"
             width: 14; height: 14
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             haloColor: win.ccHalo
-            rotation: tile.rtl ? 180 : 0
             color: arrowArea.containsMouse || arrowBtn.activeFocus
                    || arrowArea.pressed
                    ? win.ccInk : win.ccMuted
@@ -1437,7 +1480,8 @@ Window {
         Keys.onEnterPressed: drow.clicked()
         CcPieceShadow { hostHeight: drow.height
             hostRadius: drow.radius }
-        CcGlass { anchors.fill: parent; radius: drow.radius }
+        CcGlass { anchors.fill: parent; radius: drow.radius
+                  hovered: drowArea.containsMouse }
         Rectangle { width: 34; height: 34; radius: 17
             anchors.left: parent.left; anchors.leftMargin: 9
             anchors.verticalCenter: parent.verticalCenter
@@ -1644,6 +1688,8 @@ Window {
                             width: parent.width
                             height: 132
                             radius: 27; color: win.ccGlass
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
                             border.color: nowPlaying.activeFocus
                                 ? Theme.focusRing : win.ccBorder
                             border.width: nowPlaying.activeFocus ? 1 : 1
@@ -1903,6 +1949,8 @@ Window {
                         visible: win.isShown("display")
                         property bool glassPill: true
                         radius: 21; color: win.ccGlass
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
                         border.color: win.ccBorder; border.width: 1
                         opacity: win.stages[2]
                         transform: Translate { y: (1 - win.stages[2]) * 12 }
@@ -1929,7 +1977,7 @@ Window {
                             Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 12
                                 color: "transparent"; visible: displayHeader.activeFocus
                                 border.color: Theme.focusRing; border.width: Theme.focusBorderWidth }
-                            GlassUI.GlassIcon { name: win.rtl ? "chevron-left" : "chevron-right"
+                            GlassUI.GlassIcon { name: "chevron-right"
                                 width: 13; height: 13; anchors.right: parent.right
                                 anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                                 haloColor: win.ccHalo; color: win.ccMuted }
@@ -1989,6 +2037,8 @@ Window {
                         visible: win.isShown("sound")
                         property bool glassPill: true
                         radius: 21; color: win.ccGlass
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
                         border.color: win.ccBorder; border.width: 1
                         opacity: win.stages[3]
                         transform: Translate { y: (1 - win.stages[3]) * 12 }
@@ -2010,7 +2060,7 @@ Window {
                             Rectangle { anchors.fill: parent; anchors.margins: 2; radius: 12
                                 color: "transparent"; visible: soundHeader.activeFocus
                                 border.color: Theme.focusRing; border.width: Theme.focusBorderWidth }
-                            GlassUI.GlassIcon { name: win.rtl ? "chevron-left" : "chevron-right"
+                            GlassUI.GlassIcon { name: "chevron-right"
                                 width: 13; height: 13; anchors.right: parent.right
                                 anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                                 haloColor: win.ccHalo; color: win.ccMuted }
@@ -2117,13 +2167,16 @@ Window {
                                 border.color: Qt.rgba(rim.r, rim.g,
                                                rim.b, rim.a * 0.55)
                                 border.width: 1
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
                                 // Empty slots are Add targets, not
                                 // dead blank circles (batch3 t28):
                                 // + glyph, click opens the picker.
                                 Accessible.ignored: true // batch892 slot mouse-only, Add Controls is sole stop (F2)
                                 activeFocusOnTab: false // batch892 slot
                                 CcGlass { anchors.fill: parent
-                                          radius: 39; opacity: 0.55 }
+                                          radius: 39; dim: 0.55
+                                          hovered: slotHover.hovered }
                                 Column { anchors.centerIn: parent
                                          spacing: 1
                                     GlassUI.GlassIcon {
@@ -2169,6 +2222,8 @@ Window {
                             border.color: addBtn.activeFocus
                                 ? Theme.focusRing : win.ccBorder
                             border.width: addBtn.activeFocus ? 1 : 1
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Add Controls"
                             Accessible.onPressAction: win.view = "add"
@@ -2178,7 +2233,8 @@ Window {
                             Keys.onEnterPressed: win.view = "add"
                             CcPieceShadow { hostHeight: addBtn.height
                                 hostRadius: addBtn.radius }
-                            CcGlass { anchors.fill: parent; radius: 12 }
+                            CcGlass { anchors.fill: parent; radius: 12
+                                      hovered: addHover.hovered }
                             // Batch61: same washed + class as
                             // the empty slots above.
                             GlassUI.GlassIcon { anchors.centerIn: parent
@@ -2277,7 +2333,7 @@ Window {
                         Rectangle { id: backBtn; width: 30; height: 30; radius: 15
                             color: backHover.hovered ? win.ccGlassHover : win.ccGlass
                             Behavior on color { ColorAnimation {
-                                duration: Theme.hoverMs } }
+                                duration: Theme.fadeMs } }
                             scale: backArea.pressed ? Theme.pressScaleIcon : 1
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
@@ -2295,14 +2351,15 @@ Window {
                             Keys.onEnterPressed: win.goBack()
                             CcPieceShadow { hostHeight: parent.height
                                 hostRadius: parent.radius }
-                            CcGlass { anchors.fill: parent; radius: 15 }
+                            CcGlass { anchors.fill: parent; radius: 15
+                                      hovered: backHover.hovered }
                             // Batch64: back disc is translucent
                             // ccGlass, not a saturated fill -- the
                             // white chevron washed pale Dark over
                             // the mint/lavender band beside the
                             // haloed detail title; ccHalo.
                             GlassUI.GlassIcon { anchors.centerIn: parent
-                                name: win.rtl ? "chevron-right" : "chevron-left"; width: 16; height: 16
+                                name: "chevron-left"; width: 16; height: 16
                                 haloColor: win.ccHalo
                                 color: win.ccInk }
                             HoverHandler { id: backHover }
@@ -2362,6 +2419,8 @@ Window {
                         transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                         height: listCol.implicitHeight + 28
                         radius: 21; color: win.ccGlass
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
                         border.color: win.ccBorder; border.width: 1
                         CcGlass { anchors.fill: parent; radius: 21 }
                         Column { id: listCol; spacing: 10
@@ -2499,6 +2558,8 @@ Window {
                         opacity: win.detailStages[2]
                         transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                         radius: 21; color: win.ccGlass
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
                         border.color: win.ccBorder; border.width: 1
                         CcPieceShadow { hostHeight: parent.height
                             hostRadius: parent.radius }

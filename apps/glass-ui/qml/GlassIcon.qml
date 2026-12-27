@@ -41,16 +41,43 @@ Item {
     // Deprecated: old Canvas stroke width, kept for call sites.
     property real strokeWidth: 2.0
     width: size; height: size
+    // batch1187 (Testing1184 F1/F5/F6/F8): normalise centrally --
+    // trim/case/underscore -- never at 505 call sites; empty after
+    // normalisation is silent-empty, whitespace no longer magenta.
+    readonly property string _normName:
+        name.trim().toLowerCase().replace(/_/g, "-")
+    // Level families share one threshold table (battery/wifi/sound)
+    // so menu bar, Control Centre and Settings cannot disagree.
     readonly property string _effectiveName:
-        name === "battery" && level >= 0
+        level < 0 ? _normName
+        : _normName === "battery"
             ? (level <= 5 ? "battery-empty"
                : level <= 25 ? "battery-low"
                : level <= 55 ? "battery-medium"
                : level <= 85 ? "battery-high" : "battery-full")
-            : name
-    readonly property string _glyph: IconMap.map[_effectiveName] || ""
+        : _normName === "wifi"
+            ? (level <= 5 ? "wifi-none"
+               : level <= 35 ? "wifi-low"
+               : level <= 70 ? "wifi-medium" : "wifi-high")
+        : _normName === "sound"
+            ? (level <= 0 ? "sound-mute"
+               : level <= 40 ? "sound-low" : "sound")
+            : _normName
+    // hasOwnProperty: inherited JS names (toString/constructor/
+    // __proto__) must be unknown -> loud magenta, never blank.
+    readonly property string _glyph:
+        Object.prototype.hasOwnProperty.call(IconMap.map, _effectiveName)
+            ? IconMap.map[_effectiveName] : ""
     readonly property bool known: _glyph.length > 0
-    readonly property bool _hasName: name.length > 0
+    readonly property bool _hasName: _normName.length > 0
+    // Directional navigation glyphs mirror centrally in RTL
+    // (IconMap.directional); media next/prev never flip. Callers
+    // must not hand-flip names or rotation (double-flip).
+    readonly property bool _rtlMirror:
+        Qt.application.layoutDirection === Qt.RightToLeft
+        && IconMap.directional.indexOf(_effectiveName) >= 0
+    scale: _rtlMirror ? -1 : 1
+    transformOrigin: Item.Center
     readonly property bool _unknown: !known && _hasName
     readonly property real _box: Math.max(width, height)
     readonly property string _source: !known ? ""
@@ -63,7 +90,8 @@ Item {
         if (_hasName && !known && _warnedName !== name) {
             _warnedName = name
             console.warn("GlassIcon: unknown icon name", name,
-                         "- add it to assets/system-icons/manifest.json")
+                         "- add it to assets/system-icons/manifest.json, then run"
+                         + " assets/system-icons/generate_icon_map.py")
         }
     }
     // Guard inline: known icons (nearly all, hundreds at startup)

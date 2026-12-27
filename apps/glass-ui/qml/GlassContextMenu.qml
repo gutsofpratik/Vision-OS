@@ -12,8 +12,8 @@ import QtQuick
 import QtQuick.Window
 // Glass context / pull-down menu, macOS-first (Pratik Dec 23:
 // right-click menu read stock/default, not Mac premium): the
-// panel is the shared GlassPanel material (sheen, inner glow,
-// specular top rim, bottom shade), no drop shadow
+// panel is the shared GlassPanel frost + hairline, no
+// painted rim/sheen, no drop shadow
 // (Dec 24) -- never a flat rectangle with hard offset shadows.
 // One hover pill per panel fades in and snaps row to row
 // (instant tracking, Dec 20), separators align to the label
@@ -242,7 +242,9 @@ Item {
     readonly property real _panelOpacity:
         menuLoader.item ? menuLoader.item.panelOpacity : 0
 
-    function openAt(x, y) {
+    // initialIndex (batch1182): popup buttons pass the checked
+    // row so it starts highlighted; context menus keep -1.
+    function openAt(x, y, initialIndex) {
         // F6: macOS never presents an empty / separators-only /
         // all-disabled menu (blank panel, no reachable row).
         if (!root._metrics.hasEnabled) return
@@ -262,7 +264,9 @@ Item {
         root._panelOrigin = bottom
             ? (right ? Item.BottomRight : Item.BottomLeft)
             : (right ? Item.TopRight : Item.TopLeft)
-        root.currentIndex = -1
+        root.currentIndex = initialIndex !== undefined
+                            && root.entryEnabled(initialIndex)
+                            ? initialIndex : -1
         root._typeBuffer = ""
         root._spaceArmed = false
         root.closeSubmenu()
@@ -676,7 +680,7 @@ Item {
                 enabled: root._shown
                 radius: Theme.radiusMenu
                 color: root.panelColor
-                border.color: Theme.hairline; border.width: 1
+                border.color: Theme.panelHairline; border.width: Theme.hairlineWidth
                 opacity: root._shown && surface._entered ? 1 : 0
                 scale: (root._shown && surface._entered)
                        || Theme.reduceMotion ? 1 : 0.98
@@ -986,7 +990,7 @@ Item {
                 enabled: root._subParent >= 0
                 radius: Theme.radiusMenu
                 color: root.panelColor
-                border.color: Theme.hairline; border.width: 1
+                border.color: Theme.panelHairline; border.width: Theme.hairlineWidth
                 opacity: root._shown && surface._entered
                          && root._subParent >= 0 ? 1 : 0
                 scale: (root._shown && surface._entered

@@ -288,27 +288,6 @@ bool PasswordsBackend::persist() {
 bool PasswordsBackend::copyText(const QString& text) {
     QClipboard* clip = QGuiApplication::clipboard();
     if (!clip) return false;
-    // batch758: never persist what cleanVaultEntry refuses on
-    // load (oversize/spoof title/username/secret/notes, or a
-    // totp over the loader cap) -- it saved with no error and
-    // the whole entry vanished next launch. Refuse visibly,
-    // store nothing; the form keeps its text.
-    if (!intakeFieldOk(title.trimmed(), kMaxTitleChars, false)
-        || !intakeFieldOk(username, kMaxUsernameChars, false)
-        || !intakeFieldOk(secret, kMaxSecretChars, true)
-        || !intakeFieldOk(notes, kMaxNotesChars, true)
-        || !intakeFieldOk(totpSecret.trimmed(), kMaxTotpChars, false)) {
-        m_error = QStringLiteral(
-            "That entry is too long or contains characters "
-            "Passwords cannot store; entry not added.");
-        emit changed(); return;
-    }
-    if (m_entries.size() >= kMaxVaultEntries) {
-        m_error = QStringLiteral(
-            "Passwords already holds the maximum number of "
-            "entries; entry not added.");
-        emit changed(); return;
-    }
     clip->setText(text);
     return true;
 }
@@ -327,6 +306,27 @@ QString PasswordsBackend::addEntry(const QString& title, const QString& username
     }
     if (secret.isEmpty()) {
         m_error = QStringLiteral("Give the entry a password or secret first.");
+        emit changed(); return QString();
+    }
+    // batch758+1163: never persist what cleanVaultEntry refuses on
+    // load (oversize/spoof title/username/secret/notes, or a
+    // totp over the loader cap) -- it saved with no error and
+    // the whole entry vanished next launch. Refuse visibly,
+    // store nothing; the form keeps its text.
+    if (!intakeFieldOk(title.trimmed(), kMaxTitleChars, false)
+        || !intakeFieldOk(username, kMaxUsernameChars, false)
+        || !intakeFieldOk(secret, kMaxSecretChars, true)
+        || !intakeFieldOk(notes, kMaxNotesChars, true)
+        || !intakeFieldOk(totpSecret.trimmed(), kMaxTotpChars, false)) {
+        m_error = QStringLiteral(
+            "That entry is too long or contains characters "
+            "Passwords cannot store; entry not added.");
+        emit changed(); return QString();
+    }
+    if (m_entries.size() >= kMaxVaultEntries) {
+        m_error = QStringLiteral(
+            "Passwords already holds the maximum number of "
+            "entries; entry not added.");
         emit changed(); return QString();
     }
     if (!totpSecret.trimmed().isEmpty()
@@ -363,6 +363,21 @@ bool PasswordsBackend::updateEntry(const QString& id, const QString& title,
     }
     if (secret.isEmpty()) {
         m_error = QStringLiteral("Give the entry a password or secret first.");
+        emit changed(); return false;
+    }
+    // batch1163: updateEntry never got the batch758 intake
+    // guard (its addEntry copy landed misplaced inside
+    // copyText, breaking the build and leaving both paths
+    // unguarded). An edit to an oversize/spoof field saved
+    // "successfully", then cleanVaultEntry dropped the whole
+    // entry on next launch. Refuse visibly, change nothing.
+    if (!intakeFieldOk(title.trimmed(), kMaxTitleChars, false)
+        || !intakeFieldOk(username, kMaxUsernameChars, false)
+        || !intakeFieldOk(secret, kMaxSecretChars, true)
+        || !intakeFieldOk(notes, kMaxNotesChars, true)) {
+        m_error = QStringLiteral(
+            "That entry is too long or contains characters "
+            "Passwords cannot store; entry not changed.");
         emit changed(); return false;
     }
     for (int i = 0; i < m_entries.size(); ++i) {

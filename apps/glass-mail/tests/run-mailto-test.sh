@@ -33,6 +33,8 @@ run inject 'mailto:bob@example.com%0ABcc:%20evil@example.com?subject=Hi%0D%0ABcc
 run toquery 'mailto:?to=carol@example.com&subject=Hi&body=x'
 run ccbcc 'mailto:dan@example.com?cc=cc@example.com&bcc=bcc@example.com&subject=Hi&body=x'
 run bidi 'mailto:eve@example.com?subject=invoice%E2%80%AEfdp.exe&body=x'
+run multito 'mailto:alice@example.com?to=bob@example.com&to=carol@example.com&subject=Hi&body=x'
+run casehname 'mailto:?TO=dan@example.com&Subject=Hello&Body=Text&CC=cc@example.com'
 big=$(python3 -c 'print("mailto:frank@example.com?subject=Hi&body=" + "A" * 100000)')
 run oversize "$big"
 [ "$fails" -eq 0 ] && echo "ALL SCENARIOS PASS"

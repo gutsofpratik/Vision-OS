@@ -203,31 +203,47 @@ MailBackend::MailBackend(QObject* parent) : QObject(parent) {
         }
         const QUrl url(arg);
         const QUrlQuery q(url);
+        // Backend batch1143 (mailto1143): RFC 6068 hfields may
+        // repeat and hnames are case-insensitive. queryItemValue
+        // returns only the first exact-case match, so
+        // ?to=a&to=b silently dropped b from the draft, and a
+        // ?TO=/?Subject=/?Body= link from another producer
+        // landed as an empty draft (or none). Walk every
+        // hfield: each to adds recipients, cc/bcc anywhere
+        // counts for the warning below, first subject/body win.
         QString recipient = url.path().trimmed();
-        const QString toQuery = q.queryItemValue(
-            QStringLiteral("to"), QUrl::FullyDecoded).trimmed();
-        if (!toQuery.isEmpty())
-            recipient = recipient.isEmpty()
-                ? toQuery
-                : recipient + QLatin1Char(',') + toQuery;
+        QString subjectRaw, bodyRaw;
+        bool haveSubject = false, haveBody = false, hasCopies = false;
+        for (const auto& item : q.queryItems(QUrl::FullyDecoded)) {
+            const QString name = item.first.trimmed().toLower();
+            const QString value = item.second;
+            if (name == QStringLiteral("to")) {
+                const QString toQuery = value.trimmed();
+                if (!toQuery.isEmpty())
+                    recipient = recipient.isEmpty()
+                        ? toQuery
+                        : recipient + QLatin1Char(',') + toQuery;
+            } else if (name == QStringLiteral("subject")
+                       && !haveSubject) {
+                subjectRaw = value; haveSubject = true;
+            } else if (name == QStringLiteral("body") && !haveBody) {
+                bodyRaw = value; haveBody = true;
+            } else if ((name == QStringLiteral("cc")
+                        || name == QStringLiteral("bcc"))
+                       && !value.trimmed().isEmpty()) {
+                hasCopies = true;
+            }
+        }
         if (!validRecipientList(recipient)) {
             m_error = QStringLiteral(
                 "That mail link has an invalid recipient, so no "
                 "draft was created from it.");
             break;
         }
-        const QString subject = stripHeaderUnsafe(
-            q.queryItemValue(QStringLiteral("subject"),
-                             QUrl::FullyDecoded)).left(512);
-        const QString body = cleanMailtoBody(
-            q.queryItemValue(QStringLiteral("body"),
-                             QUrl::FullyDecoded));
+        const QString subject =
+            stripHeaderUnsafe(subjectRaw).left(512);
+        const QString body = cleanMailtoBody(bodyRaw);
         saveDraft(QString(), recipient, subject, body);
-        const bool hasCopies =
-            !q.queryItemValue(QStringLiteral("cc"),
-                              QUrl::FullyDecoded).trimmed().isEmpty()
-            || !q.queryItemValue(QStringLiteral("bcc"),
-                                 QUrl::FullyDecoded).trimmed().isEmpty();
         if (hasCopies && m_error.isEmpty()) {
             m_error = QStringLiteral(
                 "The mail link's Cc/Bcc were not added — Mail "

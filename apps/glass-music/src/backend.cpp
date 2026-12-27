@@ -37,6 +37,10 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QSaveFile>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 namespace {
 // Security batch950: Settings Privacy > Media & Music master
 // switch. Media & Music has no portal table, so Settings
@@ -68,10 +72,52 @@ QString dataFile(const QString& name) {
     QDir().mkpath(dir);
     return dir + QLatin1Char('/') + name;
 }
+// Security batch1190: favourites.json/playlists.json are
+// private (favourited track paths; playlist names + every
+// track path in them) and user-editable/corruptible. The load
+// was a bare QFile ReadOnly + readAll() in the constructor: a
+// planted FIFO (or symlink to one/device) hung Music on open
+// forever and an oversize store streamed whole into memory.
+// Judge the opened fd itself (symlink-swap-proof): regular
+// file only, bounded read (32 MiB is far above the capped
+// 1000 playlists x 10000 paths / favourites a real library
+// produces); anything else reads as no rows, never a hang,
+// and the next save's atomic rename replaces the entry.
+// Mirrors Weather batch1175 / Photos batch1180 / Notes 1185.
+bool readBoundedStore(const QString& path, QByteArray* out) {
+    constexpr qint64 kMaxStoreBytes = 32 * 1024 * 1024;
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)
+            || st.st_size > kMaxStoreBytes) {
+        ::close(fd);
+        return false;
+    }
+    QByteArray data;
+    bool ok = true;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (!ok) return false;
+    *out = data;
+    return true;
+}
 QVariantList loadList(const QString& name) {
-    QFile f(dataFile(name));
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    QJsonParseError e; auto doc = QJsonDocument::fromJson(f.readAll(), &e);
+    QByteArray raw;
+    if (!readBoundedStore(dataFile(name), &raw)) return {};
+    QJsonParseError e; auto doc = QJsonDocument::fromJson(raw, &e);
     if (e.error != QJsonParseError::NoError || !doc.isArray()) return {};
     return doc.array().toVariantList();
 }
@@ -102,11 +148,34 @@ QVariantList loadPlaylists() {
     return out;
 }
 bool saveList(const QString& name, const QVariantList& list) {
-    // Atomic: a crash mid-write must not truncate favourites/playlists.
-    QSaveFile f(dataFile(name));
+    // Security batch1190: a bare QSaveFile landed these private
+    // stores default-umask 0644 (readable by other local
+    // accounts wherever home is traversable), a pre-existing
+    // loose store stayed loose, and commit wrote through a
+    // planted symlink at the store path, overwriting its
+    // target outside the app data dir. Drop a planted symlink
+    // first so the save lands as a regular file here (the
+    // rename also replaces a FIFO entry instead of blocking
+    // on it), write checked (write + flush, so a short write
+    // never commits a truncated temp over the previous store),
+    // and set 0600 on the open temp so the renamed store is
+    // owner-only from birth. Atomic: a crash mid-write must
+    // not truncate favourites/playlists.
+    const QString path = dataFile(name);
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     QByteArray bytes = QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
-    return f.write(bytes) == bytes.size() && f.commit();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
 }
 // Handler opens (security batch66): QDesktopServices openUrl
 // handed the track/folder to the user's chosen handler with the full
@@ -610,6 +679,69 @@ QString MusicBackend::albumGroupKey(const QString& album,
                                     const QString& albumArtist) const {
     return AlbumGroup::key(album, albumArtist);
 }
+// Backend batch1173 (musicfold1173): batch889 made search
+// word-by-word but each token still compared
+// contains(CaseInsensitive) only, so a keyboard query never
+// found an accented artist/title/album ("beyonce" missed
+// Beyoncé, "cafe" missed Café, "bjork" missed Björk), a
+// composed query missed a decomposed tag (and vice versa),
+// and ASCII "don't" never found a curly-apostrophe album.
+// Fold both sides the way Books (batch894) / Contacts
+// (batch863) search does: apostrophe/dash variants to ASCII,
+// case-fold, decompose (NFD), drop combining marks after
+// Latin letters only (a Hindi vowel sign is part of the
+// word, never stripped), and expand the Latin letters that
+// have no decomposition. Token AND semantics, the searched
+// fields and favourites filtering are unchanged.
+static QString musicSearchKey(const QString& in) {
+    QString folded = in.trimmed();
+    for (QChar& c : folded) {
+        switch (c.unicode()) {
+        case 0x2018: case 0x2019: case 0x02bc: case 0x2032:
+        case 0x0060: case 0x00b4:
+            c = QLatin1Char('\''); break;
+        case 0x2010: case 0x2011: case 0x2012: case 0x2013:
+        case 0x2014: case 0x2212:
+            c = QLatin1Char('-'); break;
+        default: break;
+        }
+    }
+    const QString decomposed =
+        folded.toCaseFolded().normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (latinBase) continue;
+            out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        default: out += c; break;
+        }
+    }
+    return out;
+}
 QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) const {
     if (!mediaMusicMasterOn()) return {};
     // Batch889: match word by word, not the whole query as one
@@ -620,8 +752,16 @@ QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) con
     // least one searchable field; a token matched nowhere still
     // excludes the track, so this is AND across words, never OR,
     // and single-word / exact-phrase searches behave as before.
-    const QStringList tokens = query.simplified().split(
-        QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList tokens;
+    for (const QString& token : query.simplified().split(
+             QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        const QString key = musicSearchKey(token);
+        // A token of only combining marks folds to nothing:
+        // it matches no track, never every track
+        // (contains("") is always true).
+        if (key.isEmpty()) return {};
+        tokens << key;
+    }
     static const char* const kFields[] = {
         "title", "artist", "album", "albumArtist", "genre",
         "composer"};
@@ -632,8 +772,9 @@ QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) con
         for (const QString& token : tokens) {
             bool found = false;
             for (const char* field : kFields)
-                if (m.value(QLatin1String(field)).toString()
-                        .contains(token, Qt::CaseInsensitive)) {
+                if (musicSearchKey(
+                        m.value(QLatin1String(field)).toString())
+                        .contains(token)) {
                     found = true;
                     break;
                 }

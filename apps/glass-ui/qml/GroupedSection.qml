@@ -16,8 +16,7 @@ Column {
     // 1px border at separator strength: card boundary must not be
     // weaker than the hairlines inside it (white-on-white before).
     GlassPanel { width: root.width; radius: Theme.radiusCard; color: Theme.grouped
-                 border.width: 1; border.color: Theme.separator
-                 edgeOverlays: false
+                 border.width: Theme.hairlineWidth; border.color: Theme.separator
                  implicitHeight: cardColumn.implicitHeight
         Column { id: cardColumn; width: root.width } }
 }

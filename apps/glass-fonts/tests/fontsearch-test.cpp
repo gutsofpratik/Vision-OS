@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QThread>
 #include <cstdio>
 #include <cstdlib>
 #include <sys/stat.h>
@@ -38,14 +39,25 @@ int main(int argc, char* argv[]) {
     if (!f.open(QIODevice::WriteOnly)) return 1;
     f.write("#!/bin/sh\n"
             "printf 'Playfair Display\\nNoto Sans Mono\\n"
-            "Noto Serif\\nInter\\n'\n");
+            "Noto Serif\\nInter\\n"
+            "S\\303\\266hne\\n"
+            "\\305\\201\\303\\263d\\305\\272 Sans\\n"
+            "\\303\\206ther\\nDejaVu Sans\\nM PLUS 1p\\n"
+            "\\340\\244\\271\\340\\244\\277\\340\\244\\202"
+            "\\340\\244\\246\\340\\245\\200 Sans\\n'\n");
     f.close();
     ::chmod(qPrintable(fakeDir + QStringLiteral("/fc-list")), 0755);
     qputenv("PATH", (fakeDir + QStringLiteral(":/usr/bin:/bin")).toUtf8());
     qputenv("GLASS_FONTS_TEST_HARNESS", "1");
 
     FontsBackend b;
-    check(names(b.families()).size() == 4,
+    // batch688 made refresh async; batch1183 waits for it the
+    // way fclist-test does (the fixture read raced it).
+    for (int i = 0; i < 2000 && b.busy(); ++i) {
+        app.processEvents();
+        QThread::msleep(1);
+    }
+    check(names(b.families()).size() == 10,
           QStringLiteral("fixture families loaded: ")
               + names(b.families()).join(QStringLiteral(",")));
     check(names(b.search(QStringLiteral("playfair display")))
@@ -64,8 +76,47 @@ int main(int argc, char* argv[]) {
           QStringLiteral("single token case-insensitive, both Notos"));
     check(b.search(QStringLiteral("noto inter")).isEmpty(),
           QStringLiteral("tokens across families do not match"));
-    check(names(b.search(QString())).size() == 4,
+    check(names(b.search(QString())).size() == 10,
           QStringLiteral("empty query returns all"));
+
+    // batch1183 (fontfold1183): diacritic/punctuation fold.
+    check(names(b.search(QStringLiteral("sohne")))
+              == QStringList{QString::fromUtf8("S\xc3\xb6hne")},
+          QStringLiteral("sohne matches Söhne"));
+    check(names(b.search(QString::fromUtf8("so\xcc\x88hne")))
+              == QStringList{QString::fromUtf8("S\xc3\xb6hne")},
+          QStringLiteral("decomposed query matches Söhne"));
+    check(names(b.search(QStringLiteral("lodz sans")))
+              .contains(QString::fromUtf8("\xc5\x81\xc3\xb3" "d\xc5\xba Sans")),
+          QStringLiteral("lodz matches Łódź Sans"));
+    check(names(b.search(QStringLiteral("aether")))
+              == QStringList{QString::fromUtf8("\xc3\x86ther")},
+          QStringLiteral("aether matches Æther"));
+    check(names(b.search(QStringLiteral("dejavu-sans")))
+              == QStringList{QStringLiteral("DejaVu Sans")},
+          QStringLiteral("hyphen query matches DejaVu Sans"));
+    check(names(b.search(QStringLiteral("sans-dejavu")))
+              == QStringList{QStringLiteral("DejaVu Sans")},
+          QStringLiteral("reversed hyphen query matches"));
+    check(names(b.search(QStringLiteral("noto_sans")))
+              == QStringList{QStringLiteral("Noto Sans Mono")},
+          QStringLiteral("underscore query matches Noto Sans Mono"));
+    check(names(b.search(QStringLiteral("m+plus 1p")))
+              == QStringList{QStringLiteral("M PLUS 1p")},
+          QStringLiteral("plus query matches M PLUS 1p"));
+    check(b.search(QString::fromUtf8("\xcc\x81")).isEmpty(),
+          QStringLiteral("combining-mark-only query matches nothing"));
+    check(b.search(QStringLiteral("+++")).isEmpty(),
+          QStringLiteral("punctuation-only query matches nothing"));
+    check(names(b.search(QString::fromUtf8(
+                  "\xe0\xa4\xb9\xe0\xa4\xbf\xe0\xa4\x82"
+                  "\xe0\xa4\xa6\xe0\xa5\x80")))
+              .size() == 1,
+          QStringLiteral("Hindi family exact query matches"));
+    check(b.search(QString::fromUtf8(
+                  "\xe0\xa4\xb9\xe0\xa4\xbf"
+                  "\xe0\xa4\xa6\xe0\xa5\x80")).isEmpty(),
+          QStringLiteral("Hindi mark is part of the word, not stripped"));
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

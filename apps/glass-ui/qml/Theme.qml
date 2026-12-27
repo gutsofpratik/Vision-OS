@@ -169,13 +169,26 @@ QtObject {
     readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"
     readonly property color _solidCard: dark ? Qt.rgba(0.16,0.16,0.16,1)
                                              : Qt.rgba(0.94,0.94,0.95,1)
-    // CLEAR material mirror of shell Theme: neutral white low
-    // alpha, colour comes from wallpaper behind, not own tint.
+    // Glass material (Pratik Dec 19 rule, batch1142 F2): Clear
+    // truly clear both modes, safed milky ONLY light+Tinted,
+    // Tinted dark = charcoal never white (video f-0386 dark
+    // slate). The old white-alpha fill washed every dark
+    // Tinted panel milky grey and milked light Clear panels.
     readonly property color glass: solidGlass ? _solidPanel
-        : Qt.rgba(1, 1, 1, dark ? 0.06 + _ga20
-                                 : 0.16 + glassAlpha * 0.22)
+        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.10 + glassAlpha * 0.55)
+               : Qt.rgba(1, 1, 1, 0.04 + glassAlpha * 0.50)
     readonly property color glassStrong: solidGlass ? _solidPanel
-        : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
+        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.16 + glassAlpha * 0.55)
+               : Qt.rgba(1, 1, 1, 0.08 + glassAlpha * 0.55)
+    // Floating-panel frost (batch1142 F1): no in-window
+    // backdrop blur exists, so a clear fill ghosted sharp text
+    // through menus/banners. Near-opaque frost, charcoal dark
+    // / milky light, firmer Clear -> Tinted; text reads clean
+    // like video 08:10 menus. In-flow cards keep grouped/
+    // capsule steps on the pure content surface.
+    readonly property color panelGlass: solidGlass ? _solidPanel
+        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.72 + glassAlpha * 0.20)
+               : Qt.rgba(1, 1, 1, 0.72 + glassAlpha * 0.20)
     // batch1102 TrafficLights: off/inactive disc needs a contrast
     // floor over Clear wallpaper detail (off alone ~1.25:1 light);
     // one inset token so clusters stop drifting app to app.
@@ -183,10 +196,15 @@ QtObject {
         ? (dark ? Qt.rgba(1, 1, 1, 0.45) : Qt.rgba(0, 0, 0, 0.38))
         : (dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.22))
     readonly property int trafficLightInset: 14
-                                 : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
         : dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.15) // shell mirror
+    // Panel border (batch1142 F4): Reduce Transparency firms
+    // the hairline like the shell panel (0.30 dark / 0.22
+    // light) so a solid RT fill never gets the weakest edge.
+    readonly property color panelHairline: reduceTransparency
+        ? (dark ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(0, 0, 0, 0.22))
+        : hairline
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
@@ -240,7 +258,14 @@ QtObject {
     // content-colour frost fade (sampled blur where the GPU
     // path paints, frost gradient under software RHI).
     readonly property int scrollEdgeHeight: 30
-    readonly property color scrollEdgeFrost: contentSurface
+    // batch1167: alpha follows Clear/Tinted like the sidebar
+    // glass -- Clear (0.2) 0.64, Tinted (0.78) 0.90, solid 1 --
+    // so the edge is never an opaque milky/charcoal band over
+    // coloured rows; contentSurface itself stays pure/opaque.
+    readonly property color scrollEdgeFrost: solidGlass
+        ? contentSurface
+        : Qt.rgba(contentSurface.r, contentSurface.g,
+                  contentSurface.b, 0.55 + glassAlpha * 0.45)
     // Toolbar capsules cast NO shadow (Pratik Dec 24 random-
     // shadows removal; supersedes Dec 20 buttons-cast):
     // rim + hairline on the content surface, like mac glass
@@ -488,15 +513,40 @@ QtObject {
     // through dialog/menu text). One token, was recomputed identically
     // in Dialog/Sheet/Popover/ContextMenu.
     // Dialogs stay near-opaque neutral grey/white (not Clear fill):
-    // modal text must never ghost over window content.
-    readonly property color panelColor: dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
-                                             : Qt.rgba(0.97, 0.97, 0.97, 0.97)
+    // modal text must never ghost over window content. Reduce
+    // Transparency / Increase Contrast go fully solid (batch1127
+    // F8): no 0.97 ghosting under RT/IC.
+    readonly property color panelColor: solidGlass ? _solidPanel
+        : dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
+               : Qt.rgba(0.97, 0.97, 0.97, 0.97)
     // Modal backdrop (video 07:34/08:03): light mode is a pale grey
     // desaturating wash that LIGHTENS the parent, never a black dim;
     // dark mode keeps a black dim (Clock sheet 16:27). One token:
-    // dialog, sheet and hand-rolled surfaces all follow.
-    readonly property color backdrop: dark ? Qt.rgba(0, 0, 0, 0.45)
-                                           : Qt.rgba(0.92, 0.92, 0.94, 0.55)
+    // dialog, sheet and hand-rolled surfaces all follow. No
+    // in-window backdrop blur exists, so the wash itself carries
+    // the desaturation: neutral grey, strong enough that sharp
+    // text/stripes behind stop competing (batch1127 F8); RT/IC
+    // flatten it further toward solid.
+    readonly property color backdrop: solidGlass
+        ? (dark ? Qt.rgba(0, 0, 0, 0.78)
+                : Qt.rgba(0.92, 0.92, 0.94, 0.88))
+        : dark ? Qt.rgba(0, 0, 0, 0.55)
+               : Qt.rgba(0.92, 0.92, 0.94, 0.68)
+    // Modal stack (batch1127 F3): GlassDialogs push on open, pop
+    // on close; only the top dialog per window owns Esc/Return/
+    // focus, so two stacked dialogs never make the window-scoped
+    // shortcuts ambiguous. Entries {d: dialog, w: window}; the
+    // array is reassigned so bindings re-evaluate.
+    property var modalStack: []
+    function modalPush(d, w) {
+        var s = modalStack.filter(function(e) { return e.d !== d })
+        s.push({ d: d, w: w })
+        modalStack = s
+    }
+    function modalPop(d) {
+        modalStack = modalStack.filter(function(e) {
+            return e.d !== d })
+    }
     // Sheet material (batch1057): near-opaque for text legibility
     // but follows Clear->Tinted (glassAlpha) instead of one slab
     // in every mode; solid under Reduce Transparency / Increase
@@ -514,9 +564,8 @@ QtObject {
     // Clear glass is for chrome; text menus get this one shared
     // token so shell and app menus stop being two materials.
     // Alpha eased 0.86 -> 0.82/0.84 (Dec 23 premium menu):
-    // the GlassPanel rim/sheen now carries the material, so
-    // the fill can let a little more of the window through
-    // without ghosting text (no in-window backdrop blur).
+    // the frost fill itself carries the material (no painted
+    // rim/sheen since Dec 26, no in-window backdrop blur).
     readonly property color menuGlass: solidGlass ? _solidPanel
         : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.82)
                : Qt.rgba(0.98, 0.98, 0.99, 0.84)
@@ -638,6 +687,8 @@ QtObject {
     readonly property color inactiveHairline: increaseContrast
         ? hairline
         : dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.28)
+    // Layout margin only (toolbar capsule strip inset); the
+    // painted specular rim it named is gone since Dec 26.
     readonly property int specularInset: 14
     // Radius set (only these on chrome): chip/row/media/card/button/
     // capsule/panel/window. Anything else is artwork or a bug.

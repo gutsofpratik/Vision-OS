@@ -35,6 +35,16 @@ int main(int argc, char* argv[]) {
     b.addWord(QStringLiteral("Æsop"), QStringLiteral("fables"));
     b.addWord(QStringLiteral("straße"), QStringLiteral("street"));
     b.addWord(QStringLiteral("plain"), QStringLiteral("simple"));
+    // Backend batch1168 (searchkey1168): punctuation variants and
+    // non-Latin marks. A word pasted from the web carries a curly
+    // apostrophe; the system list carries ASCII. Both spellings
+    // must find both. Dash variants likewise. And a Hindi vowel
+    // sign is part of the word, never folded away (batch863/894
+    // precedent in Contacts/Books): "कत" must not match "किताब".
+    b.addWord(QStringLiteral("don\u2019t"), QStringLiteral("do not"));
+    b.addWord(QStringLiteral("well\u2011known"), QStringLiteral("famous"));
+    b.addWord(QStringLiteral("\u0915\u093f\u0924\u093e\u092c"),
+              QStringLiteral("book"));
 
     check(hasWord(b.search(QStringLiteral("cafe")), QStringLiteral("café")),
           "unaccented cafe finds café");
@@ -56,6 +66,27 @@ int main(int argc, char* argv[]) {
     check(b.search(QStringLiteral("")).isEmpty(), "empty query still empty");
     check(!hasWord(b.search(QStringLiteral("cafe")), QStringLiteral("plain")),
           "cafe does not match unrelated plain");
+    check(hasWord(b.search(QStringLiteral("don't")),
+                  QStringLiteral("don\u2019t")),
+          "ASCII don't finds curly don\u2019t");
+    check(hasWord(b.search(QStringLiteral("don\u2019")),
+                  QStringLiteral("don\u2019t")),
+          "curly query finds curly word");
+    check(hasWord(b.search(QStringLiteral("don\u02bc")),
+                  QStringLiteral("don\u2019t")),
+          "modifier-apostrophe query finds curly word");
+    check(hasWord(b.search(QStringLiteral("well-known")),
+                  QStringLiteral("well\u2011known")),
+          "ASCII hyphen finds non-breaking hyphen word");
+    check(hasWord(b.search(QStringLiteral("well\u2013k")),
+                  QStringLiteral("well\u2011known")),
+          "en-dash query finds non-breaking hyphen word");
+    check(hasWord(b.search(QStringLiteral("\u0915\u093f\u0924")),
+                  QStringLiteral("\u0915\u093f\u0924\u093e\u092c")),
+          "Hindi query with vowel sign finds the word");
+    check(!hasWord(b.search(QStringLiteral("\u0915\u0924")),
+                   QStringLiteral("\u0915\u093f\u0924\u093e\u092c")),
+          "Hindi query without vowel sign does not match");
     std::printf(failures ? "%d FAILURES\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;
 }

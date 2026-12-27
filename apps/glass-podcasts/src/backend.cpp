@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkReply>
+#include <QSaveFile>
 #include <QNetworkRequest>
 #include <QStandardPaths>
 #include <QUrl>
@@ -130,6 +131,38 @@ bool openUrlTrustedHandler(const QUrl& url) {
     proc.setProcessEnvironment(env);
     return proc.startDetached();
 }
+// Security batch1200: subscriptions.json holds every
+// subscribed feed URL -- private/paid feeds carry access
+// tokens in the URL -- plus titles. Batch381 bounded the
+// load, but save() still opened a bare QFile WriteOnly: the
+// store landed default-umask 0644 (other local accounts can
+// read tokenized feed URLs wherever home is traversable), a
+// loose pre-existing store stayed loose, a planted symlink at
+// the store path was truncated and written through (target
+// outside AppData clobbered), and a planted FIFO blocked the
+// save on open forever. Drop a planted symlink first so the
+// save lands as a regular file here (the atomic rename also
+// replaces a FIFO entry instead of blocking on it), checked
+// write + flush so a short write never commits a truncated
+// temp, and 0600 on the open temp so the renamed store is
+// owner-only from birth.
+bool writePrivateSubscriptions(const QString& path,
+                               const QByteArray& bytes) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
+}
 } // namespace
 
 PodcastsBackend::PodcastsBackend(QObject* parent) : QObject(parent) { load(); }
@@ -182,11 +215,9 @@ bool PodcastsBackend::save() {
             {QStringLiteral("url"), s.value(QStringLiteral("url")).toString()},
             {QStringLiteral("title"), s.value(QStringLiteral("title")).toString()}};
     }
-    QFile f(storePath());
-    if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =
         QJsonDocument(arr).toJson(QJsonDocument::Indented);
-    return f.write(bytes) == bytes.size() && f.flush();
+    return writePrivateSubscriptions(storePath(), bytes);
 }
 
 void PodcastsBackend::subscribe(const QString& url) { fetch(url.trimmed(), true); }

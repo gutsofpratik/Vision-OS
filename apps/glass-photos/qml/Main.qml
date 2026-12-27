@@ -1992,7 +1992,7 @@ GlassWindow {
                                         anchors.verticalCenter: parent.verticalCenter } }
                         Rectangle { width: parent.width; height: 84
                             radius: 14; color: Theme.capsule
-                            border.width: 1; border.color: Theme.hairline
+                            border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.setSection("people", "")
                             Keys.onReturnPressed: win.setSection("people", "")
@@ -2370,7 +2370,7 @@ GlassWindow {
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 64
                         width: 300; radius: 16; color: Theme.grouped
-                        border.width: 1; border.color: Theme.hairline
+                        border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                         implicitHeight: popupCol.implicitHeight + 24
                         Column { id: popupCol
                             x: 12; y: 12; width: parent.width - 24
@@ -3178,7 +3178,7 @@ equalWidths: false
                 anchors.bottomMargin: 8
                 anchors.right: parent.right; anchors.rightMargin: 8
                 width: 288; radius: 14; color: Theme.grouped
-                border.width: 1; border.color: Theme.hairline
+                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                 Flickable { id: panelFlick
                     anchors.fill: parent; clip: true
                     contentHeight: panelCol.implicitHeight + 32
@@ -3228,7 +3228,7 @@ equalWidths: false
                             GlassPanel {
                                 width: parent.width; radius: 14
                                 color: Theme.capsule
-                                border.width: 1; border.color: Theme.hairline
+                                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                                 implicitHeight: infoCol.implicitHeight
                                 Column { id: infoCol; width: parent.width
                                     InfoRow { label: qsTr("Name")
@@ -3266,7 +3266,7 @@ equalWidths: false
                                 visible: !!win.meta.hasExif
                                 width: parent.width; radius: 14
                                 color: Theme.capsule
-                                border.width: 1; border.color: Theme.hairline
+                                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                                 implicitHeight: exifCol.implicitHeight
                                 Column { id: exifCol; width: parent.width
                                     Repeater { id: exifRepeater
@@ -3587,7 +3587,7 @@ width: panelCol.width
                                          && Photos.liveTextText.length > 0
                                 width: parent.width; radius: 14
                                 color: Theme.capsule
-                                border.width: 1; border.color: Theme.hairline
+                                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                                 implicitHeight: liveTextFlick.height
                                 Flickable {
                                     id: liveTextFlick

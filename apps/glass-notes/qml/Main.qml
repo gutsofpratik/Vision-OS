@@ -712,7 +712,7 @@ GlassWindow {
             height: 24; radius: 12
             x: tb._tipX; y: tb.height + 6
             color: Theme.panelColor
-            border.color: Theme.hairline; border.width: 1
+            border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
             Text { textFormat: Text.PlainText; id: tbTipText; anchors.centerIn: parent
                    width: Math.min(implicitWidth, 260)
                    elide: Text.ElideRight
@@ -1523,7 +1523,7 @@ GlassWindow {
         x: pop._rtl ? win.menuRight
                     : win.width - win.menuRight - pop.width
         width: 240; radius: Theme.radiusPopover; color: Theme.menuGlass; z: 90
-        border.color: Theme.hairline; border.width: 1
+        border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
         height: Math.min(popCol.implicitHeight + 16, win.height - 76)
         opacity: pop.shown ? 1 : 0
         scale: pop.shown || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom

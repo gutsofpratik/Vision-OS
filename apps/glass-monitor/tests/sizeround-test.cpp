@@ -29,6 +29,17 @@ int main(int argc, char* argv[]) {
     expectStr(humanBytes(5 * 1048576), QStringLiteral("5.0 MB"), "bytes MB");
     expectStr(humanBytes(qint64(3) << 30), QStringLiteral("3.00 GB"), "bytes GB");
     expectStr(humanBytes(-1), QStringLiteral("—"), "bytes negative dash");
+    // batch1178 (sizetb1178): GB was the ceiling, so a 2 TB disk
+    // and cumulative disk/network totals printed "2048.00 GB"
+    // while Disks/Archive/Screenshot promote to TB/PB. Promote
+    // TB/PB with the same rounding rule (just under 1 TiB reads
+    // 1.00 TB, never 1024.00 GB); smaller sizes unchanged above.
+    expectStr(humanBytes(qint64(2) << 40), QStringLiteral("2.00 TB"), "bytes 2TB disk");
+    expectStr(humanBytes((qint64(1) << 40) - 1), QStringLiteral("1.00 TB"), "bytes just under 1TiB promotes");
+    expectStr(humanBytes(qint64(3) << 50), QStringLiteral("3.00 PB"), "bytes PB");
+    expectStr(humanBytes((qint64(1) << 50) - 1), QStringLiteral("1.00 PB"), "bytes just under 1PiB promotes");
+    expectStr(human(qint64(2) * 1024 * 1024 * 1024), QStringLiteral("2.00 TB"), "human TB");
+    expectStr(human(qint64(1024) * 1024 * 1024 - 1), QStringLiteral("1.00 TB"), "human just under 1TiB promotes");
     std::printf("%d checks, %d failure(s)\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -20,6 +20,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cstring>
+#include <cerrno>
 #include <cstdio>
 #include <thread>
 #include <signal.h>
@@ -1649,6 +1650,9 @@ static QString setDesktopKeys1017(QString content,bool on){
     return lines.join(QLatin1Char('\n'));
 }
 static bool autostartEnabled1017(const QString& path){
+    // Security batch1150: a FIFO/device entry blocked the
+    // Dock menu on open; only a regular file can be enabled.
+    if(!QFileInfo(path).isFile())return false;
     QFile f(path); if(!f.open(QIODevice::ReadOnly))return false;
     const QString c=QString::fromUtf8(f.read(262144));
     QString v;
@@ -1665,7 +1669,9 @@ bool AppsModel::opensAtLogin(const QString& exec) const {
     const QString id=QFileInfo(m_apps[i].desktopPath).fileName();
     if(id.isEmpty()||id.contains(QLatin1Char('/')))return false;
     const QString user=autostartDir1017()+QLatin1Char('/')+id;
-    if(QFileInfo::exists(user))return autostartEnabled1017(user);
+    const QFileInfo userInfo(user);
+    if(userInfo.exists()||userInfo.isSymLink())
+        return autostartEnabled1017(user);
     // System autostart counts until a user override hides it.
     for(const QString& d:QStandardPaths::standardLocations(
             QStandardPaths::GenericConfigLocation)){
@@ -1683,17 +1689,51 @@ bool AppsModel::setOpensAtLogin(const QString& exec,bool on){
             ||!id.endsWith(QStringLiteral(".desktop")))return false;
     const QString dir=autostartDir1017();
     const QString dest=dir+QLatin1Char('/')+id;
+    // Security batch1150: the entry is replaced itself, never
+    // written through (Settings batch626 shape). The old bare
+    // QFile WriteOnly|Truncate followed a planted symlink at
+    // the autostart path, truncating its target outside the
+    // autostart folder on a mere Dock toggle, created a
+    // dangling link's target, and blocked opening a FIFO
+    // entry. Read only a regular non-link entry (else the
+    // app's own .desktop), write a temp file in the
+    // autostart folder and rename it over the entry name:
+    // rename replaces a symlink/FIFO itself, so no target is
+    // ever touched.
+    const QFileInfo destInfo(dest);
+    const bool destRegular=destInfo.isFile()&&!destInfo.isSymLink();
+    if(!destRegular&&!QFileInfo(src).isFile())return false;
     QString content;
-    QFile in(QFileInfo::exists(dest)?dest:src);
+    QFile in(destRegular?dest:src);
     if(!in.open(QIODevice::ReadOnly))return false;
     content=QString::fromUtf8(in.read(262144)); in.close();
     if(!content.contains(QStringLiteral("[Desktop Entry]")))return false;
     if(!QDir().mkpath(dir))return false;
-    QFile out(dest);
-    if(!out.open(QIODevice::WriteOnly|QIODevice::Truncate))return false;
+    // QSaveFile follows a symlink at the destination, so it
+    // cannot be used here; mkstemp + rename (batch626) can.
     const QByteArray bytes=setDesktopKeys1017(content,on).toUtf8();
-    if(out.write(bytes)!=bytes.size())return false;
-    out.close();
+    QByteArray tmpl=(dir+QStringLiteral(
+        "/.vision-autostart-XXXXXX")).toUtf8();
+    const int fd=::mkstemp(tmpl.data());
+    if(fd<0)return false;
+    mode_t mode=0644;
+    struct stat st{};
+    if(destRegular&&::lstat(dest.toUtf8().constData(),&st)==0
+            &&S_ISREG(st.st_mode))
+        mode=st.st_mode&0777;
+    bool ok=::fchmod(fd,mode)==0;
+    qint64 done=0;
+    while(ok&&done<bytes.size()){
+        const ssize_t n=::write(fd,bytes.constData()+done,
+                                size_t(bytes.size()-done));
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0)ok=false; else done+=n;
+    }
+    if(::close(fd)!=0)ok=false;
+    if(ok)ok=::rename(tmpl.constData(),
+                      dest.toUtf8().constData())==0;
+    ::unlink(tmpl.constData());
+    if(!ok)return false;
     return opensAtLogin(exec)==on; // re-read confirm, never claim
 }
 

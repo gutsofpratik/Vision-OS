@@ -1365,7 +1365,7 @@ GlassWindow {
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
                     contentHeight: searchCol.implicitHeight
             Column { id: searchCol; width: parent.width; spacing: 2
-                SectionLabel { text: qsTr("Search results (%1)").arg(win.searchResults.length) }
+                SectionLabel { live: true; text: qsTr("Search results (%1)").arg(win.searchResults.length) }
                 Text { visible: win.searchResults.length === 0
                        text: qsTr("No events match “%1”.").arg(win.query)
                        color: Theme.muted; font.family: Theme.font
@@ -1821,10 +1821,10 @@ GlassWindow {
                             border.width: onMyVisionHead.activeFocus ? 1 : 0
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } } }
-                Text { text: qsTr("On My Vision"); color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: Theme.subhead
-                       font.weight: Font.DemiBold; leftPadding: 8; y: 4
-                       width: parent.width - 30 }
+                SectionLabel { text: qsTr("On My Vision"); heading: false
+                       leftPadding: 8; bottomPadding: 0; y: 4
+                       width: parent.width - 30
+                       Accessible.ignored: true }
                 GlassIcon { name: "chevron-down"; width: 12; height: 12
                     anchors.right: parent.right; anchors.rightMargin: 8
                     color: Theme.muted; y: 6
@@ -3799,17 +3799,17 @@ width: parent.width
                     onAccepted: win.saveEvent() }
             Row { width: parent.width; spacing: 10
                 Column { width: 140; spacing: 4
-                    SectionLabel { text: qsTr("Date") }
+                    SectionLabel { text: qsTr("Date"); heading: false; focusTarget: evDate; description: qsTr("Event start date") }
                     Field { id: evDate; width: parent.width; label: qsTr("Start date")
                             kind: "date"; placeholder: "YYYY-MM-DD"
                             onAccepted: win.saveEvent() } }
                 Column { width: 140; spacing: 4
-                    SectionLabel { text: qsTr("Ends") }
+                    SectionLabel { text: qsTr("Ends"); heading: false; focusTarget: evEndDate; description: qsTr("Event end date") }
                     Field { id: evEndDate; width: parent.width; label: qsTr("End date")
                             kind: "date"; placeholder: "YYYY-MM-DD"
                             onAccepted: win.saveEvent() } }
                 Column { width: parent.width - 300; spacing: 4
-                    SectionLabel { text: qsTr("Day") }
+                    SectionLabel { text: qsTr("Day"); heading: false; description: qsTr("Day of the event") }
                     Text { height: 30; verticalAlignment: Text.AlignVCenter
                            width: parent.width; elide: Text.ElideRight
                            text: Calendar.dateLabel(evDate.text, "dddd, d MMMM yyyy")
@@ -3833,17 +3833,17 @@ width: parent.width
             Row { width: parent.width; spacing: 10
                 visible: !win.editorAllDay
                 Column { width: (parent.width - 10) / 2; spacing: 4
-                    SectionLabel { text: qsTr("Starts") }
+                    SectionLabel { text: qsTr("Starts"); heading: false; focusTarget: evStart; description: qsTr("Event start time") }
                     Field { id: evStart; width: parent.width; placeholder: "09:00"
                             kind: "time"; label: qsTr("Start time")
                             onAccepted: win.saveEvent() } }
                 Column { width: (parent.width - 10) / 2; spacing: 4
-                    SectionLabel { text: qsTr("Ends") }
+                    SectionLabel { text: qsTr("Ends"); heading: false; focusTarget: evEnd; description: qsTr("Event end time") }
                     Field { id: evEnd; width: parent.width; placeholder: "10:00"
                             kind: "time"; label: qsTr("End time")
                             onAccepted: win.saveEvent() } } }
             Column { width: parent.width; spacing: 4
-                SectionLabel { text: qsTr("Location") }
+                SectionLabel { text: qsTr("Location"); heading: false; focusTarget: evLocation }
                 Field { id: evLocation; width: parent.width
                         label: qsTr("Location"); maximumLength: 200
                         placeholder: qsTr("Add location (optional)")
@@ -4107,7 +4107,7 @@ width: parent.width
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.fontSize }
                 Column { width: parent.width; spacing: 4
-                    SectionLabel { text: qsTr("Server") }
+                    SectionLabel { text: qsTr("Server"); heading: false; focusTarget: acctServer; enabled: !Calendar.syncing }
                     Field { id: acctServer; width: parent.width; label: qsTr("Server")
                             maximumLength: 500; enabled: !Calendar.syncing
                             inputMethodHints: Qt.ImhUrlCharactersOnly
@@ -4121,7 +4121,7 @@ width: parent.width
                        font.pixelSize: Theme.caption }
                 Row { width: parent.width; spacing: 10
                     Column { width: (parent.width - 10) / 2; spacing: 4
-                        SectionLabel { text: qsTr("Username") }
+                        SectionLabel { text: qsTr("Username"); heading: false; focusTarget: acctUser; enabled: !Calendar.syncing }
                         Field { id: acctUser; width: parent.width; label: qsTr("Username")
                                 maximumLength: 200; enabled: !Calendar.syncing
                                 inputMethodHints: Qt.ImhNoAutoUppercase
@@ -4129,7 +4129,7 @@ width: parent.width
                                 placeholder: qsTr("username")
                                 onAccepted: win.connectAccount() } }
                     Column { width: (parent.width - 10) / 2; spacing: 4
-                        SectionLabel { text: qsTr("Email (for invitations)") }
+                        SectionLabel { text: qsTr("Email (for invitations)"); heading: false; focusTarget: acctEmail; enabled: !Calendar.syncing }
                         Field { id: acctEmail; width: parent.width; label: qsTr("Email")
                                 maximumLength: 254; enabled: !Calendar.syncing
                                 inputMethodHints: Qt.ImhEmailCharactersOnly
@@ -4137,7 +4137,7 @@ width: parent.width
                                 placeholder: "you@example.com"
                                 onAccepted: win.connectAccount() } } }
                 Column { width: parent.width; spacing: 4
-                    SectionLabel { text: qsTr("Password") }
+                    SectionLabel { text: qsTr("Password"); heading: false; focusTarget: acctPassword; enabled: !Calendar.syncing }
                     Field { id: acctPassword; width: parent.width; label: qsTr("Password")
                             echoMode: TextInput.Password
                             maximumLength: 256; enabled: !Calendar.syncing

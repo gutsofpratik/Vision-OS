@@ -11,8 +11,7 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Font Book")
     minimumWidth: 680; minimumHeight: 460
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
     property bool sidebarOpen: true
     property string query: ""
@@ -290,11 +289,12 @@ GlassWindow {
                                        .arg(parent.modelData).arg(win.selected).arg(text) } } } } }
             GlassScrollEdge { anchors.top: parent.top; anchors.left: parent.left
                               anchors.right: parent.right; edge: "top"
-                              active: previewFlick.contentY > 4 }
+                              strength: Math.max(0, Math.min(1, previewFlick.contentY / 28))
+                              active: strength > 0.02 }
             GlassScrollEdge { anchors.bottom: parent.bottom; anchors.left: parent.left
                               anchors.right: parent.right; edge: "bottom"
-                              active: previewFlick.contentY
-                                  < previewFlick.contentHeight - previewFlick.height - 4 }
+                              strength: Math.max(0, Math.min(1, (previewFlick.contentHeight - previewFlick.height - previewFlick.contentY) / 28))
+                              active: strength > 0.02 }
             GlassScrollBar { target: previewFlick; anchors.right: parent.right
                              anchors.top: parent.top; anchors.bottom: parent.bottom } } }
 }

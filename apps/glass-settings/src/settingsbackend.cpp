@@ -4296,15 +4296,41 @@ static bool readRawFile(const QString& path, QString& content,
     }
     return true;
 }
+// Security batch1165: this backs every Settings unit/script/
+// ini/Screen Time write, and a bare Truncate followed a
+// planted symlink at the entry (target overwritten on a mere
+// toggle, dangling link created its target, FIFO blocked in
+// open()). QSaveFile renames over the entry itself, so a link
+// or FIFO is replaced, never written through or opened; the
+// write is size-checked so a short write cannot fake success,
+// and an existing regular file's permissions are carried over
+// (wayvnc/Screen Time confs must not widen from 0600).
 static bool writeTextFile(const QString& path, const QString& content,
                           QString& error) {
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)
-            || f.write(content.toUtf8()) < 0) {
-        error = QObject::tr("Writing %1 failed: %2").arg(path, f.errorString());
+    const QFileInfo existing(path);
+    const bool keepMode = existing.isFile() && !existing.isSymLink();
+    const QFileDevice::Permissions mode = existing.permissions();
+    // QSaveFile resolves a pre-existing symlink and writes
+    // through it, so unlink a non-regular entry itself first
+    // (its target is never touched); a link planted after
+    // this is replaced by the commit rename, not followed.
+    if ((existing.isSymLink()
+            || (existing.exists() && !existing.isFile()))
+            && !QFile::remove(path)) {
+        error = QObject::tr("Writing %1 failed: that name is not a "
+                            "regular file and could not be replaced.")
+                    .arg(path);
         return false;
     }
-    f.close();
+    QSaveFile f(path);
+    const QByteArray bytes = content.toUtf8();
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)
+            || (keepMode && !f.setPermissions(mode))
+            || f.write(bytes) != bytes.size() || !f.commit()) {
+        error = QObject::tr("Writing %1 failed: %2").arg(path, f.errorString());
+        f.cancelWriting();
+        return false;
+    }
     return true;
 }
 // Security batch626: a login-item entry is replaced itself,
@@ -8153,7 +8179,13 @@ static QString iniGet(const QString& path, const QString& section,
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return fallback;
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    // Security batch1160: KConfig uses the LAST entry when a
+    // key/group is defined multiple times in one file, so the
+    // read must too -- returning the first match showed proxy
+    // Off while a second [Proxy Settings] section kept KIO on
+    // a manual proxy.
     bool in = false;
+    QString found = fallback;
     for (const QString& raw :
          QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
@@ -8164,9 +8196,9 @@ static QString iniGet(const QString& path, const QString& section,
         if (!in) continue;
         const int eq = line.indexOf(QLatin1Char('='));
         if (eq > 0 && line.left(eq).trimmed() == key)
-            return line.mid(eq + 1).trimmed();
+            found = line.mid(eq + 1).trimmed();
     }
-    return fallback;
+    return found;
 }
 
 // Security batch741: iniSet/iniRemove treated "exists but
@@ -8253,22 +8285,40 @@ static bool iniSet(const QString& path, const QString& section,
     if (!iniReadForWrite(path, lines, writePath, error))
         return false;
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
-    int headerAt = -1, sectionEnd = lines.size(), keyAt = -1;
+    // Security batch1160: scan EVERY matching section, not just
+    // the first -- KConfig last-entry-wins meant a duplicate
+    // section/key later in the file silently overrode the value
+    // written here (proxy Off settled while KIO stayed manual).
+    // Converge: keep the entry at the last occurrence, drop
+    // earlier duplicates; a fresh key lands at the end of the
+    // last matching section.
+    int lastHeaderAt = -1, lastSectionEnd = lines.size();
+    QVector<int> keyAts;
+    bool inSection = false;
     for (int i = 0; i < lines.size(); ++i) {
         const QString line = lines.at(i).trimmed();
         if (line.startsWith(QLatin1Char('['))) {
-            if (headerAt < 0 && line == header) headerAt = i;
-            else if (headerAt >= 0) { sectionEnd = i; break; }
+            if (inSection) lastSectionEnd = i;
+            inSection = line == header;
+            if (inSection) {
+                lastHeaderAt = i;
+                lastSectionEnd = lines.size();
+            }
             continue;
         }
-        if (headerAt >= 0) {
+        if (inSection) {
             const int eq = line.indexOf(QLatin1Char('='));
-            if (eq > 0 && line.left(eq).trimmed() == key) keyAt = i;
+            if (eq > 0 && line.left(eq).trimmed() == key)
+                keyAts.append(i);
         }
     }
     const QString entry = key + QLatin1Char('=') + value;
-    if (keyAt >= 0) lines[keyAt] = entry;
-    else if (headerAt >= 0) lines.insert(sectionEnd, entry);
+    if (!keyAts.isEmpty()) {
+        lines[keyAts.last()] = entry;
+        for (int i = keyAts.size() - 2; i >= 0; --i)
+            lines.removeAt(keyAts.at(i));
+    } else if (lastHeaderAt >= 0)
+        lines.insert(lastSectionEnd, entry);
     else {
         if (!lines.isEmpty() && !lines.last().isEmpty())
             lines << QString();
@@ -8457,35 +8507,45 @@ void SettingsBackend::readWired(std::function<void()> done) {
     // TurnOffDisplayIdleTimeoutSec (-1 = never). Absent keys read
     // as the locker/PowerDevil defaults, never invented state.
     {
-        // User file wins; otherwise the shipped /etc/xdg file
-        // (Autolock=false) is what the shell's idle autolock
-        // honours, so the row must read it too -- absent-user-
-        // file defaults alone reported "5 minutes" on a fresh
-        // install where autolock was actually off.
+        // Security batch1135: cascade PER KEY (user, then the
+        // shipped /etc/xdg file with Autolock=false /
+        // LockOnResume=false, then the compiled default).
+        // Picking one whole file meant a partial user file --
+        // exactly what setting only Require password or only
+        // Screen saver writes -- dropped the shipped false
+        // and flipped the OTHER row to 5 minutes / Immediately
+        // the user never chose (and the shell autolocked /
+        // demanded a password on resume to match).
         const QString userLocker = configBaseDir()
             + QStringLiteral("/kscreenlockerrc");
-        const QString locker = QFileInfo::exists(userLocker)
-            ? userLocker
-            : etcRootDir() + QStringLiteral("/xdg/kscreenlockerrc");
-        const bool autolock = iniGet(locker, QStringLiteral("Daemon"),
-                                     QStringLiteral("Autolock"),
-                                     QStringLiteral("true"))
+        const QString etcLocker =
+            etcRootDir() + QStringLiteral("/xdg/kscreenlockerrc");
+        const QString absent = QStringLiteral("\x01absent");
+        auto lockerGet = [&](const QString& key,
+                             const QString& fallback) {
+            const QString user = iniGet(
+                userLocker, QStringLiteral("Daemon"), key, absent);
+            return user != absent
+                ? user
+                : iniGet(etcLocker, QStringLiteral("Daemon"), key,
+                         fallback);
+        };
+        const bool autolock = lockerGet(QStringLiteral("Autolock"),
+                                        QStringLiteral("true"))
                                   .toLower()
                               == QStringLiteral("true");
-        const int timeout = iniGet(locker, QStringLiteral("Daemon"),
-                                   QStringLiteral("Timeout"),
-                                   QStringLiteral("5")).toInt();
+        const int timeout = lockerGet(QStringLiteral("Timeout"),
+                                      QStringLiteral("5")).toInt();
         m_screenSaverIdle = !autolock || timeout <= 0
             ? tr("Never")
             : tr("%1 minutes").arg(timeout);
-        const bool onResume = iniGet(locker, QStringLiteral("Daemon"),
-                                     QStringLiteral("LockOnResume"),
-                                     QStringLiteral("true"))
+        const bool onResume = lockerGet(
+                                  QStringLiteral("LockOnResume"),
+                                  QStringLiteral("true"))
                                   .toLower()
                               == QStringLiteral("true");
-        const int grace = iniGet(locker, QStringLiteral("Daemon"),
-                                 QStringLiteral("LockGrace"),
-                                 QStringLiteral("0")).toInt();
+        const int grace = lockerGet(QStringLiteral("LockGrace"),
+                                    QStringLiteral("0")).toInt();
         m_requirePassword = !onResume ? tr("Never")
             : grace <= 0 ? tr("Immediately")
             : grace < 60 ? tr("%1 seconds").arg(grace)
@@ -11896,12 +11956,27 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
             });
     };
     auto readKill = [this, readVpnDisc] {
+        // Security batch1125: enablement is not enforcement.
+        // The unit is Type=oneshot RemainAfterExit=yes, so it
+        // is active exactly while its nftables table is loaded;
+        // enabled-but-inactive (stopped, or ExecStart nft -f
+        // failed at boot) enforces nothing yet read ON, and
+        // disabled-but-active still drops non-tunnel traffic
+        // yet read OFF. The row reads live activity; known
+        // when either probe knows the unit (absent unit =
+        // known OFF from is-enabled alone).
         readUnitEnabled(
             QStringLiteral("glass-vpn-killswitch.service"), false,
-            [this, readVpnDisc](bool known, bool on) {
-                m_vpnKillSwitchKnown = known;
-                m_vpnKillSwitch = on;
-                readVpnDisc();
+            [this, readVpnDisc](bool known, bool) {
+                readUnitState(
+                    QStringLiteral("glass-vpn-killswitch.service"),
+                    false,
+                    [this, readVpnDisc, known](bool known2,
+                                               bool active) {
+                        m_vpnKillSwitchKnown = known || known2;
+                        m_vpnKillSwitch = active;
+                        readVpnDisc();
+                    });
             });
     };
     auto readHotspotTimer = [this, readKill] {
@@ -16167,22 +16242,13 @@ exit $rc
     });
 }
 
-void SettingsBackend::readTrackerBlock() {
-    QFile f(etcRootDir() + QStringLiteral("/hosts"));
-    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
-        m_trackerBlockKnown = false;
-        m_trackerBlock = false;
-        return;
-    }
-    m_trackerBlockKnown = true;
-    m_trackerBlock = QString::fromUtf8(f.readAll()).contains(
-        QStringLiteral("# vision-tracker-block begin"));
-}
-void SettingsBackend::setTrackerBlock(bool on) {
-    if (m_wiredBusy) return;
-    // Curated tracker/ad domains (the well-known analytics and
-    // ad-network endpoints blocklists converge on). This is a
-    // domain block, not an IP-hiding relay — the pane says so.
+// Curated tracker/ad domains (the well-known analytics and
+// ad-network endpoints blocklists converge on). This is a
+// domain block, not an IP-hiding relay — the pane says so.
+// Security batch1130: shared by the reader and the setter so
+// the read can verify every domain is blocked in BOTH
+// families (see readTrackerBlock).
+static const QStringList& trackerBlockDomains() {
     static const QStringList domains = {
         QStringLiteral("doubleclick.net"),
         QStringLiteral("ad.doubleclick.net"),
@@ -16246,13 +16312,56 @@ void SettingsBackend::setTrackerBlock(bool on) {
         QStringLiteral("track.hubspot.com"),
         QStringLiteral("widget.intercom.io"),
     };
+    return domains;
+}
+
+void SettingsBackend::readTrackerBlock() {
+    QFile f(etcRootDir() + QStringLiteral("/hosts"));
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
+        m_trackerBlockKnown = false;
+        m_trackerBlock = false;
+        return;
+    }
+    m_trackerBlockKnown = true;
+    // Security batch1130: the marker alone is not ON. The old
+    // block carried only IPv4 0.0.0.0 entries, so on a
+    // dual-stack network every listed domain still resolved
+    // over IPv6 (AAAA from DNS, no hosts entry to override
+    // it) while the toggle read ON. ON means every curated
+    // domain has both a 0.0.0.0 and a :: entry; a legacy
+    // IPv4-only block reads OFF, and turning it on rewrites
+    // it dual-stack.
+    const QString text = QString::fromUtf8(f.readAll());
+    if (!text.contains(
+            QStringLiteral("# vision-tracker-block begin"))) {
+        m_trackerBlock = false;
+        return;
+    }
+    QSet<QString> lines;
+    for (const QString& raw : text.split(QLatin1Char('\n')))
+        lines.insert(raw.trimmed());
+    m_trackerBlock = true;
+    for (const QString& d : trackerBlockDomains()) {
+        if (!lines.contains(QStringLiteral("0.0.0.0 ") + d)
+                || !lines.contains(QStringLiteral(":: ") + d)) {
+            m_trackerBlock = false;
+            break;
+        }
+    }
+}
+void SettingsBackend::setTrackerBlock(bool on) {
+    if (m_wiredBusy) return;
+    const QStringList& domains = trackerBlockDomains();
     QString block = QStringLiteral(
         "# vision-tracker-block begin\n"
         "# Managed by Vision Settings - tracker/ad domains\n"
-        "# mapped to 0.0.0.0. Removing this block turns\n"
-        "# Limit IP address tracking off.\n");
+        "# mapped to 0.0.0.0 and :: (both families, so IPv6\n"
+        "# cannot resolve around the block). Removing this\n"
+        "# block turns Limit IP address tracking off.\n");
     for (const QString& d : domains)
         block += QStringLiteral("0.0.0.0 ") + d
+            + QLatin1Char('\n')
+            + QStringLiteral(":: ") + d
             + QLatin1Char('\n');
     block += QStringLiteral("# vision-tracker-block end\n");
     const QString hosts = etcRootDir() + QStringLiteral("/hosts");
@@ -17784,30 +17893,73 @@ void SettingsBackend::setAskToBuy(bool on) {
         });
     });
 }
-void SettingsBackend::readCrashReports() {
-    // Effective systemd-coredump Storage: main file, then
-    // drop-ins weakest-first (/usr/lib, /run, /etc), last wins;
-    // unset anywhere is systemd's documented external default.
-    QString storage = QStringLiteral("external");
-    QStringList files{etcRootDir()
-                      + QStringLiteral("/systemd/coredump.conf")};
-    for (const QString& dir :
-         {QStringLiteral("/usr/lib/systemd/coredump.conf.d"),
-          QStringLiteral("/run/systemd/coredump.conf.d"),
-          etcRootDir()
-              + QStringLiteral("/systemd/coredump.conf.d")}) {
-        const QStringList drops = QDir(dir).entryList(
-            {QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
-        for (const QString& d : drops)
-            files.append(dir + QLatin1Char('/') + d);
-    }
-    for (const QString& file : files)
+// Security batch1140: effective systemd Storage= for
+// coredump.conf/journald.conf, parsed the way systemd parses
+// it. The old readers grouped drop-ins by directory (/usr/lib,
+// then /run, then /etc, last wins) and read only the /etc main
+// file, so a vendor 99-*.conf Storage=external overrode
+// Settings' own /etc 49-vision-*.conf Storage=none in reality
+// while the crash-report row settled OFF -- dumps kept being
+// retained after the user turned retention off (same shape for
+// journal storage). systemd instead: the main file is the
+// first existing of /etc, /run, /usr/lib; drop-ins from all
+// three .d directories sort lexicographically by filename
+// regardless of directory, a same-named file in a stronger
+// directory masks the weaker one, drop-ins override the main
+// file, and Storage= counts only inside its section. An empty
+// Storage= resets to the documented default.
+static QString effectiveSystemdStorage(const QString& conf,
+                                       const QString& section,
+                                       const QString& fallback) {
+    const QStringList dirs{
+        etcRootDir() + QStringLiteral("/systemd"),
+        gatedTestRoot("GLASS_SETTINGS_RUN_ROOT",
+                      QStringLiteral("/run"))
+            + QStringLiteral("/systemd"),
+        gatedTestRoot("GLASS_SETTINGS_USRLIB_ROOT",
+                      QStringLiteral("/usr/lib"))
+            + QStringLiteral("/systemd")};
+    QString storage = fallback;
+    auto parse = [&](const QString& file) {
+        bool inSection = false;
         for (const QString& raw :
              readTextFile(file).split(QLatin1Char('\n'))) {
             const QString t = raw.trimmed();
-            if (t.startsWith(QStringLiteral("Storage=")))
-                storage = t.mid(8).trimmed().toLower();
+            if (t.startsWith(QLatin1Char('['))
+                && t.endsWith(QLatin1Char(']'))) {
+                inSection = t.mid(1, t.size() - 2).trimmed()
+                            == section;
+            } else if (inSection
+                       && t.startsWith(QStringLiteral("Storage="))) {
+                const QString v =
+                    t.mid(8).trimmed().toLower();
+                storage = v.isEmpty() ? fallback : v;
+            }
         }
+    };
+    for (const QString& dir : dirs) {
+        const QString main = dir + QLatin1Char('/') + conf;
+        if (QFileInfo::exists(main)) {
+            parse(main);
+            break;
+        }
+    }
+    QMap<QString, QString> dropins;  // basename -> path
+    for (int i = dirs.size() - 1; i >= 0; --i) {
+        const QString dropDir = dirs.at(i) + QLatin1Char('/')
+                                + conf + QStringLiteral(".d");
+        for (const QString& name :
+             QDir(dropDir).entryList({QStringLiteral("*.conf")},
+                                     QDir::Files, QDir::Name))
+            dropins.insert(name, dropDir + QLatin1Char('/') + name);
+    }
+    for (const QString& file : dropins) parse(file);
+    return storage;
+}
+void SettingsBackend::readCrashReports() {
+    const QString storage = effectiveSystemdStorage(
+        QStringLiteral("coredump.conf"),
+        QStringLiteral("Coredump"), QStringLiteral("external"));
     m_crashReportsKnown = true;
     m_crashReports = storage != QStringLiteral("none");
 }
@@ -17819,10 +17971,21 @@ void SettingsBackend::setCrashReports(bool on) {
         "[Coredump]\nStorage=%1\n")
         .arg(on ? QStringLiteral("external")
                 : QStringLiteral("none"));
+    // 99- so the choice also beats vendor drop-ins sorting
+    // before it; the stale 49- file from older builds is
+    // removed in the same approval so it cannot resurrect.
     const QString dest = etcRootDir() + QStringLiteral(
+        "/systemd/coredump.conf.d/99-vision-crash-reports.conf");
+    const QString stale = etcRootDir() + QStringLiteral(
         "/systemd/coredump.conf.d/49-vision-crash-reports.conf");
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
-    run(QStringLiteral("pkexec"), rootInstallArgs(content, dest),
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         kRootInstallFn
+             + QStringLiteral("vi \"$2\" 0644 \"$1\" "
+                              "&& rm -f \"$3\""),
+         QStringLiteral("vision-crash-reports"), content, dest,
+         stale},
         120000, kPkexecHint,
         [this, on](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
@@ -17844,30 +18007,13 @@ void SettingsBackend::setCrashReports(bool on) {
 }
 
 void SettingsBackend::readJournalStorage() {
-    // Effective journald Storage: main file, then drop-ins
-    // weakest-first (/usr/lib, /run, /etc), last wins; unset
-    // anywhere is systemd's documented auto default. Values the
-    // picker does not offer (none) stay verbatim.
-    QString storage = QStringLiteral("auto");
-    QStringList files{etcRootDir()
-                      + QStringLiteral("/systemd/journald.conf")};
-    for (const QString& dir :
-         {QStringLiteral("/usr/lib/systemd/journald.conf.d"),
-          QStringLiteral("/run/systemd/journald.conf.d"),
-          etcRootDir()
-              + QStringLiteral("/systemd/journald.conf.d")}) {
-        const QStringList drops = QDir(dir).entryList(
-            {QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
-        for (const QString& d : drops)
-            files.append(dir + QLatin1Char('/') + d);
-    }
-    for (const QString& file : files)
-        for (const QString& raw :
-             readTextFile(file).split(QLatin1Char('\n'))) {
-            const QString t = raw.trimmed();
-            if (t.startsWith(QStringLiteral("Storage=")))
-                storage = t.mid(8).trimmed().toLower();
-        }
+    // Effective journald Storage via effectiveSystemdStorage
+    // (batch1140); unset anywhere is systemd's documented
+    // auto default. Values the picker does not offer (none)
+    // stay verbatim.
+    const QString storage = effectiveSystemdStorage(
+        QStringLiteral("journald.conf"),
+        QStringLiteral("Journal"), QStringLiteral("auto"));
     m_journalStorage = storage == QStringLiteral("auto")
             ? tr("Automatic")
         : storage == QStringLiteral("persistent")
@@ -17889,7 +18035,10 @@ void SettingsBackend::setJournalStorage(const QString& label) {
     const QString content = QStringLiteral(
         "# Managed by Vision Settings \u2014 system log storage.\n"
         "[Journal]\nStorage=%1\n").arg(value);
+    // 99- + stale 49- removal, as in setCrashReports.
     const QString dest = etcRootDir() + QStringLiteral(
+        "/systemd/journald.conf.d/99-vision-journal-storage.conf");
+    const QString stale = etcRootDir() + QStringLiteral(
         "/systemd/journald.conf.d/49-vision-journal-storage.conf");
     // Batch78: trusted absolute systemctl (absent = refusal
     // before pkexec) + journald still running after the
@@ -17909,10 +18058,10 @@ void SettingsBackend::setJournalStorage(const QString& label) {
     run(QStringLiteral("pkexec"),
         {QStringLiteral("sh"), QStringLiteral("-c"),
          kRootInstallFn + QStringLiteral(
-             "vi \"$2\" 0644 \"$1\" && "
+             "vi \"$2\" 0644 \"$1\" && rm -f \"$4\" && "
              "\"$3\" restart systemd-journald"),
          QStringLiteral("vision-journal-storage"), content, dest,
-         systemctl},
+         systemctl, stale},
         120000, kPkexecHint,
         [this, label](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;

@@ -969,7 +969,7 @@ GlassWindow {
                                  win.width - (win.sidebarOpen
                                      ? Theme.sidebarWidth : 124)
                                  - 180))
-                             clearButton: true
+                             search: true; clearButton: true; label: qsTr("Search reminders")
                              placeholder: qsTr("Search")
                              onTextChanged: win.searchQuery = text }
             GlassGroup {
@@ -2975,7 +2975,7 @@ GlassWindow {
         x: Math.min(win.ctxX, win.width - 216)
         y: Math.min(win.ctxY, win.height - 272)
         width: 208; height: 252; radius: Theme.radiusMenu; color: Theme.panelColor
-        border.color: Theme.hairline; border.width: 1
+        border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
         opacity: win.ctxOpen ? 1 : 0
         scale: win.ctxOpen || Theme.reduceMotion ? 1 : 0.96
         transformOrigin: Qt.application.layoutDirection === Qt.RightToLeft

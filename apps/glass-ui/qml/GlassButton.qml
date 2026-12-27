@@ -100,7 +100,8 @@ Rectangle {
     // faded out) must not stay clickable/keyable/AT-pressable or
     // keep focus. Binding walk captures ancestor visible/opacity.
     readonly property bool _live: {
-        if (!root.enabled || !root.visible || root.opacity <= 0)
+        if (!root.enabled || root.inert || !root.visible
+                || root.opacity <= 0)
             return false
         for (var n = root.parent; n; n = n.parent) {
             if (n.visible === false || n.opacity === 0
@@ -150,6 +151,10 @@ Rectangle {
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     property bool keyboardFocusable: true // batch642 F3
+    // Inert (batch1127): input/focus/AT dead like disabled, but
+    // colours hold -- a dialog pill mid exit-fade or under a
+    // stacked dialog must not snap to disabled grey.
+    property bool inert: false
     activeFocusOnTab: root._live && root.keyboardFocusable
     // One key handler for Space/Return/Enter (was three).
     onActiveFocusChanged: {

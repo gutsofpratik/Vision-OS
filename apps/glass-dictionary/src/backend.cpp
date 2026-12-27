@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
@@ -88,9 +89,36 @@ QByteArray serializeList(const QVariantList& list) {
 bool saveList(const QString& name, const QVariantList& list) {
     const QByteArray raw = serializeList(list);
     if (raw.size() > kMaxUserWordsBytes) return false;
-    QFile f(dataFile(name));
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
-    return f.write(raw) == raw.size();
+    // Security batch1155: dictionary.json is the user's own
+    // words and definitions. A bare QFile WriteOnly|Truncate
+    // landed default-umask 0644 (other local accounts could
+    // read them wherever the home directory is traversable;
+    // Passwords/Notes/Messages/Contacts/Calendar/Mail/Browser/
+    // Reminders/Stickies save 0600), Truncate followed a
+    // planted symlink at the store path and overwrote its
+    // target outside AppData (a dangling link created its
+    // target), a FIFO store blocked addWord on open, and the
+    // previous store was destroyed before the write. Drop the
+    // link first so the save lands as a regular file here,
+    // write via QSaveFile checked (write + flush, so a short
+    // write never commits a truncated temp over the previous
+    // store), and set 0600 on the open temp so the renamed
+    // store is owner-only from birth (a pre-existing loose
+    // store tightens on this save; the rename also replaces a
+    // FIFO entry instead of blocking on it).
+    const QString path = dataFile(name);
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (f.write(raw) != raw.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path,
+                          QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return true;
 }
 
 // Backend batch828: search compared toLower() only, so an
@@ -102,16 +130,53 @@ bool saveList(const QString& name, const QVariantList& list) {
 // decomposition (æ/œ/ß/ø/đ/ł/þ/ð). Prefix semantics, the
 // 60-row cap and result order are unchanged.
 QString dictionarySearchKey(const QString& in) {
+    // Backend batch1168 (searchkey1168): the fold above got
+    // equivalence wrong both ways. (1) Punctuation variants were
+    // distinct letters: a user word pasted from the web carries
+    // a curly apostrophe (don\u2019t) / non-breaking hyphen
+    // (well\u2011known) while the system list and the keyboard
+    // carry ASCII, so "don't" never found the user's own word
+    // and a curly query never found the system's. Fold
+    // apostrophe and dash variants to ASCII before decomposing
+    // (U+00B4 would otherwise decompose to space + mark).
+    // (2) Every combining mark was dropped, so a Hindi vowel
+    // sign -- part of the word, never an accent -- folded away
+    // and "\u0915\u0924" matched "\u0915\u093f\u0924\u093e\u092c".
+    // Drop marks after Latin letters only, as Contacts
+    // (batch863) and Books (batch894) already do.
+    QString folded = in.trimmed();
+    for (QChar& c : folded) {
+        switch (c.unicode()) {
+        case 0x2018: case 0x2019: case 0x02bc: case 0x2032:
+        case 0x0060: case 0x00b4:
+            c = QLatin1Char('\''); break;
+        case 0x2010: case 0x2011: case 0x2012: case 0x2013:
+        case 0x2014: case 0x2212:
+            c = QLatin1Char('-'); break;
+        default: break;
+        }
+    }
     const QString decomposed =
-        in.trimmed().toCaseFolded().normalized(QString::NormalizationForm_D);
+        folded.toCaseFolded().normalized(QString::NormalizationForm_D);
     QString out;
     out.reserve(decomposed.size());
+    ushort lastBase = 0;
     for (const QChar c : decomposed) {
         const QChar::Category cat = c.category();
         if (cat == QChar::Mark_NonSpacing
             || cat == QChar::Mark_SpacingCombining
-            || cat == QChar::Mark_Enclosing)
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (latinBase) continue;
+            out += c;
             continue;
+        }
+        lastBase = c.unicode();
         switch (c.unicode()) {
         case 0x00e6: out += QStringLiteral("ae"); break; // æ
         case 0x0153: out += QStringLiteral("oe"); break; // œ
@@ -121,6 +186,7 @@ QString dictionarySearchKey(const QString& in) {
         case 0x0142: out += QLatin1Char('l'); break;     // ł
         case 0x00fe: out += QStringLiteral("th"); break; // þ
         case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
         default: out += c; break;
         }
     }

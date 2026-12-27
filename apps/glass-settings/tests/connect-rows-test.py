@@ -195,7 +195,7 @@ for lab in ("Automatic", "Persistent", "Volatile"):
     check(f'"{lab}"' in SYS, f"journalStorage: QML label {lab}")
     check(f'tr("{lab}")' in CPP,
           f"journalStorage: backend label {lab}")
-for token in ("journald.conf.d/49-vision-journal-storage.conf",
+for token in ("journald.conf.d/99-vision-journal-storage.conf",
               "restart systemd-journald", "Storage=%1",
               "verifySystemUnitRunning("):
     check(token in CPP, f"journalStorage token missing: {token}")

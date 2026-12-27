@@ -415,8 +415,26 @@ struct Parser {
             // Percent postfix when what follows cannot continue a modulo
             // (end, operator, closing bracket); otherwise a % b is modulo
             // handled here so precedence matches * and /.
+            // Batch1123: a named constant after % is the same
+            // implicit factor as the π glyph / a bracket, which
+            // already read as percent-times-factor ("50%π" and
+            // "50 percent pi" are π/2) — "50%pi" must not read
+            // as 50 modulo π. Modulo by a number or a variable
+            // ("10 % 3", "10 % x") is untouched: only the
+            // reserved constant names primary() itself claims
+            // before any variable are percent factors here.
             int save = i; i++; QChar n = peek();
-            if (n.isNull() || n == ')' || n == '+' || n == '-' || n == '*' ||
+            QString word;
+            int wordEnd = 0;
+            const bool namedConstant = n.isLetter()
+                && peekWord(word, wordEnd)
+                && (word == QStringLiteral("pi")
+                    || word == QStringLiteral("tau")
+                    || word == QStringLiteral("phi")
+                    || word == QStringLiteral("e")
+                    || word == QStringLiteral("ans"));
+            if (namedConstant || n.isNull() || n == ')' || n == '+'
+                || n == '-' || n == '*' ||
                 n == '/' || n == QChar(0x00D7) || n == QChar(0x00F7) ||
                 n == '(' || n == QChar(0x03C0)) {
                 pctFlag = true; pctRaw = v; v /= 100.0;

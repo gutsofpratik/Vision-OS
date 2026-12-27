@@ -49,6 +49,21 @@ int main(int argc, char** argv) {
     // A query of only combining marks folds to nothing: no hits,
     // never everything.
     CHECK(hits(QStringLiteral("́")) == 0);
+    // Backend batch1193 (booksfold1193): search matched the whole
+    // folded query as one substring, so word order / punctuation
+    // joining words defeated it -- "zoe cafe" missed "Café with
+    // Zoë", "sao-paulo" missed "São Paulo Guide". Every folded
+    // word must match, punctuation is a separator on both sides.
+    CHECK(hits(QStringLiteral("zoe cafe")) == 1);
+    CHECK(hits(QStringLiteral("sao-paulo")) == 1);
+    CHECK(hits(QStringLiteral("cafe,zoe")) == 1);
+    CHECK(hits(QStringLiteral("cafe_with_zoe")) == 1);
+    CHECK(hits(QStringLiteral("paulo/guide")) == 1);
+    CHECK(hits(QStringLiteral("soren resume")) == 1);
+    CHECK(hits(QStringLiteral("sao  paulo")) == 1);
+    CHECK(hits(QStringLiteral("cafe!")) == 2);
+    CHECK(hits(QStringLiteral("!!!")) == 0);
+    CHECK(hits(QStringLiteral("cafe xyzzy")) == 0);
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

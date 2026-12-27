@@ -18,8 +18,7 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true
     title: win.docName + (win.dirty ? qsTr(" — Edited") : "")
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     appId: "org.glassos.writer"; appName: qsTr("Writer")
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -427,11 +426,13 @@ GlassWindow {
         GlassScrollEdge { edge: "top"; z: 1
             anchors.top: flick.top; anchors.left: flick.left
             anchors.right: flick.right
-            active: flick.contentY > 4 }
+            strength: Math.max(0, Math.min(1, flick.contentY / 28))
+            active: strength > 0.02 }
         GlassScrollEdge { edge: "bottom"; z: 1
             anchors.bottom: flick.bottom; anchors.left: flick.left
             anchors.right: flick.right
-            active: flick.contentY + flick.height < flick.contentHeight - 4 }
+            strength: Math.max(0, Math.min(1, (flick.contentHeight - flick.height - flick.contentY) / 28))
+            active: strength > 0.02 }
         GlassScrollBar { target: flick }
         Text { id: statusLine
                anchors.left: parent.left; anchors.leftMargin: 16

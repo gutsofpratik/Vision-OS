@@ -1057,6 +1057,7 @@ GlassWindow {
         Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField; width: 0; visible: false
+                             search: true; clearButton: true; label: qsTr("Search for a place")
                              placeholder: qsTr("Search for a place")
                              onTextChanged: {
                                  win.searchOpen = text.trim().length >= 2
@@ -1156,7 +1157,7 @@ GlassWindow {
                 radius: copyPill.radius + 2; color: Theme.shadowSoft
                 opacity: Theme.reduceTransparency ? 0
                          : copyPill.opacity * 0.55; visible: copyPill.visible }
-    GlassPanel { id: copyPill; z: 30; radius: 19; color: Theme.glassStrong
+    GlassPanel { id: copyPill; z: 30; radius: 19; color: Theme.panelGlass
                  visible: opacity > 0.01
                  opacity: win.copyNote.length > 0 ? 1 : 0
                  Behavior on opacity { NumberAnimation {
@@ -1243,9 +1244,9 @@ GlassWindow {
         width: Math.min(340, win.width - 40); radius: 14
         // Near-opaque popover material: glassStrong alone let the
         // sidebar "Current Location" text ghost through the first
-        // result row (batch3 click w02). Frost stays via GlassPanel
-        // edge; fill must occlude.
-        color: Theme.glassStrong
+        // result row (batch3 click w02); fill must occlude
+        // (batch1142 F1: panelGlass frost, glassStrong ghosted).
+        color: Theme.panelGlass
         implicitHeight: Math.min(searchCol.implicitHeight + 12,
                                  win.height - Theme.toolbarHeight - 24)
         Flickable { anchors.fill: parent; anchors.margins: 6
@@ -2061,7 +2062,7 @@ GlassWindow {
                              // 0.34 red over the sky gradient left
                              // white small text ~3:1 in light/clear.
                              color: Qt.rgba(0.42, 0.07, 0.09, 0.88)
-                             border.color: Theme.danger; border.width: 1
+                             border.color: Theme.danger; border.width: Theme.hairlineWidth
                              visible: win.place !== null
                                       && win.placeAlerts.length > 0
                              implicitHeight: alertsCol.implicitHeight + 24
@@ -3547,7 +3548,7 @@ GlassWindow {
                     GlassPanel { width: parent.cardW; height: 104
                         radius: Theme.radiusCard
                         color: Qt.rgba(1, 1, 1, 0.16)
-                        border.width: 1
+                        border.width: Theme.hairlineWidth
                         border.color: Qt.rgba(1, 1, 1, 0.22)
                         activeFocusOnTab: true
                         function openSun() { win.openDetail("sun",

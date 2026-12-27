@@ -49,7 +49,13 @@ static QString iniGet(const QString& path, const QString& section,
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return fallback;
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    // Security batch1160: KConfig uses the LAST entry when a
+    // key/group is defined multiple times in one file, so the
+    // read must too -- returning the first match showed proxy
+    // Off while a second [Proxy Settings] section kept KIO on
+    // a manual proxy.
     bool in = false;
+    QString found = fallback;
     for (const QString& raw :
          QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
@@ -60,9 +66,9 @@ static QString iniGet(const QString& path, const QString& section,
         if (!in) continue;
         const int eq = line.indexOf(QLatin1Char('='));
         if (eq > 0 && line.left(eq).trimmed() == key)
-            return line.mid(eq + 1).trimmed();
+            found = line.mid(eq + 1).trimmed();
     }
-    return fallback;
+    return found;
 }
 static bool writeText(const QString& path, const QString& content,
                       QString& error) {
@@ -160,22 +166,40 @@ static bool iniSet(const QString& path, const QString& section,
     if (!iniReadForWrite(path, lines, writePath, error))
         return false;
     const QString header = QLatin1Char('[') + section + QLatin1Char(']');
-    int headerAt = -1, sectionEnd = lines.size(), keyAt = -1;
+    // Security batch1160: scan EVERY matching section, not just
+    // the first -- KConfig last-entry-wins meant a duplicate
+    // section/key later in the file silently overrode the value
+    // written here (proxy Off settled while KIO stayed manual).
+    // Converge: keep the entry at the last occurrence, drop
+    // earlier duplicates; a fresh key lands at the end of the
+    // last matching section.
+    int lastHeaderAt = -1, lastSectionEnd = lines.size();
+    QVector<int> keyAts;
+    bool inSection = false;
     for (int i = 0; i < lines.size(); ++i) {
         const QString line = lines.at(i).trimmed();
         if (line.startsWith(QLatin1Char('['))) {
-            if (headerAt < 0 && line == header) headerAt = i;
-            else if (headerAt >= 0) { sectionEnd = i; break; }
+            if (inSection) lastSectionEnd = i;
+            inSection = line == header;
+            if (inSection) {
+                lastHeaderAt = i;
+                lastSectionEnd = lines.size();
+            }
             continue;
         }
-        if (headerAt >= 0) {
+        if (inSection) {
             const int eq = line.indexOf(QLatin1Char('='));
-            if (eq > 0 && line.left(eq).trimmed() == key) keyAt = i;
+            if (eq > 0 && line.left(eq).trimmed() == key)
+                keyAts.append(i);
         }
     }
     const QString entry = key + QLatin1Char('=') + value;
-    if (keyAt >= 0) lines[keyAt] = entry;
-    else if (headerAt >= 0) lines.insert(sectionEnd, entry);
+    if (!keyAts.isEmpty()) {
+        lines[keyAts.last()] = entry;
+        for (int i = keyAts.size() - 2; i >= 0; --i)
+            lines.removeAt(keyAts.at(i));
+    } else if (lastHeaderAt >= 0)
+        lines.insert(lastSectionEnd, entry);
     else {
         if (!lines.isEmpty() && !lines.last().isEmpty())
             lines << QString();

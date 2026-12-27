@@ -180,8 +180,9 @@ check("kwin specular forced off",
           "effects/kwin-glass/src/glassparams.h"))
 check("VM no repaint mid-spring",
       "jump && root.painted && !root.vmCheap" in backdrop)
-check("VM debounce settled", "root.vmCheap ? 320" in backdrop)
-check("VM repaint cap", "root.vmCheap ? 400 : 200" in backdrop)
+# Batch1122 F9: halved so press/drag samples track the pill.
+check("VM debounce settled", "root.vmCheap ? 160" in backdrop)
+check("VM repaint cap", "root.vmCheap ? 200 : 100" in backdrop)
 
 # 6. Dec 24 mac refraction integration: saturation enriches,
 # VM half-res + rim profile. (Dec 26: specular bright check

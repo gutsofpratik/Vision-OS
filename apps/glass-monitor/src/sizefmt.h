@@ -13,33 +13,37 @@
 namespace monitorsize {
 
 inline QString human(qint64 kb) { // input KiB
-    if (kb >= 1024 * 1024)
-        return QString::number(kb / 1048576.0, 'f', 2) + QStringLiteral(" GB");
-    if (kb >= 1024) {
-        const double mb = kb / 1024.0;
-        if (std::round(mb) >= 1024.0)
-            return QString::number(kb / 1048576.0, 'f', 2) + QStringLiteral(" GB");
-        return QString::number(mb, 'f', 0) + QStringLiteral(" MB");
+    // batch1178 (sizetb1178): GB was the ceiling in both
+    // formatters, so a 2 TB disk and cumulative disk/network
+    // totals printed "2048.00 GB" while Disks/Archive promote
+    // to TB/PB. Same units and rounding-promotion rule at
+    // every step; sizes under 1 TiB are byte-identical.
+    static const char* units[] = {"KB", "MB", "GB", "TB", "PB"};
+    double v = double(kb);
+    int u = 0;
+    while (u < 4 && v >= 1024.0) { v /= 1024.0; ++u; }
+    const int decimals = u >= 2 ? 2 : 0;
+    if (u < 4 && std::round(v * (decimals ? 100.0 : 1.0))
+                     >= 1024.0 * (decimals ? 100.0 : 1.0)) {
+        v /= 1024.0; ++u;
     }
-    return QString::number(kb) + QStringLiteral(" KB");
+    return QString::number(v, 'f', u >= 2 ? 2 : 0)
+        + QLatin1Char(' ') + QLatin1String(units[u]);
 }
 inline QString humanBytes(qint64 b) {
     if (b < 0) return QStringLiteral("—");
-    if (b >= qint64(1) << 30)
-        return QString::number(b / 1073741824.0, 'f', 2) + QStringLiteral(" GB");
-    if (b >= qint64(1) << 20) {
-        const double mb = b / 1048576.0;
-        if (std::round(mb * 10.0) >= 10240.0)
-            return QString::number(b / 1073741824.0, 'f', 2) + QStringLiteral(" GB");
-        return QString::number(mb, 'f', 1) + QStringLiteral(" MB");
+    static const char* units[] = {"B", "KB", "MB", "GB", "TB", "PB"};
+    double v = double(b);
+    int u = 0;
+    while (u < 5 && v >= 1024.0) { v /= 1024.0; ++u; }
+    const int decimals = u >= 3 ? 2 : (u == 2 ? 1 : 0);
+    const double scale = decimals == 2 ? 100.0
+                       : (decimals == 1 ? 10.0 : 1.0);
+    if (u < 5 && std::round(v * scale) >= 1024.0 * scale) {
+        v /= 1024.0; ++u;
     }
-    if (b >= 1024) {
-        const double kb = b / 1024.0;
-        if (std::round(kb) >= 1024.0)
-            return QString::number(b / 1048576.0, 'f', 1) + QStringLiteral(" MB");
-        return QString::number(kb, 'f', 0) + QStringLiteral(" KB");
-    }
-    return QString::number(b) + QStringLiteral(" B");
+    return QString::number(v, 'f', u >= 3 ? 2 : (u == 2 ? 1 : 0))
+        + QLatin1Char(' ') + QLatin1String(units[u]);
 }
 
 } // namespace monitorsize

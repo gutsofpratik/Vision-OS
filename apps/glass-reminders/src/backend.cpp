@@ -122,7 +122,22 @@ QVariantList loadList(const QString& name) {
     }
     return doc.array().toVariantList();
 }
+QByteArray serializeStore(const QVariantList& list) {
+    return QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+}
+bool storeFits(const QVariantList& list) {
+    return serializeStore(list).size() <= kMaxRemindersStoreBytes;
+}
 bool saveList(const QString& name, const QVariantList& list) {
+    // Backend batch1153 (remind1153): never persist a store the
+    // loader would refuse whole. readBoundedList caps each store
+    // at kMaxRemindersStoreBytes and moves an oversize one aside
+    // as .corrupt-*, but saveList wrote unbounded -- one pasted
+    // 9 MiB notes value saved "successfully" and every reminder
+    // vanished on the next launch. Refuse before touching the
+    // file so the previous store stays byte-exact.
+    const QByteArray bytes = serializeStore(list);
+    if (bytes.size() > kMaxRemindersStoreBytes) return false;
     // Never replace a planted FIFO/device/symlink store path
     // (batch401): the bounded load left it in place on purpose;
     // surface the write error instead of silently swapping it.
@@ -134,8 +149,6 @@ bool saveList(const QString& name, const QVariantList& list) {
     // Atomic replace: a crash/power loss mid-write keeps the old file.
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
-    const QByteArray bytes =
-        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
     // A short write (full disk / size limit) must never rename
     // the truncated temp over reminders.json (or the lists /
     // smart-lists stores) and report success: cancel, keep the
@@ -867,7 +880,16 @@ void RemindersBackend::persist() {
     const bool okSmart = saveList(QStringLiteral("reminder-smartlists.json"),
                                   m_smartLists);
     const bool ok = okItems && okLists && okSmart;
+    // Backend batch1153 (remind1153): name the size refusal
+    // honestly instead of a generic write failure.
+    const bool oversize = !storeFits(m_items) || !storeFits(m_lists)
+        || !storeFits(m_smartLists);
     m_error = ok ? QString()
+        : oversize ? QStringLiteral(
+              "That change is too large to save (the reminders "
+              "store is limited to 8 MB), so the previous "
+              "reminders were left unchanged. Shorten it and "
+              "try again.")
                  : QStringLiteral("Could not write reminders in the app data folder.");
     emit changed();
 }
@@ -1000,7 +1022,8 @@ QString RemindersBackend::addItem(const QString& title, const QString& due,
     }
     if (!validDue(due)) return QString();
     const QString id = newId();
-    m_items << QVariantMap{
+    QVariantList candidate = m_items;
+    candidate << QVariantMap{
         {QStringLiteral("id"), id},
         {QStringLiteral("title"), title.trimmed()},
         {QStringLiteral("notes"), notes.trimmed()},
@@ -1019,6 +1042,19 @@ QString RemindersBackend::addItem(const QString& title, const QString& due,
         {QStringLiteral("url"), QString()},
         {QStringLiteral("sortOrder"), nextSortOrder(m_items)},
         {QStringLiteral("subtasks"), QVariantList{}}};
+    // Backend batch1153 (remind1153): refuse before mutating
+    // memory or disk when the candidate store would pass the
+    // loader's 8 MiB bound (saveList is the backstop for every
+    // other mutator).
+    if (!storeFits(candidate)) {
+        m_error = QStringLiteral(
+            "That reminder is too large to save (the reminders "
+            "store is limited to 8 MB). Shorten the notes and "
+            "try again.");
+        emit changed();
+        return QString();
+    }
+    m_items = candidate;
     persist();
     return m_error.isEmpty() ? id : QString();
 }
@@ -1055,7 +1091,8 @@ void RemindersBackend::updateItem(const QString& id, const QString& title,
         return;
     }
     if (!validDue(due)) return;
-    for (QVariant& v : m_items) {
+    QVariantList candidate = m_items;
+    for (QVariant& v : candidate) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
             m[QStringLiteral("title")] = title.trimmed();
@@ -1073,6 +1110,18 @@ void RemindersBackend::updateItem(const QString& id, const QString& title,
             break;
         }
     }
+    // Backend batch1153 (remind1153): same candidate bound as
+    // addItem -- an oversize edit must not poison the in-memory
+    // list so every later save keeps failing.
+    if (!storeFits(candidate)) {
+        m_error = QStringLiteral(
+            "That reminder is too large to save (the reminders "
+            "store is limited to 8 MB). Shorten the notes and "
+            "try again.");
+        emit changed();
+        return;
+    }
+    m_items = candidate;
     persist();
 }
 

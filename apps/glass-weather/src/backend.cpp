@@ -33,6 +33,10 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVariantMap>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 // Consumer contract (security batch796): name/region and alert
 // title/detail/when/source carry remote text verbatim (Open-Meteo
@@ -525,6 +529,41 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
     sortAlerts(alerts);
     return alerts;
 }
+
+// Security batch1175: places.json holds saved places and the
+// precise current-location fix. load() was a bare QFile
+// ReadOnly + readAll() in the constructor, so a planted FIFO
+// (or symlink to one / to a device) hung Weather on open
+// forever and an oversize store streamed whole into memory
+// (100 capped places with capped snapshots fit far under
+// 8 MiB). Judge the opened fd itself (symlink-swap-proof):
+// regular file only, bounded read; anything else reads as
+// no places. Mirrors Podcasts readBoundedStore (batch381).
+constexpr qint64 kMaxPlacesStoreBytes = 8 * 1024 * 1024;
+bool readBoundedPlacesStore(const QString& path, QByteArray* out) {
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    bool ok = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+              && st.st_size <= kMaxPlacesStoreBytes;
+    QByteArray data;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxPlacesStoreBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (ok) *out = data;
+    return ok;
+}
 } // namespace
 
 WeatherBackend::WeatherBackend(QObject* parent) : QObject(parent) {
@@ -553,9 +592,11 @@ QString WeatherBackend::storePath() const {
 }
 
 void WeatherBackend::load() {
-    QFile f(storePath());
-    if (!f.open(QIODevice::ReadOnly)) return; // first run: no places yet
-    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    QByteArray raw;
+    // First run (missing), non-regular or oversize store: no
+    // places, and the app still opens (batch1175).
+    if (!readBoundedPlacesStore(storePath(), &raw)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(raw);
     QJsonArray arr;
     if (doc.isArray()) {
         arr = doc.array(); // v1 format: bare array of places
@@ -622,11 +663,34 @@ void WeatherBackend::save() const {
         {QStringLiteral("mapZoom"), m_mapZoom},
         {QStringLiteral("notifiedAlerts"), notified},
         {QStringLiteral("places"), arr}};
-    QSaveFile f(storePath());
-    if (f.open(QIODevice::WriteOnly)) {
-        QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
-        if (f.write(bytes) == bytes.size()) f.commit();
+    // Security batch1175: a bare QSaveFile landed the store
+    // default-umask 0644 (saved places + precise current
+    // location readable by other local accounts wherever home
+    // is traversable; the other private stores save 0600), a
+    // pre-existing loose store stayed loose, and commit wrote
+    // through a planted symlink at the store path, overwriting
+    // its target outside AppData. Drop the link first so the
+    // save lands as a regular file here (the rename also
+    // replaces a FIFO entry instead of blocking on it), write
+    // checked (write + flush, so a short write never commits
+    // a truncated temp over the previous store), and set 0600
+    // on the open temp so the renamed store is owner-only
+    // from birth.
+    const QString path = storePath();
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    const QByteArray bytes =
+        QJsonDocument(root).toJson(QJsonDocument::Indented);
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return;
     }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
 }
 
 void WeatherBackend::setFahrenheit(bool v) {

@@ -1072,6 +1072,37 @@ bool readBoundedSnapshot(const QString& path, qint64 cap,
     if (ok) *out = data;
     return ok;
 }
+// Security batch1195: recovery.json holds the full unsaved
+// text (and saved text) of every dirty document and
+// session.json the open paths/cursors, yet both were written
+// with a bare QSaveFile: snapshots landed default-umask 0644
+// (readable by other local accounts wherever home is
+// traversable), a loose pre-existing snapshot stayed loose,
+// and commit wrote through a planted symlink at the snapshot
+// path, overwriting its target outside AppData. Batch461
+// bounded the load; the save side stayed bare. Drop a planted
+// symlink first so the save lands as a regular file here (the
+// atomic rename also replaces a FIFO entry instead of
+// blocking on it), checked write + flush so a short write
+// never commits a truncated temp, and 0600 on the open temp
+// so the renamed snapshot is owner-only from birth.
+bool writePrivateSnapshot(const QString& path,
+                          const QByteArray& bytes) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
+}
 QString recoveryFilePath() {
     const QString dir =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -1088,11 +1119,7 @@ void TextBackend::writeRecovery(const QVariantList& docs) {
     // Nothing dirty: no snapshot at all, so the next launch
     // cannot resurrect a document that was saved/discarded.
     if (bytes == QByteArray("[]")) { clearRecovery(); return; }
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return;
-    if (f.write(bytes) != bytes.size()) { f.cancelWriting(); return; }
-    f.commit();
+    writePrivateSnapshot(path, bytes);
 }
 
 QVariantList TextBackend::readRecovery() const {
@@ -1651,11 +1678,7 @@ void TextBackend::writeSession(const QVariantList& tabs) {
     }
     const QByteArray bytes = textdepth::encodeSession(entries);
     if (bytes == QByteArray("[]")) { clearSession(); return; }
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return;
-    if (f.write(bytes) != bytes.size()) { f.cancelWriting(); return; }
-    f.commit();
+    writePrivateSnapshot(path, bytes);
 }
 
 QVariantList TextBackend::readSession() const {

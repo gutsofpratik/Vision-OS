@@ -13,8 +13,7 @@ GlassWindow {
     width: 1024; height: 680; visible: true
     title: (win.dirty ? "• " : "") + (win.docName.length > 0
            ? win.docName + " — " + qsTr("Spreadsheet") : qsTr("Spreadsheet"))
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     appId: "org.glassos.spreadsheet"; appName: qsTr("Spreadsheet")
     canUndo: win.undoStack.length > 0
     canRedo: win.redoStack.length > 0

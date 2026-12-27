@@ -6,8 +6,7 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Podcasts")
     // Material law: content pure white / pure dark (F5).
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     // F4: live-bind Prefs like fixed apps, not a one-time copy.
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -238,6 +237,7 @@ GlassWindow {
                     GlassTextField { id: searchField; x: 16
                                      width: Math.min(300, parent.width - 32)
                                      visible: Podcasts.currentUrl.length > 0
+                                     search: true; clearButton: true; label: qsTr("Search episodes")
                                      placeholder: qsTr("Search episodes")
                                      onTextChanged: win.query = text.trim() }
                     Flow { x: 16; width: parent.width - 32; spacing: 8

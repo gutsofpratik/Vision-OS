@@ -307,17 +307,25 @@ GlassWindow {
                       "fish": "terminal", "settings": "gear" }
         return exact[n] || "app-window"
     }
+    // batch1178 (sizetb1178): mirror sizefmt.h -- TB/PB units
+    // (a 2 TB disk read "2048.00 GB") and the batch944 rounding
+    // promotion this QML copy never got (group rows could read
+    // "1024 MB"); smaller sizes unchanged.
     function humanKb(kb) {
-        if (kb >= 1048576) return (kb / 1048576).toFixed(2) + " GB"
-        if (kb >= 1024) return Math.round(kb / 1024) + " MB"
-        return Math.round(kb) + " KB"
+        var units = ["KB", "MB", "GB", "TB", "PB"], v = kb, u = 0
+        while (u < 4 && v >= 1024) { v /= 1024; u++ }
+        var d = u >= 2 ? 2 : 0, scale = d ? 100 : 1
+        if (u < 4 && Math.round(v * scale) >= 1024 * scale) { v /= 1024; u++ }
+        return v.toFixed(u >= 2 ? 2 : 0) + " " + units[u]
     }
     function humanBytes(b) {
         if (b < 0) return "—"
-        if (b >= 1073741824) return (b / 1073741824).toFixed(2) + " GB"
-        if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB"
-        if (b >= 1024) return Math.round(b / 1024) + " KB"
-        return Math.round(b) + " B"
+        var units = ["B", "KB", "MB", "GB", "TB", "PB"], v = b, u = 0
+        while (u < 5 && v >= 1024) { v /= 1024; u++ }
+        var d = u >= 3 ? 2 : (u === 2 ? 1 : 0)
+        var scale = d === 2 ? 100 : (d === 1 ? 10 : 1)
+        if (u < 5 && Math.round(v * scale) >= 1024 * scale) { v /= 1024; u++ }
+        return v.toFixed(u >= 3 ? 2 : (u === 2 ? 1 : 0)) + " " + units[u]
     }
     function cpuTimeStr(sec) {
         var t = Math.floor(sec)

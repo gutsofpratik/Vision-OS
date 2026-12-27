@@ -305,6 +305,36 @@ int main(int argc, char* argv[]) {
     check(valueIs(ans1(calc, "200 - 10%"), 180, ""), "200 - 10% = 180");
     check(valueIs(ans1(calc, "2^50%"), 1.4142135623730951, "", 1e-6),
           "2^50% standalone");
+    // Batch1123: a percent before a named constant is the same
+    // percent-times-factor as before the π glyph or the word
+    // form ("50%π" / "50 percent pi" = π/2), never modulo by
+    // that constant. Exact answer text, not valueIs: a bare
+    // number answer has no unit space for valueIs to parse.
+    check(ans1(calc, "50%pi") == QStringLiteral("= 1.57079632679"),
+          "50%pi percent-times-pi: " + ans1(calc, "50%pi"));
+    check(ans1(calc, "50%π") == QStringLiteral("= 1.57079632679"),
+          "50%π unchanged: " + ans1(calc, "50%π"));
+    check(ans1(calc, "50 percent pi")
+              == QStringLiteral("= 1.57079632679"),
+          "50 percent pi unchanged: " + ans1(calc, "50 percent pi"));
+    check(ans1(calc, "50%tau") == QStringLiteral("= 3.14159265359"),
+          "50%tau percent-times-tau: " + ans1(calc, "50%tau"));
+    check(ans1(calc, "50%phi") == QStringLiteral("= 0.809016994375"),
+          "50%phi percent-times-phi: " + ans1(calc, "50%phi"));
+    check(ans1(calc, "50%e") == QStringLiteral("= 1.35914091423"),
+          "50%e percent-times-e: " + ans1(calc, "50%e"));
+    check(ans1(calc, "200 + 10%pi")
+              == QStringLiteral("= 200.314159265"),
+          "200 + 10%pi product, not percent-of-base: "
+              + ans1(calc, "200 + 10%pi"));
+    // Modulo by a number or a variable is untouched.
+    check(notes(calc, "x = 3\n10 % x").value(1)
+              == QStringLiteral("= 1"),
+          "10 % x modulo by variable unchanged");
+    calc.evaluateEx("6", false, true); // ans = 6
+    check(calc.evaluateEx("50%ans", false, false).toMap()
+                  .value("value").toDouble() == 3.0,
+          "50%ans percent-times-ans");
     check(valueIs(ans1(calc, "2π"), 2 * M_PI, ""), "2π implicit");
     check(valueIs(ans1(calc, "5!"), 120, ""), "5! factorial");
     check(valueIs(ans1(calc, "sin(90)", true), 1, ""), "sin(90) DEG");

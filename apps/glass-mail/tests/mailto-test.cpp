@@ -103,6 +103,31 @@ int main(int argc, char* argv[]) {
                                     Qt::CaseInsensitive),
               "cc/bcc not silently dropped, warning: "
                   + mail.error());
+    } else if (scenario == QStringLiteral("multito")) {
+        // Backend batch1143 (mailto1143): RFC 6068 hfields may
+        // repeat -- every ?to= adds recipients. queryItemValue
+        // returned only the first, silently dropping the rest.
+        check(drafts.size() == 1, "batch1143 repeated-to creates one draft");
+        check(to == QStringLiteral(
+                  "alice@example.com,bob@example.com,carol@example.com"),
+              "batch1143 every ?to= recipient kept, got: " + to);
+        check(subject == QStringLiteral("Hi"),
+              "batch1143 repeated-to subject exact: " + subject);
+    } else if (scenario == QStringLiteral("casehname")) {
+        // Backend batch1143 (mailto1143): hnames are
+        // case-insensitive; ?TO=/?Subject=/?Body=/?CC= from
+        // other producers were silently ignored whole.
+        check(drafts.size() == 1, "batch1143 case-hname creates one draft");
+        check(to == QStringLiteral("dan@example.com"),
+              "batch1143 ?TO= recipient honoured, got: " + to);
+        check(subject == QStringLiteral("Hello"),
+              "batch1143 ?Subject= honoured, got: " + subject);
+        check(body == QStringLiteral("Text"),
+              "batch1143 ?Body= honoured, got: " + body);
+        check(mail.error().contains(QStringLiteral("Cc"),
+                                    Qt::CaseInsensitive),
+              "batch1143 ?CC= not silently dropped, warning: "
+                  + mail.error());
     } else if (scenario == QStringLiteral("bidi")) {
         check(drafts.size() == 1, "bidi mailto creates one draft");
         check(!hasControlOrBidi(subject),

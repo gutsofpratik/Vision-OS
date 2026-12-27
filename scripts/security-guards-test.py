@@ -4084,8 +4084,8 @@ check("D322 sidebar toggle action/AT/press grammar, inert when hidden",
       and "Accessible.checked" not in _st357
       and "root.toolTip.length > 0 ? root.toolTip" in _st357
       and "function _computeLive()" in _ib357
-      and "activeFocusOnTab: root._live" in _ib357
-      and "Accessible.focusable: root._live" in _ib357
+      and "activeFocusOnTab: root._tabbable" in _ib357
+      and "Accessible.focusable: root._atFocusable" in _ib357
       and "area.pressed && area.containsMouse" in _ib357
       and "event.isAutoRepeat" in _ib357
       and "Keys.onReleased" in _ib357
@@ -4774,8 +4774,8 @@ check("D362 weather unit formatters reject impossible values",
 _photo451 = read("apps/glass-photos/src/backend.cpp")
 _auto451 = read("apps/glass-photos/src/autolibrary.cpp")
 check("D363 photos store intake bounded and cleaned",
-      "readBoundedStoreFile(tombstonesFile())" in _photo451
-      and "readBoundedStoreFile(userLocationsFile())" in _photo451
+      "readBoundedStoreFile(tombstonesFile(), &raw)" in _photo451
+      and "readBoundedStoreFile(userLocationsFile(), &raw)" in _photo451
       and "parseTombstones(f.readAll())" not in _photo451
       and "parseUserLocations(f.readAll())" not in _photo451
       and "kMaxTombstones" in _auto451
@@ -5722,7 +5722,7 @@ check("D416 nav chevrons key-up fire, no stranded focus",
       and "Keys.onReleased" in _nav342
       and "Qt.Key_Escape" in _nav342
       and "s._computeLive()" in _nav342
-      and "Accessible.focusable: btn._usable" in _nav342
+      and "Accessible.focusable: btn._live" in _nav342  # batch1172
       and "btn.label.trim()" in _nav342)
 
 # batch343 guard
@@ -6304,8 +6304,8 @@ _sr477 = read("apps/glass-ui/qml/SettingsRow.qml")
 _mir477 = read("apps/glass-mirror/qml/Main.qml")
 check("D443 SettingsRow one row grammar, Mirroring migrated",
       'property string icon: ""' in _sr477
-      and "acceptedButtons: Qt.AllButtons" in _sr477
-      and "Accessible.description = root.detail" in _sr477
+      and "acceptedButtons: Qt.LeftButton" in _sr477  # batch1192 F4
+      and "_stampedDesc" in _sr477  # batch1192 F1 tracked stamp
       and "Theme.disabledText" in _sr477
       and "maximumLineCount: 2" in _sr477
       and "LayoutMirroring.enabled" in _sr477
@@ -6604,12 +6604,12 @@ check("D455 shell fixture hooks harness+temp gated",
 # Renumber by landing order vs READY pile, never force.
 _sec512 = read("apps/glass-ui/qml/GlassSectionLabel.qml")
 check("D456 section label one GlassUI component, AT/elide/plain",
-      "Accessible.role: Accessible.StaticText" in _sec512
-      and "Accessible.name: text" in _sec512
+      "Accessible.StaticText" in _sec512
+      and "Accessible.name:" in _sec512
       and "textFormat: Text.PlainText" in _sec512
       and "width: parent ? parent.width : implicitWidth" in _sec512
-      and "Text.ElideLeft" in _sec512
-      and "Theme.disabledText.a * 0.55" in _sec512
+      and "elide: Text.ElideRight" in _sec512
+      and "Theme.disabledText.a * 0.85" in _sec512
       and "qml/GlassSectionLabel.qml" in read("apps/glass-ui/CMakeLists.txt")
       and all("component SectionLabel: GlassSectionLabel { }"
               in read(f) for f in (
@@ -6686,8 +6686,8 @@ check("D460 GlassDisclosure survivor + F2-F6 gates",
       and "component Disclosure" not in read("docs/team8/Team8Motion.qml")
       and "GlassDisclosure {" in read("apps/glass-about/qml/Main.qml")
       and "onReduceMotionChanged" in _disc522
-      and "Accessible.ignored: !disc.expanded" in _disc522
-      and "disc.animationsPaused || !animate" in _disc522
+      and "Accessible.ignored: disc.progress < 0.5" in _disc522
+      and "animationsPaused" not in _disc522
       and "implicitWidth: discContent.childrenRect.width" in _disc522
       and "isFinite(disc.contentHeight)" in _disc522)
 
@@ -6916,7 +6916,7 @@ check("D471 Books info/stale/plaintext/prefs/minimum",
       and "function applyPrefs()" in _bk308
       and "onGlassAlphaChanged" in _bk308
       and "minimumWidth: 760" in _bk308
-      and "Theme.contentSurface" in _bk308
+      and "batch1137" in _bk308  # body paints contentSurface, no duplicate surface
       and "Theme.sidebarGlass" in _bk308
       and "No results for" in _bk308)
 
@@ -6964,7 +6964,7 @@ check("D473 stickies create/select/empty/keyboard/plaintext/editor-scroll/vanish
       and "Connections { target: Stickies" in _stk567
       and "function applyPrefs()" in _stk567
       and "onGlassAlphaChanged" in _stk567
-      and "color: Theme.contentSurface" in _stk567
+      and "batch1137" in _stk567
       and '"#17171c"' not in _stk567
       and 'label: qsTr("Cut")' in _stk567
       and 'label: qsTr("Redo")' in _stk567
@@ -7016,7 +7016,7 @@ check("D476 writer dirty guard + overwrite confirm + material + menus",
       "closeGuard: function()" in _w577
       and "discardAlert" in _w577 and "overwriteAlert" in _w577
       and "Writer.exists(pathField.text)" in _w577
-      and "Theme.contentSurface" in _w577
+      and "batch1137" in _w577  # body paints contentSurface, no duplicate surface
       and "#17171c" not in _w577 and "#ececf0" not in _w577
       and "GlassSidebar" in _w577 and "GlassScrollEdge" in _w577
       and 'action: "app:new"' in _w577
@@ -7121,7 +7121,7 @@ check("D480 Voice Memos F1-F13 keyboard/responsive/material/stopping",
       "activeFocusOnTab: true" in _rec587
       and 'sequence: "Ctrl+R"' in _rec587
       and "Accessible.name: Recorder.stopping" in _rec587
-      and "Theme.contentSurface" in _rec587
+      and "batch1137" in _rec587  # body paints contentSurface, no duplicate surface
       and "#17171c" not in _rec587 and "#ececf0" not in _rec587
       and "Theme.dangerText" in _rec587
       and "Connections { target: Prefs" in _rec587
@@ -7334,7 +7334,7 @@ check("D491 podcasts F1-F14 frontend fixes",
       "win.unsubUrl" in _pod607 and "menuSub ?" not in _pod607
       and _pod607.count("Text.PlainText") >= 8
       and "function onDarkChanged" in _pod607
-      and "Theme.contentSurface" in _pod607
+      and "batch1137" in _pod607  # body paints contentSurface, no duplicate surface
       and "GlassSidebar" in _pod607 and "GlassScrollBar" in _pod607
       and "m_generation" in _pod607b
       and "plain http" in _pod607b
@@ -7590,7 +7590,7 @@ check("D504 Passwords F1-F14 masked/gated/named-confirm",
       and _pw627.count("TextInput.Password") >= 4
       and "function lockVault()" in _pw627
       and "revealTimer" in _pw627
-      and "Theme.contentSurface" in _pw627
+      and "batch1137" in _pw627  # body paints contentSurface, no duplicate surface
       and "Theme.sidebarGlass" in _pw627
       and "Theme.dangerText" in _pw627
       and "#17171c" not in _pw627
@@ -10240,7 +10240,7 @@ check("D649 Camera DarkSeg keyboard/AT/recording grammar",
 _help843 = read("apps/glass-help/src/backend.cpp")
 check("D650 Help search matches every query word",
       "batch843" in _help843
-      and "query.simplified().split" in _help843
+      and "helpSearchKey(query).split" in _help843
       and "bool all = true" in _help843
       and "batch843" in read(
           "apps/glass-help/tests/search-test.cpp"))
@@ -11011,7 +11011,7 @@ _fonts919 = read("apps/glass-fonts/src/backend.cpp")
 check("D695 font search matches every token order-free",
       "batch919" in _fonts919
       and "SkipEmptyParts" in _fonts919
-      and "contains(token, Qt::CaseInsensitive)" in _fonts919
+      and "fontSearchKey" in _fonts919
       and "batch919" in read(
           "apps/glass-fonts/tests/fontsearch-test.cpp"))
 
@@ -11262,9 +11262,9 @@ check("D709 Notes batch938 F1-F10",
 _size944 = read("apps/glass-monitor/src/sizefmt.h")
 check("D710 Monitor size rounding promotes unit",
       "monitorSize944" in _size944
-      and "std::round(mb) >= 1024.0" in _size944
-      and "std::round(mb * 10.0) >= 10240.0" in _size944
-      and "std::round(kb) >= 1024.0" in _size944
+      # batch1178 generalised the per-unit round checks into
+      # one loop rule; same promotion contract, TB/PB included.
+      and "std::round(v * scale) >= 1024.0 * scale" in _size944
       and "batch944" in read(
           "apps/glass-monitor/tests/sizeround-test.cpp"))
 
@@ -13141,6 +13141,898 @@ check("D809 USB Deny/Lockdown persists across restart",
       and "batch1120" in read(
           "apps/glass-settings/tests/"
           "usb-accessories-persist-test.cpp"))
+
+# --- D810 CcGlass whole surface (frontend batch1122,
+# Testing1119 F1-F10): hover veil steps inside CcGlass,
+# IC flattens like RT, empty-slot dim spares backdrop,
+# finish insets inside hairline/focus ring, geometry
+# clamped, flips cross-fade, backdrop recheck 33ms,
+# overlap double veil. Renumber by landing order vs
+# READY pile, never force.
+_cc1122 = read("shell/qml/ControlCentre.qml")
+_bd1122 = read("shell/qml/GlassBackdrop.qml")
+check("D810 CcGlass hover/solid/dim/overlap",
+      "hovered: tileArea.containsMouse" in _cc1122
+      and "ccg.backdrop && !win.ccSolid" in _cc1122
+      and "dim: 0.55" in _cc1122
+      and _cc1122.count("overGlass: true") >= 2
+      and "? 1000 : 33" in _bd1122
+      and "batch1122" in read(
+          "shell/tests/ccglass1122-test.py"))
+
+# --- D811 calculator percent before named constant
+# (backend batch1123): "50%pi" read as 50 modulo pi while
+# "50%\u03c0" and "50 percent pi" read as percent-times-pi.
+# Only the reserved constant names are percent factors;
+# modulo by a number/variable is untouched. Renumber by
+# landing order vs READY pile, never force.
+_calc1123 = read("apps/glass-calculator/src/backend.cpp")
+check("D811 calculator percent before named constant",
+      "namedConstant" in _calc1123
+      and "Batch1123" in _calc1123
+      and "50%pi" in read(
+          "apps/glass-calculator/tests/unit-test.cpp"))
+
+# --- D812 kill switch row reads live activity, not enablement
+# (security batch1125): readKill consulted is-enabled alone --
+# enabled-but-inactive (stopped / nft -f failed at boot) read
+# ON while nothing dropped non-tunnel traffic, disabled-but-
+# active read OFF while still enforcing. Renumber by landing
+# order vs READY pile, never force.
+_ks1125 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D812 kill switch reads active, not just enabled",
+      "batch1125" in _ks1125
+      and "m_vpnKillSwitch = active;" in _ks1125
+      and "m_vpnKillSwitchKnown = known || known2;" in _ks1125
+      and "batch1125" in read(
+          "apps/glass-settings/tests/killswitch-read-test.cpp"))
+
+# batch1127 (Testing1124 F1-F10): GlassDialog fully modal --
+# single-fire activation, swallow layers, modal stack top-only
+# keys, Esc = cancel pill never destructive, sanitised model,
+# AT name+description, focus containment, clamped geometry,
+# RT/IC solid material, RTL mirror, arrows/type-ahead/Cmd-..
+# Renumber by landing order vs READY pile, never force.
+_dlg1127 = read("apps/glass-ui/qml/GlassDialog.qml")
+_theme1127 = read("apps/glass-ui/qml/Theme.qml")
+check("D813 GlassDialog modal stack + single-fire + cancel semantics",
+      "if (!root._shown || root._fired) return" in _dlg1127
+      and _dlg1127.count("acceptedButtons: Qt.AllButtons") >= 2
+      and "modalPush" in _theme1127 and "modalPop" in _theme1127
+      and "root._shown && root._isTop" in _dlg1127
+      and 'e.id === "cancel"' in _dlg1127
+      and 'id !== "cancel"' in _dlg1127
+      and "_sanitize" in _dlg1127
+      and "Accessible.description" in _dlg1127
+      and "_focusInside" in _dlg1127
+      and "_effSide" in _dlg1127
+      and "panelColor: solidGlass" in _theme1127
+      and "backdrop: solidGlass" in _theme1127
+      and "_typeAhead" in _dlg1127
+      and '"Ctrl+."' in _dlg1127
+      and "batch1127" in read(
+          "apps/glass-ui/tests/dialog-batch1127-test.py"))
+
+# batch1128 guard
+# --- (renumbered, batch1128) Spreadsheet ^ power operator
+# (backend1128): =2^3 / =A1^2 / =SUM(A1:B1)^2 all read #ERR;
+# power() binds tighter than * / + -, unary tighter than ^,
+# left-associative, non-finite power is #ERR. Renumber by
+# landing order vs READY pile, never force.
+_sheet1128 = read("apps/glass-spreadsheet/src/backend.cpp")
+check("D814 Spreadsheet ^ power operator grammar",
+      "batch1128" in _sheet1128
+      and "double power()" in _sheet1128
+      and "std::pow(v, e)" in _sheet1128
+      and "power1128" in read(
+          "apps/glass-spreadsheet/tests/power1128-test.cpp"))
+
+
+# --- D815 tracker block covers IPv6, not just IPv4 (security
+# batch1130): setTrackerBlock wrote only 0.0.0.0 hosts entries
+# and readTrackerBlock trusted the marker alone, so on a
+# dual-stack network listed tracker domains still resolved
+# over IPv6 while Limit IP address tracking read ON. The
+# block now carries :: entries too and the read verifies
+# every curated domain in both families. Renumber by landing
+# order vs READY pile (D775 claimed), never force.
+_tb1130 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D815 tracker block dual-stack, read verifies both",
+      "batch1130" in _tb1130
+      and "trackerBlockDomains" in _tb1130
+      and 'QStringLiteral(":: ") + d' in _tb1130
+      and "batch1130" in read(
+          "apps/glass-settings/tests/"
+          "tracker-block-ipv6-test.cpp"))
+
+
+# batch1132 guard
+# --- D816 GlassDisclosure Testing1129 F1-F10 (frontend1132):
+# input/AT gated on revealed progress, chevron on progress,
+# clip only while animating, settled reveal, disabled split,
+# derived/clamped/smoothed height, AT toggle, dead QA removed.
+# Renumber by landing order vs READY pile, never force.
+_disc1132 = read("apps/glass-ui/qml/GlassDisclosure.qml")
+_about1132 = read("apps/glass-about/qml/Main.qml")
+check("D816 GlassDisclosure revealed-gate/chevron/clip/AT contract",
+      "batch1132" in _disc1132
+      and "disc.progress >= 0.5" in _disc1132
+      and "animationsPaused" not in _disc1132
+      and "rotation: tr.expandProgress * 90" in _about1132
+      and "Accessible.onToggleAction" in _about1132
+      and "batch1132" in read(
+          "apps/glass-ui/tests/disclosure-batch1132-test.py"))
+
+# batch1133 guard
+# --- Text title case curly apostrophe / combining marks
+# (backend1133): transform.h titleCase and depth3.h smartTitle
+# treated only ASCII ' as word-internal and judged letters per
+# QChar, so "don\u2019t" came back "Don\u2019T" and a combining
+# mark restarted the word. Renumber by landing order vs READY
+# pile (D775/D776 claimed), never force.
+check("D817 Text title case keeps curly apostrophe and marks in-word",
+      "batch1133" in read("apps/glass-text/src/transform.h")
+      and "batch1133" in read("apps/glass-text/src/depth3.h")
+      and "0x2019" in read("apps/glass-text/src/transform.h")
+      and "0x2019" in read("apps/glass-text/src/depth3.h")
+      and "title1133" in read(
+          "apps/glass-text/tests/title1133-test.cpp"))
+
+# --- D818 locker per-key cascade (security batch1135): picking
+# one whole kscreenlockerrc meant a partial user file (setting
+# only Require password / only Screen saver) dropped shipped
+# Autolock=false / LockOnResume=false and flipped the other
+# row to 5 minutes / Immediately; shell resume read only the
+# user file, so Never still demanded a password. Per-key
+# user -> /etc/xdg -> default on all three reads.
+# Renumber by landing order vs READY pile, never force.
+check("D818 locker keys cascade per-key user/etc/default",
+      "batch1135" in settings and "lockerGet" in settings
+      and "batch1135" in system and "lockerValue" in system
+      and system.count("/etc/xdg/kscreenlockerrc") >= 2
+      and "batch1135" in read(
+          "apps/glass-settings/tests/locker-cascade-test.cpp"))
+
+
+# batch1137 guard
+# --- GlassSurface whole surface (frontend batch1137, Testing1134
+# F1-F10): identical full-window surfaces repainted opaque over
+# the sidebar cut-out (Clear not clear) and duplicated the body
+# paint; Settings square corner poked at the window corner,
+# no RTL mirroring, radius cap diverged from frame, Shape AA
+# renderer-dependent, no AT/input contract, bad overrides
+# silent, fallback ignored window state. Renumber by landing
+# order vs READY pile (D775/D777 claimed), never force.
+_surf1137 = read("apps/glass-ui/qml/GlassSurface.qml")
+check("D819 GlassSurface cut-out/RTL/AA/AT contract",
+      "batch1137" in _surf1137
+      and "sidebarPaneWidth" in _surf1137
+      and "Accessible.ignored: true" in _surf1137
+      and "ShapePath" not in _surf1137
+      and "batch1137" in read(
+          "apps/glass-ui/tests/surface-batch1137-test.py"))
+
+# batch1138 guard
+# --- Maps pin intake bounds (backend1138): load() caps pins
+# at 10000 / 4 MiB whole-store, but addPin/updatePin had no
+# intake bound, so the 10001st pin vanished on reload and an
+# oversize name/note saved a store the loader refused whole.
+# Renumber by landing order vs READY pile (D775-D778 claimed),
+# never force.
+check("D820 Maps pin intake never persists a store load refuses",
+      "batch1138" in read("apps/glass-maps/src/backend.cpp")
+      and "serializePins" in read("apps/glass-maps/src/backend.cpp")
+      and "pinintake1138" in read(
+          "apps/glass-maps/tests/pinintake1138-test.cpp"))
+
+# Security batch1140: crash-report/journal Storage= readers
+# grouped systemd drop-ins by directory, so a vendor 99-*.conf
+# Storage=external overrode Settings' /etc 49-*.conf
+# Storage=none in reality while the row settled OFF.
+# effectiveSystemdStorage parses systemd's real precedence
+# (main first-existing /etc>/run>/usr/lib, drop-ins sorted by
+# filename across directories with same-name masking, section
+# honoured); writers install 99-vision-*.conf and remove the
+# stale 49- file. Renumber by landing order vs READY pile
+# (D778 claimed by frontend batch1137), never force.
+_cpp1140 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D821 systemd Storage precedence, crash OFF honest",
+      "effectiveSystemdStorage" in _cpp1140
+      and "batch1140" in _cpp1140
+      and "99-vision-crash-reports.conf" in _cpp1140
+      and "99-vision-journal-storage.conf" in _cpp1140
+      and "batch1140" in read(
+          "apps/glass-settings/tests/"
+          "systemd-storage-precedence-test.cpp"))
+
+# --- batch1142 GlassPanel whole surface (Testing1139 F1-F10):
+# frost default (no ghosting), charcoal dark / milky light
+# Tinted, clip, hairlineWidth+panelHairline, dead edgeOverlays
+# gone, floating input absorber, radiusPanel clamp, AA,
+# AT-transparent, inactive dim. Renumber by landing order vs
+# READY pile (D775-D779 claimed), never force.
+_panel1142 = read("apps/glass-ui/qml/GlassPanel.qml")
+_theme1142 = read("apps/glass-ui/qml/Theme.qml")
+check("D822 GlassPanel frost/charcoal/clip/absorb contract",
+      "color: Theme.panelGlass" in _panel1142
+      and "readonly property color panelGlass" in _theme1142
+      and "Qt.rgba(0.13, 0.13, 0.14" in _theme1142
+      and "clip: true" in _panel1142
+      and "edgeOverlays" not in _panel1142
+      and "enabled: root.z > 0" in _panel1142
+      and "Theme.radiusPanel" in _panel1142
+      and "antialiasing: true" in _panel1142
+      and "batch1142" in read(
+          "apps/glass-ui/tests/panel-batch1142-test.py"))
+
+# batch1143 guard
+# --- (renumbered, batch1143) Mail mailto repeated/case hfields
+# (backend1143, mailto1143): RFC 6068 hfields may repeat and
+# hnames are case-insensitive, but queryItemValue returned only
+# the first exact-case match -- ?to=a&to=b silently dropped b,
+# ?TO=/?Subject=/?Body= landed empty. Intake walks queryItems.
+# Renumber by landing order vs READY pile, never force.
+_mail1143 = read("apps/glass-mail/src/backend.cpp")
+check("D823 Mail mailto keeps every ?to=, hnames case-insensitive",
+      "mailto1143" in _mail1143
+      and "queryItems(QUrl::FullyDecoded)" in _mail1143
+      and "batch1143" in read(
+          "apps/glass-mail/tests/mailto-test.cpp"))
+
+# batch1145 guard
+# --- (renumbered, batch1145) Stickies store owner-only
+# (security batch1145): stickies.json is private note text,
+# but saveList used a bare QFile WriteOnly|Truncate --
+# default-umask 0644, symlink-followed onto its target
+# outside AppData, previous store destroyed before the
+# write, write result ignored; loadList readAll()ed any path
+# unbounded (FIFO store blocked startup). QSaveFile checked
+# write, symlink dropped, 0600 from birth; load regular-file
+# only, bounded. Renumber by landing order vs READY pile
+# (D775-D779 claimed; frontend1137 also claims glass-stickies
+# pkgrel 6), never force.
+_stickies1145 = read("apps/glass-stickies/src/backend.cpp")
+check("D824 Stickies store owner-only, symlink dropped, bounded load",
+      "batch1145" in _stickies1145
+      and "isSymLink())" in _stickies1145
+      and _stickies1145.count("QFileDevice::ReadOwner") >= 2
+      and "kMaxStoreBytes" in _stickies1145
+      and "batch1145" in read(
+          "apps/glass-stickies/tests/storeprivate-test.cpp"))
+
+
+# batch1147 guard
+# --- Preview whole surface (frontend batch1147, Testing1144
+# F1-F10): window-wide keys, live prefs, uncapped zoom,
+# named states, AT/tooltips, context menu/selectable reader/
+# scrollbars/image zoom, RTL/long names, Clear/Tinted panel,
+# virtualised PlainText reader, watcher/lock/restore lifecycle.
+# Renumber D825 + glass-files pkgrel by landing order vs READY
+# pile, never force.
+_prev1147 = read("apps/glass-files/qml/Preview.qml")
+_prevcpp1147 = read("apps/glass-files/src/previewmain.cpp")
+check("D825 Preview keys/zoom/reader/lifecycle grammar",
+      "batch1147" in _prev1147 and "batch1147" in _prevcpp1147
+      and "onGlassAlphaChanged" in _prev1147
+      and "Math.min(win.width - 48" not in _prev1147
+      and "Theme.panelColor" not in _prev1147
+      and "selectByMouse" in _prev1147
+      and "QFileSystemWatcher" in _prevcpp1147
+      and "QLockFile" in _prevcpp1147
+      and "batch1147" in read(
+          "apps/glass-files/tests/preview-batch1147-test.py"))
+
+# batch1148 guard
+# --- (renumbered, batch1148) Calendar extraProps quoted params
+# (backend1148, extra1148): componentToMap rebuilt unmanaged
+# property lines with param values unquoted, so ALTREP="cid:.."
+# / CN="Doe; Jo" split inside the value on re-export/sync and
+# corrupted the property. Quote on rebuild, split/strip on
+# re-parse, mirroring ICal::propertyLine/splitLine. Renumber by
+# landing order vs READY pile, never force.
+_cal1148 = read("apps/glass-calendar/src/backend.cpp")
+check("D826 Calendar extraProps quoted params round-trip",
+      "extra1148" in _cal1148
+      and "batch1148" in read(
+          "apps/glass-calendar/tests/ics-test.cpp"))
+
+
+# batch1150 guard
+# --- (renumbered, batch1150) Dock Open at Login autostart
+# entry replaced, never written through (security batch1150):
+# setOpensAtLogin bare QFile Truncate followed a planted
+# autostart symlink (target outside autostart truncated,
+# dangling target created) and a FIFO entry blocked the
+# Dock menu on open. Settings batch626 shape in the shell
+# twin: regular-file reads, mkstemp temp + rename over the
+# entry name. Renumber by landing order vs READY pile
+# (D780 claimed by batch1145), never force.
+_apps1150 = read("shell/src/appsmodel.cpp")
+check("D827 Dock Open at Login never writes through autostart link",
+      "batch1150" in _apps1150
+      and ".vision-autostart-XXXXXX" in _apps1150
+      and "::rename(tmpl.constData()" in _apps1150
+      and "destRegular" in _apps1150
+      and "batch1150" in read(
+          "shell/tests/autostartsymlink-test.cpp"))
+
+# batch1152 guard
+# --- GlassSectionLabel whole surface (frontend1152,
+# testing1149 F1-F10): RTL single-flip, legible/IC disabled
+# ink wired to Calendar sync, empty collapse, truncated-only
+# tooltip, Heading/live AT, focusTarget label click, spacing
+# contract, single-line clamp, override clamps, inactive
+# quieting. Renumber D828 by landing order vs READY pile,
+# never force.
+_sec1152 = read("apps/glass-ui/qml/GlassSectionLabel.qml")
+check("D828 section label RTL/tooltip/heading/focus grammar",
+      "batch1152" in _sec1152
+      and "Text.ElideLeft" not in _sec1152
+      and "GlassTooltip" in _sec1152 and "root.truncated" in _sec1152
+      and "Accessible.Heading" in _sec1152
+      and "Accessible.announce" in _sec1152
+      and "focusTarget" in _sec1152 and "Qt.NoButton" in _sec1152
+      and "maximumLineCount: 1" in _sec1152
+      and "batch1152" in read(
+          "apps/glass-ui/tests/sectionlabel-batch1152-test.py"))
+
+# batch1153 guard
+# --- Reminders save bound (backend batch1153, remind1153):
+# the loader refuses a store past 8 MiB whole (batch401), but
+# saveList wrote unbounded, so one pasted 9 MiB notes value
+# saved into a store the next launch moved aside as corrupt,
+# taking every reminder with it. saveList refuses oversize
+# serialized bytes before touching the file and addItem
+# refuses the candidate before mutating. Renumber by landing
+# order vs READY pile (D782/D783 claimed), never force.
+_rem1153 = read("apps/glass-reminders/src/backend.cpp")
+check("D829 Reminders never persists a store the loader refuses",
+      "batch1153" in _rem1153
+      and "storeFits" in _rem1153
+      and "bytes.size() > kMaxRemindersStoreBytes" in _rem1153
+      and "batch1153" in read(
+          "apps/glass-reminders/tests/savebound-reminders-test.cpp"))
+
+# batch1155 guard
+# --- (renumbered, batch1155) Dictionary store owner-only
+# (security batch1155): dictionary.json is the user's own
+# words/definitions, but saveList used a bare QFile
+# WriteOnly|Truncate -- default-umask 0644, symlink-followed
+# onto its target outside AppData (dangling link created its
+# target), FIFO store blocked addWord on open, previous store
+# destroyed before the write. Loader was already regular-file
+# bounded (batch363); save now drops the link, QSaveFile
+# checked write+flush, 0600 from birth. Renumber by landing
+# order vs READY pile (max claimed D782 frontend1152, D781 batch1150;
+# backend828 also claims glass-dictionary pkgrel 7), never
+# force.
+_dict1155 = read("apps/glass-dictionary/src/backend.cpp")
+check("D830 Dictionary store owner-only, symlink dropped",
+      "batch1155" in _dict1155
+      and "isSymLink())" in _dict1155
+      and _dict1155.count("QFileDevice::ReadOwner") >= 2
+      and "QSaveFile" in _dict1155
+      and "batch1155" in read(
+          "apps/glass-dictionary/tests/storeprivate-test.cpp"))
+
+
+# batch1157 guard
+# --- apps GlassScrollBar whole surface (frontend batch1157, Testing
+# batch1154 F1-F10): shell batch1042 shapes ported to the apps twin --
+# unshown bar never steals row clicks, scrolling gates hover,
+# overscroll pins+shrinks, hold-repeat paging, cancelFlick, capped
+# thumb, halo/pressed ink/always track, surfaceName AT, right/middle/
+# Esc/double guards, state reset + mode validation. Renumber D831 by
+# landing order vs READY pile, never force.
+_bar1157 = read("apps/glass-ui/qml/GlassScrollBar.qml")
+check("D831 apps GlassScrollBar click/mode/overscroll contract",
+      "batch1157" in _bar1157
+      and "mouse.accepted = false" in _bar1157
+      and 'bar._mode !== "scrolling"' in _bar1157
+      and "_overshoot" in _bar1157
+      and "Math.max(0, Math.min(100" in _bar1157
+      and "surfaceName" in _bar1157
+      and "batch1157" in read(
+          "apps/glass-ui/tests/scrollbar-batch1157-test.py"))
+
+
+# batch1158 guard
+# --- D832 Clock save bound (backend batch1158): loadList
+# refuses a store past 4 MiB whole (batch396), but
+# addAlarm/editAlarm had no intake bound and saveList wrote
+# unbounded with an unchecked write, so one pasted 5 MiB
+# alarm label poisoned alarms.json and every alarm vanished
+# on relaunch. Candidate + saveList bound, named refusal.
+# Renumber by landing order vs READY pile, never force.
+_clock1158 = read("apps/glass-clock/src/backend.cpp")
+check("D832 Clock never persists a store the loader refuses",
+      "batch1158" in _clock1158
+      and "storeFits(candidate)" in _clock1158
+      and "bytes.size() > kMaxClockStoreBytes" in _clock1158
+      and "f.cancelWriting()" in _clock1158
+      and "batch1158" in read(
+          "apps/glass-clock/tests/savebound-clock-test.cpp"))
+
+
+# batch1160 guard
+# --- Proxy duplicate section (security batch1160): iniGet was
+# first-match and iniSet edited only the first matching section,
+# but KConfig uses the LAST entry, so a second [Proxy Settings]
+# section kept KIO on a manual proxy while Settings showed and
+# settled Off. Both ini twins now read last-wins and converge
+# duplicates on write. Renumber by landing order vs READY pile
+# (D784 claimed backend1153; glass-settings pkgrel 150 also
+# claimed batch1065), never force.
+_sb1160 = read("apps/glass-settings/src/settingsbackend.cpp")
+_pb1160 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D833 ini last-wins, duplicate sections converge",
+      _sb1160.count("batch1160") >= 2
+      and _pb1160.count("batch1160") >= 2
+      and "found = line.mid(eq + 1).trimmed()" in _sb1160
+      and "keyAts" in _sb1160 and "keyAts" in _pb1160
+      and "batch1160" in read(
+          "apps/glass-settings/tests/"
+          "proxy-duplicate-section-test.cpp"))
+
+
+# batch1162 guard
+# --- GlassTextField Testing1159 F1-F10 (frontend batch1162):
+# AT on focused input, whole-rect press, reachable clear,
+# right/middle/wheel, Esc, readOnly/invalid, Tab-select, RTL,
+# narrow clamps, alpha focused search + uniform search sites.
+# Renumber D834/pkgrel by landing order vs READY pile, never force.
+_gtf1162 = read("apps/glass-ui/qml/GlassTextField.qml")
+check("D834 GlassTextField F1-F10 grammar",
+      "batch1162" in _gtf1162 and "id: pressArea" in _gtf1162
+      and "GlassContextMenu" in _gtf1162 and "onWheel" in _gtf1162
+      and "Keys.onEscapePressed" in _gtf1162
+      and "acceptableInput" in _gtf1162
+      and "LayoutMirroring.enabled" in _gtf1162
+      and "Accessible.onPressAction" in _gtf1162
+      and "batch1162" in read(
+          "apps/glass-ui/tests/textfield-batch1162-test.py"))
+
+
+# batch1163 guard
+# --- (renumbered, batch1163) Passwords intake guard placement
+# (backend1163): the batch758 addEntry intake block landed
+# misplaced inside copyText (undefined title/username/secret/
+# notes/totpSecret, bare return in a bool) so glass-passwords
+# did not compile at tip and addEntry/updateEntry persisted
+# loader-refused entries that vanished whole on relaunch.
+# Guard lives in addEntry + updateEntry; copyText is plain.
+# Renumber by landing order vs READY pile, never force.
+_pw1163 = read("apps/glass-passwords/src/backend.cpp")
+_pw1163_copy = _pw1163.split("bool PasswordsBackend::copyText", 1)[1].split(
+    "QString PasswordsBackend::addEntry", 1)[0]
+check("D835 Passwords intake in add/update, copyText plain",
+      "batch1163" in _pw1163
+      and _pw1163.count("intakeFieldOk(title.trimmed()") == 2
+      and "intakeFieldOk" not in _pw1163_copy
+      and "entry not changed" in _pw1163
+      and "batch1163" in read(
+          "apps/glass-passwords/tests/vaultintake-test.cpp"))
+
+# batch1165 guard
+# --- Settings writeTextFile rename-over (security batch1165):
+# the central unit/script/ini/Screen Time writer used a bare
+# Truncate, following a planted symlink at the entry and
+# blocking on a FIFO. QSaveFile rename replaces the entry
+# itself; write size-checked; existing mode carried over.
+# Renumber by landing order vs READY pile, never force.
+_set1165 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D836 Settings writeTextFile never writes through a link",
+      "batch1165" in _set1165
+      and "QSaveFile f(path);\n    const QByteArray bytes = content.toUtf8();"
+          in _set1165
+      and "f.write(bytes) != bytes.size()" in _set1165
+      and "keepMode" in _set1165
+      and "batch1165" in read(
+          "apps/glass-settings/tests/write-text-atomic-test.cpp"))
+
+# batch1167 guard
+# --- GlassScrollEdge (Testing batch1164 F1-F10): inactive by
+# default (no at-rest wash in unbound toolbar hosts), frost
+# alpha follows Clear/Tinted glassAlpha, proportional strength
+# in Fonts/Writer, mirrored stops, half-pane height clamp,
+# bottom corner inset, no visible override, edge validated,
+# implicit width, disabled hides. Renumber by landing order
+# vs READY pile (D787 claimed by 1162/1163/1165), never force.
+_edge1167 = read("apps/glass-ui/qml/GlassScrollEdge.qml")
+check("D837 GlassScrollEdge inactive-default proportional frost",
+      "batch1167" in _edge1167
+      and "property bool active: false" in _edge1167
+      and "property bool scrolled: false" in read(
+          "apps/glass-ui/qml/GlassToolbar.qml")
+      and "visible:" not in read("apps/glass-ui/qml/GlassToolbar.qml")
+      and "glassAlpha" in read("apps/glass-ui/qml/Theme.qml").split(
+          "property color scrollEdgeFrost")[1][:300]
+      and "batch1167" in read(
+          "apps/glass-ui/tests/scrolledge-batch1167-test.py"))
+
+# batch1168 guard
+# --- (batch1168) Dictionary search-key equivalence: curly/
+# modifier apostrophes and dash variants fold to ASCII (a
+# pasted don\u2019t is found by "don't" and vice versa), and
+# combining marks drop after Latin letters only so a Hindi
+# vowel sign is never folded away. Renumber D838 + glass-
+# dictionary pkgrel 7 by landing order vs READY pile
+# (D787 multiply claimed; security1155 also claims pkgrel 7),
+# never force.
+_dict1168 = read("apps/glass-dictionary/src/backend.cpp")
+check("D838 Dictionary search folds punctuation variants, keeps non-Latin marks",
+      "searchkey1168" in _dict1168
+      and "0x2019" in _dict1168 and "0x2011" in _dict1168
+      and "latinBase" in _dict1168
+      and "searchkey1168" in read(
+          "apps/glass-dictionary/tests/diacriticsearch-test.cpp"))
+
+# batch1170 guard
+# --- (security batch1170) Files app-install desktop-entry
+# injection: appinstall wrote Name/Exec/Icon/
+# X-GlassOS-InstalledFrom raw, so a newline in the source
+# folder/file name (an extracted archive preserves such
+# names) smuggled a duplicate Exec= line after the real
+# one -- the duplicate wins the shell's QSettings parse,
+# so the Launcher ran the injected command under the
+# trusted app's name/icon. displayName strips controls;
+# entry values + Exec quoting escape line breaks.
+# Renumber by landing order vs READY pile (D788 claimed
+# by backend1168/frontend1167), never force.
+_appinstall1170 = read("apps/glass-files/src/appinstall.cpp")
+check("D839 Files install entry cannot smuggle Exec",
+      "batch1170" in _appinstall1170
+      and "stripControls" in _appinstall1170
+      and "desktopValue(c.appName)" in _appinstall1170
+      and "desktopValue(c.sourcePath)" in _appinstall1170
+      and ".arg(c.appName, execQuote(execPath), iconValue,"
+          not in _appinstall1170
+      and "batch1170" in read(
+          "apps/glass-files/tests/install-safety-test.cpp"))
+
+# batch1172 guard
+# --- GlassNavButtons whole surface (frontend batch1172, testing
+# batch1169): long-press history must not also navigate on
+# release, swipe decays per gesture + pixelDelta + RTL sign +
+# one wheel owner, focus falls back to window content, whole
+# capsule owns side/middle buttons, history keyboard-openable
+# with sanitised/deduped/capped rows resolved by id, capsule
+# Clear truly clear (Theme.capsule). Renumber D840 + pkgrels
+# by landing order vs READY pile, never force.
+_nav1172 = read("apps/glass-ui/qml/GlassNavButtons.qml")
+_grp1172 = read("apps/glass-ui/qml/GlassGroup.qml")
+check("D840 GlassNavButtons press/swipe/history/focus grammar",
+      "_suppressClick" in _nav1172 and "_swipeAt" in _nav1172
+      and "pixelDelta" in _nav1172 and "contentItem" in _nav1172
+      and "MiddleButton" in _nav1172 and "Key_Menu" in _nav1172
+      and "_histSnapshot" in _nav1172 and "_cleanText" in _nav1172
+      and "color: Theme.capsule" in _grp1172
+      and "wheelSwallow" in _grp1172
+      and "batch1172" in read(
+          "apps/glass-ui/tests/navbuttons-batch1172-test.py"))
+
+# batch1173 guard
+# --- Music search folds diacritics/punctuation (backend1173):
+# batch889 tokens still compared contains(CaseInsensitive)
+# only, so "beyonce"/"cafe"/"bjork"/ASCII "don't" never found
+# Beyoncé/Café/Björk/curly-apostrophe albums. musicSearchKey
+# folds both sides (Latin marks only, Hindi signs kept).
+# Renumber D841 + glass-music pkgrel by landing order vs
+# READY pile, never force.
+_music1173 = read("apps/glass-music/src/backend.cpp")
+check("D841 Music search diacritic/punctuation fold",
+      "musicSearchKey" in _music1173
+      and "batch1173" in _music1173
+      and "musicfold1173" in _music1173
+      and "batch1173" in read(
+          "apps/glass-music/tests/searchtokens-test.cpp"))
+
+# batch1175 guard
+# --- Weather store private + bounded load (security batch1175):
+# places.json holds saved places and the precise current-
+# location fix, but save() used a bare QSaveFile -- default-
+# umask 0644, a loose store stayed loose, and commit wrote
+# through a planted symlink at the store path; load() was a
+# bare QFile readAll() in the constructor, so a planted FIFO
+# hung Weather on open and an oversize store streamed whole
+# into memory. Renumber by landing order vs READY pile
+# (D775-D789 claimed there), never force.
+_weather1175 = read("apps/glass-weather/src/backend.cpp")
+check("D842 Weather store owner-only, load bounded regular-only",
+      "batch1175" in _weather1175
+      and "readBoundedPlacesStore" in _weather1175
+      and "isSymLink()) QFile::remove" in _weather1175
+      and _weather1175.count(
+          "QFileDevice::ReadOwner") >= 2
+      and "batch1175" in read(
+          "apps/glass-weather/tests/storeprivate-test.cpp"))
+
+# batch1177 guard
+# --- GlassIconButton whole surface (frontend batch1177,
+# Testing batch1174 F1-F10): faded-out buttons inert to
+# mouse/AT-press with reveal-on-focus Tab, right/back/forward
+# fall through unless swallowSecondary, middle owned inertly,
+# long-press opt-in suppresses its release click, selected is
+# AT checkable/checked with pressed fill winning, held keys
+# are a set, arrows/Home/End/type-ahead stay in the toolbar
+# row/column, disabled help tag + AT reason, keyboardFocusable
+# covers AT press, trimmed naming, pill/ring/min-size, capsule
+# hover material. Renumber by landing order vs READY pile
+# (D775-D792 claimed), never force.
+_icon1177 = read("apps/glass-ui/qml/GlassIconButton.qml")
+check("D843 GlassIconButton batch1177 whole-surface grammar",
+      "batch1177" in _icon1177
+      and "opaque *= it.opacity" in _icon1177
+      and "property bool longPressEnabled: false" in _icon1177
+      and "Accessible.checkable: root._everSelected" in _icon1177
+      and "_candidateOk" in _icon1177
+      and "if (root.keyboardFocusable) root._activate()" in _icon1177
+      and "Theme.focusRingOffset" in _icon1177
+      and "batch1177" in read(
+          "apps/glass-ui/tests/iconbutton-batch1177-test.py")
+      and "batch1177" in read(
+          "apps/glass-ui/tests/tst_iconbutton-batch1177.qml"))
+
+# batch1178 guard
+# --- Monitor size text TB/PB (backend1178 sizetb1178): GB was
+# the ceiling in sizefmt.h and its QML mirror, so a 2 TB disk
+# and cumulative totals read "2048.00 GB"; the QML copy also
+# lacked batch944 rounding promotion ("1024 MB" group rows).
+# Renumber by landing order vs READY pile, never force.
+_size1178 = read("apps/glass-monitor/src/sizefmt.h")
+_qml1178 = read("apps/glass-monitor/qml/Main.qml")
+check("D844 Monitor sizes promote TB/PB, QML mirrors sizefmt",
+      "sizetb1178" in _size1178 and '"TB", "PB"' in _size1178
+      and "sizetb1178" in _qml1178 and '"TB", "PB"' in _qml1178
+      and "batch1178" in read(
+          "apps/glass-monitor/tests/sizeround-test.cpp"))
+
+# batch1180 guard
+# --- (renumbered, batch1180) Photos stores owner-only (security
+# batch1180): people/photo-locations/favourites/deleted-photos
+# saved via bare QSaveFile (0644, symlink commit write-through)
+# and favourites/people loads were bare readAll() in the
+# constructor (FIFO hang; batch451 bounded only the other two
+# loads). All four loads judge the opened fd (regular, bounded)
+# and all four saves go through writePrivateStore (link dropped,
+# checked write, 0600). Renumber by landing order vs READY pile
+# (D791 claimed by backend1178, D845 claimed here; glass-photos pkgrel 41->42),
+# never force.
+_photos1180 = read("apps/glass-photos/src/backend.cpp")
+check("D845 Photos stores owner-only, bounded regular-only load",
+      "batch1180" in _photos1180
+      and _photos1180.count("writePrivateStore(") >= 5
+      and _photos1180.count("readBoundedStoreFile(") >= 5
+      and "isSymLink()) QFile::remove" in _photos1180
+      and "O_NONBLOCK" in _photos1180
+      and "QFileDevice::ReadOwner" in _photos1180
+      and "batch1180" in read(
+          "apps/glass-photos/tests/storeprivate-batch1180-test.cpp"))
+
+# batch1182 guard
+# --- GlassPopupButton Testing1179 (frontend1182): sheet popup
+# grammar (not Settings row), checked row starts highlighted
+# via openAt initialIndex, Up/auto-repeat/modifier guards,
+# _usable gates empty/all-disabled, press-drag-release,
+# guarded focus return, label sync, ComboBox AT, null-safe
+# items, width cap/RTL/flip, focusRing/disabledGlyph tokens.
+# Renumber by landing order vs READY pile, never force.
+_pop1182 = read("apps/glass-ui/qml/GlassPopupButton.qml")
+check("D846 GlassPopupButton sheet/pk-parity grammar",
+      "batch1182" in _pop1182
+      and "replaces the four" not in _pop1182
+      and "function openAt(x, y, initialIndex)" in read(
+          "apps/glass-ui/qml/GlassContextMenu.qml")
+      and "Qt.Key_Up" in _pop1182 and "isAutoRepeat" in _pop1182
+      and "_usable" in _pop1182 and "_dragRow" in _pop1182
+      and "_returnFocus" in _pop1182
+      and "Accessible.ComboBox" in _pop1182
+      and "Theme.focusRing" in _pop1182
+      and "Theme.disabledGlyph" in _pop1182
+      and "batch1182" in read(
+          "apps/glass-ui/tests/popupbutton-batch1182-test.py"))
+
+
+# batch1183 guard
+# --- Font Book search folds diacritics/punctuation
+# (backend batch1183, fontfold1183): batch919 tokenised but
+# compared raw, so "sohne"/"lodz"/"aether" and hyphen/
+# underscore/plus spellings missed their families. Fold
+# both sides (NFD, Latin marks dropped, non-Latin marks
+# kept, punctuation = separator); mark/punctuation-only
+# queries match nothing. Renumber D847 + glass-fonts
+# pkgrel 13 by landing order vs READY pile (D775-D793 +
+# D800 claimed, frontend1137 also claims glass-fonts
+# pkgrel 13), never force.
+_fonts1183 = read("apps/glass-fonts/src/backend.cpp")
+check("D847 font search folds diacritics and punctuation",
+      "batch1183" in _fonts1183
+      and "fontfold1183" in _fonts1183
+      and "fontSearchKey" in _fonts1183
+      and "NormalizationForm_D" in _fonts1183
+      and "batch1183" in read(
+          "apps/glass-fonts/tests/fontsearch-test.cpp"))
+
+# batch1185 guard
+# --- (renumbered, batch1185) Notes stores owner-only (security
+# batch1185): saveList bare QSaveFile landed notes.json (plaintext
+# bodies) / folders / smartfolders / tagcolors 0644, loose stores
+# stayed loose, short writes unchecked; loadSyncState bare QFile
+# readAll() hung the constructor on a planted FIFO. saveList drops
+# a planted symlink, checked write+flush, 0600 on temp + after
+# commit; sync-state load is fd-judged regular-only bounded.
+# Renumber by landing order vs READY pile, never force.
+_notes1185 = read("apps/glass-notes/src/backend.cpp")
+check("D848 Notes stores owner-only, sync-state bounded load",
+      "batch1185" in _notes1185
+      and "readBoundedSyncState" in _notes1185
+      and "O_NONBLOCK" in _notes1185
+      and _notes1185.count("QFileDevice::ReadOwner") >= 3
+      and "batch1185" in read(
+          "apps/glass-notes/tests/storeprivate-batch1185-test.cpp"))
+
+# batch1187 guard: IconMap generated from manifest, inherited JS
+# names unknown, central normalise/RTL/levels, legacy generator gone.
+check("D849 IconMap single-source + GlassIcon lookup grammar",
+      "hasOwnProperty" in read("apps/glass-ui/qml/GlassIcon.qml")
+      and "_normName" in read("apps/glass-ui/qml/GlassIcon.qml")
+      and "_rtlMirror" in read("apps/glass-ui/qml/GlassIcon.qml")
+      and "GENERATED by assets/system-icons/generate_icon_map.py"
+          in read("apps/glass-ui/qml/IconMap.js")
+      and not (ROOT / "assets/system-icons/generate_system_icons.py").exists()
+      and "batch1187" in read("apps/glass-ui/tests/iconmap-batch1187-test.py"))
+
+# batch1188 guard
+# --- Help search punctuation fold (backend1188): batch843
+# tokenised on whitespace and compared raw, so "voice-memos" /
+# "english-hindi" (en dash) / "qt6-qml" (Qt6/QML) found
+# nothing. helpSearchKey folds both sides (case, NFD, Latin
+# marks/expansions, punctuation = separator); every-word
+# substring semantics unchanged, punctuation-only = no hits.
+# Renumber by landing order vs READY pile (D796 frontend1187),
+# never force.
+_help1188 = read("apps/glass-help/src/backend.cpp")
+check("D850 Help search folds punctuation to separators",
+      "batch1188" in _help1188
+      and "helpSearchKey" in _help1188
+      and "NormalizationForm_D" in _help1188
+      and "helpfold1188" in read(
+          "apps/glass-help/tests/search-test.cpp"))
+
+# batch1190 guard
+# --- Music stores private (security batch1190): favourites.json
+# (favourited track paths) + playlists.json (playlist names +
+# track paths) saved via bare QSaveFile landed 0644, loose
+# stores stayed loose, commit wrote through a planted symlink,
+# and loadList's bare QFile readAll() hung the constructor on a
+# planted FIFO / streamed an oversize store whole.
+# readBoundedStore judges the opened fd (regular only, 32 MiB
+# cap); saveList drops a planted symlink, checked write+flush,
+# 0600 on the open temp and after commit. Renumber by landing
+# order vs READY pile, never force.
+_music1190 = read("apps/glass-music/src/backend.cpp")
+check("D851 Music stores owner-only, bounded load",
+      "readBoundedStore" in _music1190
+      and "O_NONBLOCK" in _music1190
+      and "batch1190" in _music1190
+      and "batch1190" in read(
+          "apps/glass-music/tests/storeprivate-batch1190-test.cpp"))
+
+
+# batch1192 guard
+# --- SettingsRow whole surface (frontend batch1192, Testing
+# batch1189 F1-F10): AT stamps only the primary activatable
+# control with tracked clear/restore (value Text unstamped,
+# segmented/slider description bindings preserved), whole-row
+# click cycles segmented and never focus-steals value rows,
+# arrows walk the pane across section cards with modifiers
+# unhijacked, press wash + release re-arm + double-fire guard,
+# right/middle fall through, wheel only to a scrollable
+# Flickable, PlainText/trim, stack on remaining width, RTL
+# inset/order, disabled detail legible, derived last + unhook
+# + focus relinquish on hide. Renumber D852 + glass-ui pkgrel
+# by landing order vs READY pile (D800 claimed elsewhere,
+# glass-ui 100 multiply claimed), never force.
+_sr1192 = read("apps/glass-ui/qml/SettingsRow.qml")
+check("D852 SettingsRow AT/primary/arrow/press/wheel grammar",
+      "batch1192" in _sr1192
+      and "_isActivatable" in _sr1192 and "_cycleSegmented" in _sr1192
+      and "_stampedName" in _sr1192 and "_ownsDescription" in _sr1192
+      and "_paneScope" in _sr1192 and "Qt.ControlModifier" in _sr1192
+      and "acceptedButtons: Qt.LeftButton" in _sr1192
+      and "_lastActivate" in _sr1192 and "_canScroll" in _sr1192
+      and _sr1192.count("textFormat: Text.PlainText") >= 2
+      and "_textWUnstacked" in _sr1192 and "_derivedLast" in _sr1192
+      and "_relinquishFocus" in _sr1192 and "disconnect" in _sr1192
+      and "batch1192" in read(
+          "apps/glass-ui/tests/settingsrow-batch1192-test.py"))
+
+
+# batch1193 guard
+# --- Books search every-word + punctuation fold (backend1193):
+# batch894 folded diacritics but matched the whole query as one
+# substring, so "zoe cafe" / "sao-paulo" / "cafe,zoe" found
+# nothing. bookSearchKey folds punctuation to separators and
+# search requires every folded word in the folded title;
+# punctuation/marks-only query = no hits, empty = all.
+# Renumber by landing order vs READY pile (D800 taken), never force.
+_books1193 = read("apps/glass-books/src/backend.cpp")
+check("D853 Books search matches every folded word",
+      "batch1193" in _books1193
+      and "bookSearchKey(query).split" in _books1193
+      and "isLetterOrNumber" in _books1193
+      and "booksfold1193" in read(
+          "apps/glass-books/tests/searchfold-test.cpp"))
+
+# batch1195 guard
+# --- Text snapshots private (security batch1195):
+# recovery.json holds full unsaved document text, session.json
+# open paths/cursors; bare QSaveFile landed 0644, loose stayed
+# loose, commit wrote through a planted symlink. Load bounded
+# batch461; save now writePrivateSnapshot (drop symlink,
+# checked write+flush, 0600 temp+after commit). Renumber D854
+# + glass-text pkgrel 45 by landing order vs READY pile
+# (D800 taken), never force.
+_text1195 = read("apps/glass-text/src/backend.cpp")
+check("D854 Text recovery/session snapshots owner-only",
+      "writePrivateSnapshot" in _text1195
+      and "batch1195" in _text1195
+      and "isSymLink()) QFile::remove(path)" in _text1195
+      and _text1195.count("writePrivateSnapshot(path, bytes)") == 2
+      and "batch1195" in read(
+          "apps/glass-text/tests/snapshotprivate-batch1195-test.cpp"))
+
+
+# batch1197 guard
+# --- GlassGroup whole surface (frontend batch1197, Testing
+# batch1194 F1-F10): pill owns its rect (all-buttons swallow
+# under the Row + disabled overlay), Theme.capsule fill both
+# modes over GlassSlab (no white-on-white light bypass),
+# empty group collapses, AT grouping + arrow walk, vertical
+# wheel only, tallest-child height, hover/all-disabled wash,
+# RTL mirrors once, dead color/radius/specular removed.
+# Renumber D855 + glass-ui pkgrel by landing order vs READY
+# pile, never force.
+_grp1197 = read("apps/glass-ui/qml/GlassGroup.qml")
+check("D855 GlassGroup swallow/glass/empty/AT/RTL grammar",
+      "batch1197" in _grp1197
+      and "acceptedButtons: Qt.AllButtons" in _grp1197
+      and "GlassSlab" in _grp1197
+      and "0.52 + Theme.glassAlpha" not in _grp1197
+      and "_hasContent" in _grp1197
+      and "Accessible.role: Accessible.Grouping" in _grp1197
+      and "property bool enabled: true" in _grp1197
+      and "property alias color" not in _grp1197
+      and "Theme.specular" not in _grp1197
+      and "batch1197" in read(
+          "apps/glass-ui/tests/glassgroup-batch1197-test.py"))
+
+# Backend batch1198: bare cell-reference aggregate arguments follow
+# range semantics (empty/label ignored, COUNTA counts non-empty),
+# not expression semantics (empty counted as 0, label #VALUE).
+# Renumber by landing order vs READY pile (D856 claimed), never force.
+_sheet1198 = read("apps/glass-spreadsheet/src/backend.cpp")
+check("D856 Spreadsheet bare-ref aggregate args use range semantics",
+      "batch1198" in _sheet1198
+      and "bare cell" in _sheet1198
+      and "batch1198" in read(
+          "apps/glass-spreadsheet/tests/scalaragg-test.cpp"))
+
+# batch1200 guard
+# --- Podcasts store private (security batch1200):
+# subscriptions.json holds tokenized private feed URLs;
+# batch381 bounded the load but save() was bare QFile
+# WriteOnly (0644, symlink written through, FIFO blocked).
+# writePrivateSubscriptions: symlink dropped, QSaveFile
+# atomic rename replaces FIFO, checked write+flush, 0600
+# temp+after commit. Renumber D857 + glass-podcasts pkgrel
+# 14 by landing order vs READY pile, never force.
+_pod1200 = read("apps/glass-podcasts/src/backend.cpp")
+check("D857 Podcasts subscriptions store owner-only",
+      "writePrivateSubscriptions" in _pod1200
+      and "batch1200" in _pod1200
+      and "batch1200" in read(
+          "apps/glass-podcasts/tests/storeprivate-batch1200-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

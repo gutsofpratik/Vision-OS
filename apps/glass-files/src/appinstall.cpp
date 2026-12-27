@@ -36,9 +36,25 @@ bool fileIsElf(const QString& path) {
         && hasElfMagic(f.read(4));
 }
 
+// Control characters (a newline above all) never survive
+// into a display name: the name lands in the registered
+// .desktop entry's Name= line and in the installed file
+// name, so a crafted "Zap\nExec=evil.AppImage" would
+// otherwise smuggle a second Exec line into the entry
+// (security batch1170).
+QString stripControls(const QString& in) {
+    QString out;
+    out.reserve(in.size());
+    for (const QChar ch : in)
+        out += (ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+            ? QLatin1Char(' ') : ch;
+    return out;
+}
+
 // "Foo-1.2.3-x86_64.AppImage" -> "Foo"; "Foo_Bar" -> "Foo Bar".
 QString displayName(const QString& fileName) {
-    QString stem = QFileInfo(fileName).completeBaseName();
+    QString stem = stripControls(
+        QFileInfo(fileName).completeBaseName());
     static const QRegularExpression kTail(
         QStringLiteral("[-_](x86_64|amd64|aarch64|arm64|linux|"
                        "appimage|v?\\d+(\\.\\d+)*)$"),
@@ -50,8 +66,10 @@ QString displayName(const QString& fileName) {
     }
     stem.replace(QLatin1Char('_'), QLatin1Char(' '));
     stem = stem.trimmed();
-    return stem.isEmpty() ? QFileInfo(fileName).completeBaseName()
-                          : stem;
+    return stem.isEmpty()
+        ? stripControls(QFileInfo(fileName).completeBaseName())
+              .trimmed()
+        : stem;
 }
 
 QString slug(const QString& name) {
@@ -354,13 +372,50 @@ bool writeEntryBytes(const QString& archive,
 }
 
 QString execQuote(const QString& path) {
-    QString q = path;
-    q.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
-     .replace(QLatin1Char('"'), QStringLiteral("\\\""))
-     .replace(QLatin1Char('$'), QStringLiteral("\\$"))
-     .replace(QLatin1Char('`'), QStringLiteral("\\`"))
-     .replace(QLatin1Char('%'), QStringLiteral("%%"));
+    // Char by char: a newline/CR/tab in the path (a home or
+    // Applications folder name can carry one) must reach the
+    // entry as the desktop-entry escape, never as a literal
+    // line break that starts a smuggled key (batch1170).
+    QString q;
+    for (const QChar ch : path) {
+        if (ch == QLatin1Char('\\')) q += QStringLiteral("\\\\");
+        else if (ch == QLatin1Char('"')) q += QStringLiteral("\\\"");
+        else if (ch == QLatin1Char('$')) q += QStringLiteral("\\$");
+        else if (ch == QLatin1Char('`')) q += QStringLiteral("\\`");
+        else if (ch == QLatin1Char('%')) q += QStringLiteral("%%");
+        else if (ch == QLatin1Char('\n')) q += QStringLiteral("\\n");
+        else if (ch == QLatin1Char('\r')) q += QStringLiteral("\\r");
+        else if (ch == QLatin1Char('\t')) q += QStringLiteral("\\t");
+        else if (ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+            q += QLatin1Char(' ');
+        else q += ch;
+    }
     return QLatin1Char('"') + q + QLatin1Char('"');
+}
+
+// A plain desktop-entry string value (Name/Icon/
+// X-GlassOS-InstalledFrom): escape backslash and the
+// line-breaking controls with the spec's escapes so the
+// value stays on its own line and round-trips through
+// QSettings/GLib parsing. InstalledFrom is the entry's
+// last line, so an unescaped newline in the source path
+// put a duplicate Exec= after the real one, and the
+// duplicate wins (batch1170).
+QString desktopValue(const QString& in) {
+    QString out;
+    for (const QChar ch : in) {
+        if (ch == QLatin1Char('\\')) out += QStringLiteral("\\\\");
+        else if (ch == QLatin1Char('\n'))
+            out += QStringLiteral("\\n");
+        else if (ch == QLatin1Char('\r'))
+            out += QStringLiteral("\\r");
+        else if (ch == QLatin1Char('\t'))
+            out += QStringLiteral("\\t");
+        else if (ch.unicode() < 0x20 || ch.unicode() == 0x7f)
+            out += QLatin1Char(' ');
+        else out += ch;
+    }
+    return out;
 }
 
 } // namespace
@@ -581,8 +636,9 @@ Result install(const Candidate& c, const Roots& roots) {
             "Terminal=false\n"
             "Categories=Utility;\n"
             "X-GlassOS-InstalledFrom=%4\n")
-            .arg(c.appName, execQuote(execPath), iconValue,
-                 c.sourcePath);
+            .arg(desktopValue(c.appName), execQuote(execPath),
+                 desktopValue(iconValue),
+                 desktopValue(c.sourcePath));
     const QString desktopPath =
         QDir(roots.desktopDir).filePath(desktopFileName(c.appName));
     const QString desktopStage = desktopPath

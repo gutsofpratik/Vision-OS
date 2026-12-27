@@ -103,11 +103,38 @@ QVariantList loadList(const QString& name,
     return doc.array().toVariantList();
 }
 bool saveList(const QString& name, const QVariantList& list) {
-    // Atomic replace: a crash/power loss mid-write keeps the old file.
-    QSaveFile f(dataFile(name));
+    // Security batch1185: these stores are private -- notes.json
+    // holds plaintext titles/bodies/tags of unlocked notes
+    // (locked notes: ciphertext + plaintext metadata),
+    // folders/smartfolders/tagcolors the user's organisation.
+    // A bare QSaveFile landed them default-umask 0644 (readable
+    // by other local accounts wherever home is traversable; the
+    // attachment/session copies already save 0600), a
+    // pre-existing loose store stayed loose, and the write
+    // result went unchecked, so a short write could commit a
+    // truncated temp over the previous store and report
+    // success. Drop a planted symlink first so the save lands
+    // as a regular file here (the rename also replaces a FIFO
+    // entry instead of blocking on it), write checked (write +
+    // flush), and set 0600 on the open temp so the renamed
+    // store is owner-only from birth. Atomic replace: a
+    // crash/power loss mid-write keeps the old file.
+    const QString path = dataFile(name);
+    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(QJsonArray::fromVariantList(list)).toJson());
-    return f.commit();
+    const QByteArray bytes =
+        QJsonDocument(QJsonArray::fromVariantList(list)).toJson();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        f.cancelWriting();
+        return false;
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 // Millisecond precision: folder sync compares `updated` against
@@ -2964,7 +2991,15 @@ bool atomicWriteFile(const QString& path, const QByteArray& data,
     if (isSymlinkPath(path) && !QFile::remove(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
-    if (f.write(data) != data.size()) { f.cancelWriting(); return false; }
+    if (f.write(data) != data.size() || !f.flush()) {
+        f.cancelWriting(); return false;
+    }
+    // batch1185: owner-only from birth -- set 0600 on the open
+    // temp, not only after commit (a loose window on the
+    // renamed sync-state.json otherwise).
+    if (ownerOnly)
+        f.setPermissions(QFileDevice::ReadOwner
+                         | QFileDevice::WriteOwner);
     if (!f.commit()) return false;
     if (ownerOnly)
         QFile::setPermissions(path, QFileDevice::ReadOwner
@@ -3189,11 +3224,76 @@ void pruneAttachmentDir(const QString& dir, const QStringList& keep) {
 }
 } // namespace
 
+// Security batch1185: sync-state.json load was a bare QFile
+// ReadOnly + readAll() in the constructor -- a planted FIFO
+// (or symlink to one/device) hung Notes on open forever and
+// an oversize store streamed whole into memory. Judge the
+// opened fd itself (symlink-swap-proof): regular file only,
+// bounded read (16 MiB is far above any real sync state);
+// anything else reads as unreadable, never a hang. A regular
+// oversize store is preserved aside like a corrupt one; a
+// FIFO/device is left exactly in place for the next save's
+// atomic rename to replace. Mirrors Weather batch1175 /
+// Photos batch1180.
+static bool readBoundedSyncState(const QString& path,
+                                 QByteArray* out,
+                                 bool* moveAside) {
+    *moveAside = false;
+    constexpr qint64 kMaxSyncStateBytes = 16 * 1024 * 1024;
+    const int fd = ::open(path.toUtf8().constData(),
+                          O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st {};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        ::close(fd);
+        return false;
+    }
+    if (st.st_size > kMaxSyncStateBytes) {
+        ::close(fd);
+        *moveAside = true;
+        return false;
+    }
+    QByteArray data;
+    bool ok = true;
+    while (ok) {
+        char buf[16384];
+        const ssize_t n = ::read(fd, buf, sizeof buf);
+        if (n > 0) {
+            data.append(buf, int(n));
+            if (data.size() > kMaxSyncStateBytes) ok = false;
+        } else if (n == 0) {
+            break;
+        } else if (errno != EINTR) {
+            ok = false;
+        }
+    }
+    ::close(fd);
+    if (!ok) {
+        *moveAside = true;
+        return false;
+    }
+    *out = data;
+    return true;
+}
+
 void NotesBackend::loadSyncState() {
     const QString path = dataFile(QStringLiteral("sync-state.json"));
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return;
-    const QByteArray raw = f.readAll();
+    QByteArray raw;
+    bool moveAside = false;
+    if (!readBoundedSyncState(path, &raw, &moveAside)) {
+        // First run (missing): silent, as before. Anything
+        // present but unreadable (FIFO/device/oversize) is
+        // named, never a hang; oversize regular preserved.
+        if (moveAside)
+            QFile::rename(path, path + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(
+                      QStringLiteral("yyyyMMdd-HHmmss")));
+        if (moveAside || QFileInfo::exists(path))
+            m_syncError = QStringLiteral(
+                "Sync settings were unreadable and were moved aside; "
+                "choose the sync folder again.");
+        return;
+    }
     QJsonParseError e;
     const QJsonDocument doc = QJsonDocument::fromJson(raw, &e);
     if (e.error != QJsonParseError::NoError || !doc.isObject()) {

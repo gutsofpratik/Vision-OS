@@ -7,9 +7,10 @@ import QtQuick
 Item {
     id: root
     Accessible.ignored: true // scroll-edge frost is decorative
-    // Host binds this to its scroller (contentY > 0); default
-    // true keeps existing callers' behaviour.
-    property bool scrolled: true
+    // Host binds this to its scroller (contentY > 0). Default
+    // false (batch1167 F1): unbound hosts must not wash the
+    // list header at rest.
+    property bool scrolled: false
     GlassScrollEdge {
         edge: "top"
         y: parent && isFinite(parent.height)
@@ -17,7 +18,7 @@ Item {
         width: parent && isFinite(parent.width)
                ? Math.max(0, parent.width) : 0
         z: 50
-        visible: width > 0
+        height: Theme.scrollEdgeHeight
         active: root.scrolled
     }
 }

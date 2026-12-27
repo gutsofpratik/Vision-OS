@@ -33,6 +33,14 @@ import QtQuick.Window
 // focus moves to sibling/fallback, never vanishes. Ported
 // onto the batch342 NavChevron (not GlassIconButton) so the
 // press/focus grammar above is kept.
+// batch1172 (testing1169): long-press no longer also
+// navigates on release; swipe decays per gesture, reads
+// pixelDelta, flips in RTL, one wheel owner; focus falls
+// back to window content, never nowhere; whole capsule owns
+// side/middle buttons; history opens from keyboard, rows
+// sanitised/deduped/capped and resolved by id, not stale
+// index; arrows walk chevrons, Esc returns focus, typing
+// swallowed, Space+click cannot double-fire.
 GlassGroup {
     id: root
     property bool canBack: false
@@ -52,54 +60,152 @@ GlassGroup {
     signal backHistoryChosen(int index, string id)
     signal forwardHistoryChosen(int index, string id)
     pad: 2
+    wheelSwallow: false // WheelHandler below is the one owner
     readonly property bool _rtl:
         Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.enabled: root._rtl
     LayoutMirroring.childrenInherit: true
+    // Destination/label text is caller data (folder names):
+    // strip control/bidi marks, collapse whitespace, cap length
+    // so tooltip + AT never read raw newlines or a bidi spoof.
+    function _cleanText(s) {
+        var t = String(s === undefined || s === null ? "" : s)
+            .replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+            .replace(/\s+/g, " ").trim()
+        return t.length > 80 ? t.substring(0, 79) + "\u2026" : t
+    }
+    readonly property string _backLabelClean: root._cleanText(root.backLabel)
+    readonly property string _forwardLabelClean: root._cleanText(root.forwardLabel)
+    readonly property string _backDestClean: root._cleanText(root.backDestination)
+    readonly property string _forwardDestClean: root._cleanText(root.forwardDestination)
     readonly property string _backName:
-        (root.backLabel.length > 0 ? root.backLabel : qsTr("Back"))
-        + (root.backDestination.length > 0
-           ? qsTr(": %1").arg(root.backDestination) : "")
-        + (root.showForward && root.backLabel === root.forwardLabel
-           && root.backDestination === root.forwardDestination
+        (root._backLabelClean.length > 0 ? root._backLabelClean : qsTr("Back"))
+        + (root._backDestClean.length > 0
+           ? qsTr(": %1").arg(root._backDestClean) : "")
+        + (root.showForward && root._backLabelClean === root._forwardLabelClean
+           && root._backDestClean === root._forwardDestClean
            ? qsTr(" (back)") : "")
     readonly property string _forwardName:
-        (root.forwardLabel.length > 0 ? root.forwardLabel
+        (root._forwardLabelClean.length > 0 ? root._forwardLabelClean
                                       : qsTr("Forward"))
-        + (root.forwardDestination.length > 0
-           ? qsTr(": %1").arg(root.forwardDestination) : "")
-        + (root.showForward && root.backLabel === root.forwardLabel
-           && root.backDestination === root.forwardDestination
+        + (root._forwardDestClean.length > 0
+           ? qsTr(": %1").arg(root._forwardDestClean) : "")
+        + (root.showForward && root._backLabelClean === root._forwardLabelClean
+           && root._backDestClean === root._forwardDestClean
            ? qsTr(" (forward)") : "")
+    // Focus never vanishes: no caller fallback -> window content.
+    readonly property var _focusFallback: root.focusFallback
+        ? root.focusFallback
+        : (root.Window.window ? root.Window.window.contentItem : null)
+    // Narrow pane: chevrons shrink (floor 22) instead of the
+    // fixed 66/34 capsule clipping a chevron. Natural width
+    // keeps the video 30x28 chevrons.
+    readonly property real _chevronW: {
+        var natural = root.showForward ? 66 : 34
+        if (root.width <= 0 || root.width >= natural) return 30
+        return Math.min(30, Math.max(22,
+            (root.width - (root.showForward ? 10 : 6))
+            / (root.showForward ? 2 : 1)))
+    }
+    property var _histSnapshot: [] // ids as shown, for stale check
+    property var _histMap: [] // menu row -> history index (-1 current)
     function _openHistory(backSide, item) {
         var hist = backSide ? root.backHistory : root.forwardHistory
         if (!hist || hist.length === 0) return
-        histMenu.model = hist.map(function(e) {
-            return { label: e.label, id: String(e.id) } })
+        var rows = [{ label: qsTr("Current location"), enabled: false }]
+        var seen = {}, snapshot = [], map = [-1]
+        var n = Math.min(hist.length, 24) // nearest 24; Files keeps 50
+        for (var i = 0; i < n; i++) {
+            var e = hist[i] || {}
+            var label = root._cleanText(e.label)
+            if (label.length === 0)
+                label = qsTr("Location %1").arg(i + 1)
+            if (seen[label]) { seen[label]++; label += " (" + seen[label] + ")" }
+            else seen[label] = 1
+            var id = (e.id === undefined || e.id === null) ? "" : String(e.id)
+            rows.push({ label: label, id: id })
+            snapshot.push(id); map.push(i)
+        }
+        root._histSnapshot = snapshot; root._histMap = map
+        histMenu.model = rows
         histMenu._backSide = backSide
-        var p = item.mapToItem(null, 0, item.height + 6)
-        histMenu.openAt(p.x, p.y)
+        var p = item.mapToItem(null, 0,
+            root.toolTipAbove ? -6 : item.height + 6)
+        var x = root._rtl ? p.x + item.width - histMenu.menuWidth : p.x
+        var y = root.toolTipAbove ? p.y - histMenu.menuHeight : p.y
+        histMenu.openAt(x, y)
+    }
+    function _resolveHistory(backSide, rowIndex, id) {
+        var idx = (rowIndex >= 0 && rowIndex < root._histMap.length)
+                  ? root._histMap[rowIndex] : -1
+        if (idx < 0) return // current-location anchor row
+        var hist = backSide ? root.backHistory : root.forwardHistory
+        if (!hist) return
+        var want = root._histSnapshot[idx]
+        var cur = (idx < hist.length && hist[idx]
+                   && hist[idx].id !== undefined && hist[idx].id !== null)
+                  ? String(hist[idx].id) : ""
+        if (cur !== want) {
+            // Stack moved while menu was open: re-find by id,
+            // drop the jump if it is gone -- never land by
+            // stale index somewhere else.
+            if (!want) return
+            idx = hist.findIndex(function(e) {
+                return e && e.id !== undefined && e.id !== null
+                       && String(e.id) === want })
+            if (idx < 0) return
+        }
+        if (backSide) root.backHistoryChosen(idx, want)
+        else root.forwardHistoryChosen(idx, want)
     }
     property real _swipeAccum: 0
+    property real _swipeAt: 0
     // data:, not a plain child: GlassGroup's default property
     // is row.children (Item list), so a bare WheelHandler
     // child failed the whole component load in every app
     // using nav buttons (Dec 26 store/settings).
-    data: WheelHandler {
-        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-        onWheel: event => {
-            if (Math.abs(event.angleDelta.x)
-                    <= Math.abs(event.angleDelta.y)) return
-            root._swipeAccum += event.angleDelta.x
-            if (root._swipeAccum > 60) {
-                root._swipeAccum = 0
-                if (root.canForward && root.showForward) root.forward()
-            } else if (root._swipeAccum < -60) {
-                root._swipeAccum = 0
-                if (root.canBack) root.back()
+    data: [
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => {
+                // Trackpads report pixelDelta, mice angleDelta.
+                var raw = event.pixelDelta.x !== 0
+                          ? event.pixelDelta.x : event.angleDelta.x
+                var rawY = event.pixelDelta.x !== 0
+                           ? event.pixelDelta.y : event.angleDelta.y
+                if (Math.abs(raw) <= Math.abs(rawY)) return
+                var now = Date.now()
+                // Per-gesture: nudges minutes apart never sum.
+                if (now - root._swipeAt > 400) root._swipeAccum = 0
+                root._swipeAt = now
+                var dx = root._rtl ? -raw : raw // follow the glyphs
+                root._swipeAccum += dx
+                if (root._swipeAccum > 60) {
+                    root._swipeAccum = 0
+                    if (root.canForward && root.showForward) root.forward()
+                } else if (root._swipeAccum < -60) {
+                    root._swipeAccum = 0
+                    if (root.canBack) root.back()
+                }
+            }
+        },
+        // Whole capsule owns side/middle buttons: over padding
+        // or a disabled chevron they navigate (or, middle, are
+        // inert) instead of falling through to toolbar content.
+        MouseArea {
+            anchors.fill: parent; z: -1
+            acceptedButtons: Qt.BackButton | Qt.ForwardButton
+                             | Qt.MiddleButton
+            onWheel: wheel => wheel.accepted = false
+            onClicked: mouse => {
+                if (mouse.button === Qt.BackButton && root.canBack)
+                    root.back()
+                else if (mouse.button === Qt.ForwardButton
+                         && root.canForward && root.showForward)
+                    root.forward()
             }
         }
-    }
+    ]
 
     component NavChevron: Rectangle {
         id: btn
@@ -112,6 +218,10 @@ GlassGroup {
         property bool toolTipAbove: false
         property bool keyboardFocusable: true
         property var focusFallback: null
+        property bool hasHistory: false
+        property bool isBack: true
+        property bool rtl: false
+        property real chevronWidth: 30
         signal activated()
         signal longPressed()
         signal rightClicked()
@@ -132,7 +242,10 @@ GlassGroup {
         property bool _tabFlag: true
         property bool _keyHeld: false
         property int _heldKey: 0
+        property bool _suppressClick: false
+        property real _holdProgress: 0
         implicitWidth: 30; implicitHeight: 28
+        width: btn.chevronWidth; height: 28
         radius: Theme.radiusCard
         readonly property bool _pressedPaint: btn._usable
             && (btn._keyHeld
@@ -223,8 +336,32 @@ GlassGroup {
         Keys.onPressed: event => {
             Theme.noteKeyboard()
             if (!btn._usable) return
-            if (event.key === Qt.Key_Escape && btn._keyHeld) {
-                btn._keyHeld = false; btn._heldKey = 0
+            if (event.key === Qt.Key_Escape) {
+                if (btn._keyHeld) {
+                    btn._keyHeld = false; btn._heldKey = 0
+                } else if (btn.focusFallback
+                           && btn.focusFallback.visible
+                           && btn.focusFallback.enabled)
+                    btn.focusFallback.forceActiveFocus()
+                else btn.focus = false
+                event.accepted = true
+            } else if (event.key === Qt.Key_Left
+                       || event.key === Qt.Key_Right) {
+                // Walk between chevrons in visual order (RTL
+                // mirrors); never leak to the list behind.
+                var visuallyLeft = btn.isBack !== btn.rtl
+                var towardSibling = event.key === Qt.Key_Right
+                                    ? visuallyLeft : !visuallyLeft
+                var s = btn.sibling
+                if (towardSibling && s && s.visible && s.usable
+                        && s.keyboardFocusable && s._computeLive())
+                    s.forceActiveFocus()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Down
+                       || event.key === Qt.Key_Menu
+                       || (event.key === Qt.Key_F10
+                           && (event.modifiers & Qt.ShiftModifier))) {
+                if (btn.hasHistory) btn.longPressed()
                 event.accepted = true
             } else if (event.key === Qt.Key_Space
                     || event.key === Qt.Key_Return
@@ -233,6 +370,13 @@ GlassGroup {
                     btn._keyHeld = true; btn._heldKey = event.key
                 }
                 event.accepted = true
+            } else if (event.key === Qt.Key_Home
+                       || event.key === Qt.Key_End
+                       || (event.text.length > 0
+                           && !(event.modifiers
+                                & (Qt.ControlModifier | Qt.MetaModifier
+                                   | Qt.AltModifier)))) {
+                event.accepted = true // typing never leaks behind
             }
         }
         Keys.onReleased: event => {
@@ -257,9 +401,20 @@ GlassGroup {
                                      | Qt.BackButton | Qt.ForwardButton
                     pressAndHoldInterval: 450
                     cursorShape: Qt.ArrowCursor
-                    onWheel: wheel => wheel.accepted = true
-                    onPressAndHold: btn.longPressed()
+                    onPressed: btn._suppressClick = false
+                    onPressAndHold: {
+                        // Menu opens; the release must not also
+                        // step one (StageStrip suppressClick kin).
+                        if (btn.hasHistory) {
+                            btn._suppressClick = true
+                            btn.longPressed()
+                        }
+                    }
                     onClicked: mouse => {
+                        btn._keyHeld = false; btn._heldKey = 0
+                        if (mouse.button === Qt.LeftButton
+                                && btn._suppressClick) {
+                            btn._suppressClick = false; return }
                         if (mouse.button === Qt.RightButton) {
                             btn.rightClicked(); return }
                         if (mouse.button === Qt.BackButton) {
@@ -270,6 +425,21 @@ GlassGroup {
                         if (btn.keyboardFocusable && !btn.activeFocus)
                             btn.forceActiveFocus()
                         btn.activated() } }
+        // Hold affordance: hairline fills over the 450ms hold
+        // only where a history menu will actually open.
+        Rectangle { visible: btn.hasHistory && btn._holdProgress > 0
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: (parent.width - 10) * btn._holdProgress
+                    height: 2; radius: 1
+                    color: Qt.rgba(Theme.text.r, Theme.text.g,
+                                   Theme.text.b, 0.35) }
+        NumberAnimation { target: btn; property: "_holdProgress"
+                          from: 0; to: 1; duration: 450
+                          running: area.pressed && btn.hasHistory
+                                   && btn._usable
+                          onRunningChanged: if (!running)
+                                                btn._holdProgress = 0 }
         GlassTooltip { text: btn._name
                        shown: area.containsMouse && btn._usable
                               && btn._name.length > 0
@@ -277,8 +447,11 @@ GlassGroup {
         Accessible.role: Accessible.Button
         Accessible.name: btn._name
         Accessible.description: btn.description
-        Accessible.focusable: btn._usable && btn.keyboardFocusable
-        Accessible.onPressAction: if (btn._usable) btn.activated()
+        Accessible.focusable: btn._live && btn.keyboardFocusable
+        Accessible.onPressAction: {
+            btn._keyHeld = false; btn._heldKey = 0
+            if (btn._usable) btn.activated()
+        }
     }
 
     NavChevron {
@@ -286,11 +459,14 @@ GlassGroup {
         icon: root._rtl ? "chevron-right" : "chevron-left"
         label: root._backName
         fallback: qsTr("Back")
-        description: root.canBack ? root._backName
-                                  : qsTr("No previous location")
+        description: !root.canBack ? qsTr("No previous location")
+                     : root.backHistory.length > 0
+                       ? qsTr("Press Down for history") : ""
         toolTipAbove: root.toolTipAbove
         keyboardFocusable: root.keyboardFocusable
-        focusFallback: root.focusFallback
+        focusFallback: root._focusFallback
+        hasHistory: root.backHistory.length > 0
+        isBack: true; rtl: root._rtl; chevronWidth: root._chevronW
         usable: root.canBack
         sibling: fwdBtn
         onActivated: root.back()
@@ -306,11 +482,14 @@ GlassGroup {
         icon: root._rtl ? "chevron-left" : "chevron-right"
         label: root._forwardName
         fallback: qsTr("Forward")
-        description: root.canForward ? root._forwardName
-                                     : qsTr("No next location")
+        description: !root.canForward ? qsTr("No next location")
+                     : root.forwardHistory.length > 0
+                       ? qsTr("Press Down for history") : ""
         toolTipAbove: root.toolTipAbove
         keyboardFocusable: root.keyboardFocusable
-        focusFallback: root.focusFallback
+        focusFallback: root._focusFallback
+        hasHistory: root.forwardHistory.length > 0
+        isBack: false; rtl: root._rtl; chevronWidth: root._chevronW
         usable: root.canForward && root.showForward
         sibling: backBtn
         onActivated: root.forward()
@@ -324,9 +503,7 @@ GlassGroup {
         property bool _backSide: true
         parent: root.Window.window ? root.Window.window.contentItem
                                    : root
-        onTriggered: (index, id) => {
-            if (histMenu._backSide) root.backHistoryChosen(index, id)
-            else root.forwardHistoryChosen(index, id)
-        }
+        onTriggered: (index, id) =>
+            root._resolveHistory(histMenu._backSide, index, id)
     }
 }

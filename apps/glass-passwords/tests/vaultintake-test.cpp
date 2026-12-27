@@ -1,4 +1,4 @@
-// Backend harness (batch758): addEntry/setEntryTotp must not
+// Backend harness (batch758+1163): addEntry/setEntryTotp must not
 // persist an entry the loader (cleanVaultEntry, batch463+466)
 // refuses whole on next launch. Oversize/spoof fields saved
 // "successfully" (error cleared) then vanished after restart.
@@ -66,6 +66,41 @@ int main(int argc, char** argv) {
         check(pw.entries()[0].toMap().value(QStringLiteral("totp")).toString()
                   == QStringLiteral("JBSWY3DPEHPK3PXP"),
               "refused setEntryTotp leaves old secret intact");
+
+        // batch1163: updateEntry intake (never guarded; the
+        // batch758 addEntry guard landed misplaced in copyText
+        // and broke the build). Oversize/spoof edits refuse
+        // visibly and leave the stored entry exact.
+        check(!pw.updateEntry(id, QString(513, QLatin1Char('t')),
+                              QStringLiteral("u"), QStringLiteral("s"),
+                              QString())
+                  && !pw.error().isEmpty(),
+              "updateEntry title >512 refused with error");
+        check(!pw.updateEntry(id, QStringLiteral("Mail"),
+                              QStringLiteral("u"), QStringLiteral("s"),
+                              QString(16385, QLatin1Char('n')))
+                  && !pw.error().isEmpty(),
+              "updateEntry notes >16384 refused with error");
+        check(!pw.updateEntry(id, QStringLiteral("Evil")
+                                          + QChar(0x202E)
+                                          + QStringLiteral("title"),
+                              QStringLiteral("u"), QStringLiteral("s"),
+                              QString())
+                  && !pw.error().isEmpty(),
+              "updateEntry bidi title refused with error");
+        check(pw.entries()[0].toMap()
+                      .value(QStringLiteral("title")).toString()
+                  == QStringLiteral("Mail")
+                  && pw.entries()[0].toMap()
+                             .value(QStringLiteral("secret")).toString()
+                         == QStringLiteral("s3cret"),
+              "refused updateEntry leaves entry exact");
+        check(pw.updateEntry(id, QStringLiteral("Mail"),
+                             QStringLiteral("me@example.com"),
+                             QStringLiteral("s3cret"),
+                             QStringLiteral("note2"))
+                  && pw.error().isEmpty(),
+              "legit updateEntry still accepted");
 
         // Boundary-legit entry still accepted.
         pw.addEntry(QString(512, QLatin1Char('b')), QString(512, QLatin1Char('u')),

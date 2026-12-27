@@ -163,6 +163,16 @@ static QString bookSearchKey(const QString& in) {
             out += c;
             continue;
         }
+        // Backend batch1193 (booksfold1193): punctuation joining
+        // words defeated the match -- "sao-paulo" / "cafe,zoe" /
+        // "cafe_with_zoe" found nothing. Fold punctuation and
+        // symbols to a word separator on both sides.
+        if (!c.isLetterOrNumber()) {
+            if (!out.isEmpty() && !out.endsWith(QLatin1Char(' ')))
+                out += QLatin1Char(' ');
+            lastBase = 0;
+            continue;
+        }
         lastBase = c.unicode();
         switch (c.unicode()) {
         case 0x00e6: out += QStringLiteral("ae"); break; // æ
@@ -177,20 +187,30 @@ static QString bookSearchKey(const QString& in) {
         default: out += c; break;
         }
     }
-    return out;
+    return out.trimmed();
 }
 QVariantList BooksBackend::search(const QString& query) const {
     if (query.trimmed().isEmpty()) return m_books;
-    const QString q = bookSearchKey(query);
-    // A query of only combining marks folds to nothing: no
-    // hits, never everything (contains("") is always true).
-    if (q.isEmpty()) return {};
+    // Backend batch1193 (booksfold1193): batch894 folded
+    // diacritics but still matched the whole query as one
+    // substring, so "zoe cafe" (words out of title order) and
+    // "soren resume" found nothing. Match every folded word
+    // against the folded title, as in Help/Music search. A
+    // query of only combining marks or punctuation folds to
+    // no words: no hits, never everything.
+    const QStringList words = bookSearchKey(query).split(
+        QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (words.isEmpty()) return {};
     QVariantList out;
-    for (const QVariant& v : m_books)
-        if (bookSearchKey(v.toMap().value(QStringLiteral("title"))
-                              .toString())
-                .contains(q))
-            out << v;
+    for (const QVariant& v : m_books) {
+        const QString title = bookSearchKey(
+            v.toMap().value(QStringLiteral("title")).toString());
+        bool all = true;
+        for (const QString& word : words) {
+            if (!title.contains(word)) { all = false; break; }
+        }
+        if (all) out << v;
+    }
     return out;
 }
 QVariantMap BooksBackend::readBook(const QString& path) const {

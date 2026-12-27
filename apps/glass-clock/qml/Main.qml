@@ -679,7 +679,7 @@ GlassWindow {
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 12
         anchors.horizontalCenter: parent.horizontalCenter
         width: confirmRow.implicitWidth + 28; height: 44; radius: height / 2
-        color: Theme.menuGlass; border.color: Theme.hairline; border.width: 1
+        color: Theme.menuGlass; border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
         Row { id: confirmRow; anchors.centerIn: parent; spacing: 12
             Text { textFormat: Text.PlainText; anchors.verticalCenter: parent.verticalCenter
                    text: qsTr("Replace the current timer?")
@@ -1015,7 +1015,7 @@ GlassWindow {
             anchors.top: parent.top; anchors.topMargin: 10
             anchors.right: parent.right; anchors.rightMargin: 16
             width: 380; radius: Theme.radiusPopover; color: Theme.menuGlass
-            border.color: Theme.hairline; border.width: 1
+            border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
             height: addCityCol.implicitHeight + 24
             opacity: win.addCityOpen ? 1 : 0
             scale: win.addCityOpen || Theme.reduceMotion ? 1
@@ -1159,7 +1159,7 @@ GlassWindow {
                 id: sleepCard
                 width: parent.width; radius: Theme.radiusCard
                 color: Theme.grouped
-                border.color: Theme.hairline; border.width: 1
+                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                 height: sleepCol.implicitHeight + 24
                 Column { id: sleepCol
                     anchors.left: parent.left; anchors.right: parent.right
@@ -1276,7 +1276,7 @@ GlassWindow {
                 width: Math.min(560, parent.width - 40)
                 radius: Theme.radiusPopover
                 color: Theme.menuGlass
-                border.color: Theme.hairline; border.width: 1
+                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                 opacity: win.editorOpen ? 1 : 0
                 scale: win.editorOpen || Theme.reduceMotion ? 1
                                                             : Theme.popoverScaleFrom
@@ -1425,7 +1425,7 @@ GlassWindow {
                 visible: Clock.alarms.length > 0
                 width: parent.width; radius: Theme.radiusCard
                 color: Theme.grouped
-                border.color: Theme.hairline; border.width: 1
+                border.width: Theme.hairlineWidth; border.color: Theme.panelHairline
                 height: Math.max(96, parent.height - alarmFooter.height
                              - sleepCard.height - 120)
                 Flickable { id: alarmFlick; anchors.fill: parent; clip: true

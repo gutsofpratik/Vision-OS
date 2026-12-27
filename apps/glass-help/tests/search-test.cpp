@@ -60,6 +60,35 @@ int main(int argc, char* argv[]) {
           "every word must match (no partial-topic hits)");
     check(help.search(QStringLiteral("zzznope")).isEmpty(),
           "unknown word matches nothing");
+    // Backend batch1188 (helpfold1188): punctuation inside a
+    // query word or inside the topic defeated batch843's raw
+    // substring test -- "voice-memos" (topic: "Voice Memos"),
+    // "english-hindi" (body: en dash), "qt6-qml" (body:
+    // Qt6/QML), "voice_memos" / "dock/windows" all found
+    // nothing. Punctuation is a word separator on both sides.
+    check(titles(help.search(QStringLiteral("voice-memos")))
+              .contains(QStringLiteral("Voice Memos")),
+          "hyphenated query matches spaced title");
+    check(titles(help.search(QStringLiteral("english-hindi")))
+              .contains(QStringLiteral("Books, Dictionary and Translate")),
+          "hyphen query matches en-dash body");
+    check(titles(help.search(QStringLiteral("qt6-qml")))
+              .contains(QStringLiteral("About this build")),
+          "hyphen query matches slash body Qt6/QML");
+    check(titles(help.search(QStringLiteral("voice_memos")))
+              .contains(QStringLiteral("Voice Memos")),
+          "underscore query matches spaced title");
+    check(titles(help.search(QStringLiteral("english_hindi")))
+              .contains(QStringLiteral("Books, Dictionary and Translate")),
+          "underscore query matches en-dash body");
+    check(titles(help.search(QStringLiteral("dock/windows")))
+              .contains(QStringLiteral("Desktop, Dock and windows")),
+          "slash query matches title words");
+    check(titles(help.search(QStringLiteral("dock-windows")))
+              .contains(QStringLiteral("Desktop, Dock and windows")),
+          "hyphenated query matches title words");
+    check(help.search(QStringLiteral("!!!")).isEmpty(),
+          "punctuation-only query matches nothing, not everything");
     std::printf("%s %d/%d\n", failures ? "FAILURES" : "ALL PASS",
                 checks - failures, checks);
     return failures ? 1 : 0;

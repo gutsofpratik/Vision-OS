@@ -303,6 +303,42 @@ int main(int argc, char* argv[]) {
           "missing import file is a named error");
 
 
+    // batch1148 (extra1148): unmanaged properties whose quoted
+    // parameter values contain ':' or ';' (ALTREP="cid:..",
+    // CN="Doe; Jo") must survive import -> store -> export.
+    // componentToMap rebuilt extraProps lines with param values
+    // unquoted, so mapToComponent split at the colon inside
+    // ALTREP and at the semicolon inside CN, corrupting both.
+    {
+        QFile quoted(dir + "/quoted.ics");
+        check(quoted.open(QIODevice::WriteOnly),
+              "batch1148 quoted fixture writable");
+        quoted.write(
+            "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"
+            "PRODID:-//Other//EN\r\n"
+            "BEGIN:VEVENT\r\nUID:quoted@other\r\n"
+            "DTSTAMP:20261219T000000Z\r\n"
+            "DTSTART:20270106T100000\r\n"
+            "DTEND:20270106T110000\r\nSUMMARY:Quoted params\r\n"
+            "X-CUSTOM;ALTREP=\"cid:p1@x\";CN=\"Doe; Jo\":hello\r\n"
+            "END:VEVENT\r\nEND:VCALENDAR\r\n");
+        quoted.close();
+        const QVariantMap qimp =
+            b.importIcs(dir + "/quoted.ics").toMap();
+        check(qimp.value(QStringLiteral("added")).toInt() == 1,
+              "batch1148 quoted-param event imported: "
+                  + qimp.value(QStringLiteral("error")).toString());
+        const QVariantMap qexp =
+            b.exportIcs(dir + "/quoted-out.ics").toMap();
+        check(qexp.value(QStringLiteral("ok")).toBool(),
+              "batch1148 quoted-param export ok");
+        const QString qbody = readAll(
+            qexp.value(QStringLiteral("path")).toString());
+        check(qbody.contains(QStringLiteral(
+                  "X-CUSTOM;ALTREP=\"cid:p1@x\";CN=\"Doe; Jo\":hello")),
+              "batch1148 quoted params survive round-trip: " + qbody);
+    }
+
     // batch613: date-time values parse exactly or not at all --
     // an offset suffix is an instant (not floating local), a
     // VALUE mismatch never drops the time into an all-day event,

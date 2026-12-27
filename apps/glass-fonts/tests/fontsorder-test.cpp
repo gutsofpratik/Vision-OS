@@ -8,6 +8,7 @@
 #include "backend.h"
 #include <QFile>
 #include <QGuiApplication>
+#include <QThread>
 #include <cstdio>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -47,6 +48,12 @@ int main(int argc, char* argv[]) {
           "fake fc-list written");
 
     FontsBackend b;
+    // batch1183: batch688 made refresh async; wait for it
+    // (fclist-test pattern) instead of racing the fixture.
+    for (int i = 0; i < 2000 && b.busy(); ++i) {
+        app.processEvents();
+        QThread::msleep(1);
+    }
     const QStringList got = names(b.families());
     std::printf("order: %s\n", qPrintable(got.join(QStringLiteral(", "))));
     check(b.error().isEmpty() && got.size() == 9,

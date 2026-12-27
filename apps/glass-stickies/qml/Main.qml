@@ -6,8 +6,7 @@ GlassWindow {
     id: win
     width: 960; height: 640; visible: true; title: qsTr("Stickies")
     minimumWidth: 560; minimumHeight: 480
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha

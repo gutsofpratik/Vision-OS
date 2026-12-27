@@ -278,22 +278,84 @@ void FontsBackend::finishRun(int exitCode, int exitStatus) {
     }
     if (m_pending) { m_pending = false; startRefresh(); }
 }
+// Backend batch1183 (fontfold1183): batch919 made search
+// token-wise but each token still compared raw
+// CaseInsensitive, so an unaccented query never found an
+// accented family ("sohne" missed S\u00f6hne, "lodz" missed
+// \u0141\u00f3d\u017a Sans, "aether" missed \u00c6ther, a decomposed
+// query missed a composed family) and punctuation spelling
+// missed too ("dejavu-sans"/"sans-dejavu"/"noto_sans"/
+// "m+plus" found nothing). Fold both sides the way
+// Books/Contacts search does: case-fold, decompose (NFD),
+// drop combining marks after Latin letters only (a Hindi
+// mark is part of the word, never stripped), expand Latin
+// letters/ligatures with no decomposition, and treat
+// punctuation as a word separator. Token semantics and the
+// searched field (family) are unchanged.
+static QString fontSearchKey(const QString& in) {
+    const QString decomposed =
+        in.trimmed().toCaseFolded().normalized(
+            QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (!latinBase) out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        case 0xfb00: out += QStringLiteral("ff"); break; // ﬀ
+        case 0xfb01: out += QStringLiteral("fi"); break; // ﬁ
+        case 0xfb02: out += QStringLiteral("fl"); break; // ﬂ
+        case 0xfb03: out += QStringLiteral("ffi"); break; // ﬃ
+        case 0xfb04: out += QStringLiteral("ffl"); break; // ﬄ
+        case 0xfb05: case 0xfb06:
+            out += QStringLiteral("st"); break;          // ﬅ/ﬆ
+        default:
+            // Letters/numbers stay; punctuation, symbols and
+            // spaces are all one word separator, so hyphen,
+            // underscore and plus spellings tokenise alike.
+            out += (c.isLetterOrNumber() ? c
+                                         : QLatin1Char(' '));
+            break;
+        }
+    }
+    return out;
+}
 QVariantList FontsBackend::search(const QString& query) const {
-    // Backend batch919: the whole query was one substring, so a
-    // multi-word family was unfindable unless typed verbatim in
-    // order with single spaces ("display playfair" missed
-    // Playfair Display, "noto  sans" missed everything). Every
-    // whitespace token must match, order-free.
-    const QStringList tokens = query.split(
-        QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-    if (tokens.isEmpty()) return m_families;
+    if (query.trimmed().isEmpty()) return m_families;
+    const QStringList tokens = fontSearchKey(query).split(
+        QLatin1Char(' '), Qt::SkipEmptyParts);
+    // A query of only combining marks/punctuation folds to no
+    // tokens: no hits, never everything.
+    if (tokens.isEmpty()) return {};
     QVariantList out;
     for (const QVariant& v : m_families) {
-        const QString family =
-            v.toMap().value(QStringLiteral("family")).toString();
+        const QString family = fontSearchKey(
+            v.toMap().value(QStringLiteral("family")).toString());
         bool all = true;
         for (const QString& token : tokens)
-            if (!family.contains(token, Qt::CaseInsensitive)) {
+            if (!family.contains(token)) {
                 all = false;
                 break;
             }

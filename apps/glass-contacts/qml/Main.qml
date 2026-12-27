@@ -9,8 +9,7 @@ GlassWindow {
     // light / flat charcoal dark); only the sidebar pane is
     // transparent frosted glass over the wallpaper (sidebarGlass,
     // Clear truly clear, Tinted dark = charcoal via Theme).
-    color: "transparent" // rounded GlassSurface paints the body; an opaque window colour squares the corners
-    GlassSurface { anchors.fill: parent; z: -1; color: Theme.contentSurface }
+    color: "transparent" // GlassWindow body paints the rounded content (batch1137: no duplicate GlassSurface over the sidebar cut-out)
     sidebarPaneWidth: win.sidebarW
     function applyPrefs() {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -229,6 +228,7 @@ GlassWindow {
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField
                              width: win.width < 640 ? 130 : 200
+                             search: true; clearButton: true; label: qsTr("Search contacts")
                              placeholder: qsTr("Search contacts")
                              onTextChanged: win.query = text
                              Keys.onEscapePressed: searchField.text = "" }
