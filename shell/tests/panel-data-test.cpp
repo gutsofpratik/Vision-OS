@@ -84,13 +84,13 @@ int main(int argc, char** argv) {
                                100000 + 3600000, 2, 100000),
           "future timestamps refresh after clock step back");
 
-    // Present watch: remap first, restart only after repeats.
+    // Present watch Dec 27: remap only, never restart --
+    // ticking on the GUI thread proves heartbeat advances.
     check(presentWatchStep(0) == PresentAction::None
               && presentWatchStep(1) == PresentAction::Remap
               && presentWatchStep(2) == PresentAction::Remap
-              && presentWatchStep(3)
-                     == PresentAction::RestartShell,
-          "present-watch remap then restart");
+              && presentWatchStep(99) == PresentAction::Remap,
+          "present-watch remap only, never restart");
     // Black-desktop P0 Dec 25: per-surface proof timing and
     // the none-exposed (VT-return) stall, fullscreen exempt.
     check(!presentProofDue(1000, 0, 5999)

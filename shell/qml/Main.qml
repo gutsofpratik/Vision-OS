@@ -4,6 +4,14 @@ import GlassShell
 // Root: each child is a layer-shell Window configured in main.cpp by objectName.
 Item {
     id: root
+    // Present-watch truth handoff (Dec 27 gen731.1 P0):
+    // main.cpp read ShellState/FocusedApp via qmlTypeId
+    // singletonInstance, which fails every tick (type id
+    // -1), so its overlay guard never ran and it killed a
+    // healthy shell under open overlays. Hand the actual
+    // singleton objects to C++ as root properties instead.
+    readonly property var presentWatchShellState: ShellState
+    readonly property var presentWatchFocusedApp: FocusedApp
     Wallpaper { id: wallpaper }
     StageStrip { id: stageStripSurface }
     MenuBar { id: menuBar }
@@ -140,10 +148,10 @@ Item {
                     continue
                 var elapsed = Date.now() - root._panelOpenMs[id]
                 // F1: one remap is the whole budget. Still no
-                // frame 8s after it: log once, clear openMs so
+                // frame 15s after it: log once, clear openMs so
                 // this timer stops instead of ticking forever
                 // behind a wedged-but-open panel.
-                if (root._panelRemapped[id] && elapsed > 16000) {
+                if (root._panelRemapped[id] && elapsed > 30000) {
                     if (!root._panelWatchdogLogged[id]) {
                         root._panelWatchdogLogged[id] = true
                         System.logShellEvent("panel " + id
@@ -154,12 +162,12 @@ Item {
                     continue
                 }
                 pending = true
-                if (!root._panelRemapped[id] && elapsed > 8000) {
+                if (!root._panelRemapped[id] && elapsed > 15000) {
                     root._panelRemapped[id] = true
                     root._panelRemapMs[id] = Date.now()
                     root._panelRemapping[id] = true
                     System.logShellEvent("panel " + id
-                        + " no first frame in 8s, remapping")
+                        + " no first frame in 15s, remapping")
                     wins[id].hide()
                     wins[id].show()
                     wins[id].requestActivate()
@@ -253,7 +261,7 @@ Item {
                     + " in 2s, remapping")
                 systemDialog.hide(); systemDialog.show()
                 systemDialog.requestActivate()
-            } else if (elapsed > 8000) {
+            } else if (elapsed > 15000) {
                 System.logShellEvent("systemdialog no surface"
                     + " after remap, clearing action")
                 stop(); ShellState.closeSystemDialog()

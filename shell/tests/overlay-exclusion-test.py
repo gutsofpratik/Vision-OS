@@ -224,8 +224,9 @@ check("dock input mask grown only",
 maincpp = read("shell/src/main.cpp")
 check("main watches keyboardHold",
       "keyboardHoldChanged" in maincpp)
-check("present-watch exposed gate",
-      "menubarWindow->isExposed()" in maincpp)
+check("present-watch overlay truth direct (Dec 27)",
+      "presentWatchShellState" in maincpp
+      and "engine.singletonInstance" not in maincpp)
 check("present-watch lock exempt kept",
       "GlassLock::markerPath()" in maincpp)
 surf = read("shell/src/surfacehost.cpp")

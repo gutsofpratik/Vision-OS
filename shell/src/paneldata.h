@@ -214,11 +214,16 @@ inline int parseWpctlVolume(const QString& out, bool* muted) {
 // remap the wallpaper surface (force recomposite), and only
 // after repeated misses across remaps does the shell exit
 // for the supervisor restart Pratik had to do by hand.
-enum class PresentAction { None, Remap, RestartShell };
+// Dec 27 gen731.1: present-watch never restarts the shell.
+// It runs on the GUI thread, so ticking proves the GUI
+// heartbeat advances; exposed=0 + no-swap is the normal
+// painted layer-shell state, and exit(1) on it was the
+// crash-on-any-overlay. Remap-only; the supervisor
+// hang-kill owns restarting a genuinely wedged GUI.
+enum class PresentAction { None, Remap };
 inline PresentAction presentWatchStep(int consecutiveMisses) {
     if (consecutiveMisses <= 0) return PresentAction::None;
-    if (consecutiveMisses < 3) return PresentAction::Remap;
-    return PresentAction::RestartShell;
+    return PresentAction::Remap;
 }
 // Black-desktop P0 (Dec 25 QEMU gen726.1/727.1): the watch
 // above only ever proved the MENUBAR, on a 30 s tick checked

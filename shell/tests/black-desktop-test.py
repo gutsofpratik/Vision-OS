@@ -48,9 +48,10 @@ check("watch tick from policy",
 check("proof update on stale surface",
       "GlassPanel::presentProofDue(" in main
       and "cs->w->update()" in main)
-check("stall escalation remap then restart",
+check("stall escalation remap only, never exit (Dec 27)",
       "GlassPanel::presentWatchStep(" in main
-      and "QCoreApplication::exit(1)" in main)
+      and "engine.singletonInstance" not in main
+      and "present-watch restarting shell" not in main)
 
 # Remap forces damage (bare hide/show can remap to black on
 # the software backend) and covers all core surfaces.
@@ -62,9 +63,9 @@ check("remap forced damage",
 # fullscreen-exempt; it never restarts on that signal alone.
 check("none-exposed stall gated on fullscreen",
       "presentNoneExposedStall(" in main
-      and "windowFullScreen()" in main)
+      and '"windowFullScreen"' in main)
 check("none-exposed remaps only",
-      'remapCore("no core surface exposed")' in main)
+      'remapBudgeted("no core surface exposed")' in main)
 
 # Locked stand-down kept; TTY-readable state mirror added
 # (journal unusable in the gen726.1 guest).
