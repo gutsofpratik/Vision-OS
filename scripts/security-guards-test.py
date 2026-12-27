@@ -11882,7 +11882,7 @@ check("D741 Accessibility control master gates voice control",
 # Renumber by landing order vs READY pile, never force.
 _main997 = read("shell/qml/Main.qml")
 check("D742 Main batch997 F1-F10",
-      "no frame after remap, giving up" in _main997
+      "SurfaceHost.reconfigureFrame(wins[id])" in _main997
       and "outsideCloseTimer" in _main997
       and "searchVerifyTimer" in _main997
       and "systemDialogWatchTimer" in _main997

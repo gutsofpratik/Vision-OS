@@ -134,16 +134,13 @@ Item {
     // Launcher presented in the same session). A panel
     // can be logically open + visible yet never present
     // a frame -- the same present-failure class the
-    // core-surface watch in main.cpp remaps for
+    // core-surface watch in main.cpp recovers for
     // wallpaper/menubar/dock, which panels were not
-    // covered by. If an open panel has swapped no frame
-    // 8 s after becoming visible, remap it once
-    // (hide/show + activate; Search re-prepares on the
-    // re-show). Once per open: _panelRemapped clears
-    // when the panel closes in _syncPanelsNow, so a
-    // genuinely wedged panel cannot remap-loop, and a
-    // slow-but-presenting TCG panel that swaps inside
-    // 8 s is untouched. Every step logs to
+    // covered by. Escalation in the timer below:
+    // damage proof, then budgeted layer reconfigure,
+    // retrying while open (gen735 black overlays);
+    // a slow-but-presenting TCG panel that swaps
+    // inside 8 s is untouched. Every step logs to
     // ~/.local/state/glass-shell.log (logShellEvent).
     Timer { id: panelWatchTimer; interval: 1000
             repeat: true
@@ -160,34 +157,36 @@ Item {
                         || !ShellState.isOpen(id))
                     continue
                 var elapsed = Date.now() - root._panelOpenMs[id]
-                // F1: one remap is the whole budget. Still no
-                // frame 15s after it: log once, clear openMs so
-                // this timer stops instead of ticking forever
-                // behind a wedged-but-open panel.
-                if (root._panelRemapped[id] && elapsed > 30000) {
-                    if (!root._panelWatchdogLogged[id]) {
-                        root._panelWatchdogLogged[id] = true
-                        System.logShellEvent("panel " + id
-                            + " no frame after remap, giving up")
-                    }
-                    root._panelOpenMs[id] = 0
-                    root._panelRemapping[id] = false
-                    continue
-                }
+                // Gen735: one damage request then giving
+                // up left CC/Spotlight black for minutes
+                // (panel logically open, never presented).
+                // Damage on a non-exposed window may never
+                // commit, so escalate: requestFrame at 8s,
+                // layer reconfigureFrame at 20s, then
+                // reconfigure every 20s while the panel
+                // stays open with no frame. Never give up
+                // while open, never hide/show (unmap =
+                // black frame, gen734), log throttled to
+                // the escalation steps.
                 pending = true
-                if (!root._panelRemapped[id] && elapsed > 15000) {
+                var lastTry = root._panelRemapMs[id] || 0
+                if (elapsed > 8000
+                        && Date.now() - lastTry > 20000) {
                     root._panelRemapped[id] = true
                     root._panelRemapMs[id] = Date.now()
-                    root._panelRemapping[id] = true
-                    System.logShellEvent("panel " + id
-                        + " no first frame in 15s, remapping")
-                    // Damage-only (gen734): hide/show
-                    // unmapped the panel (black frame) to
-                    // force the frame it was missing.
-                    SurfaceHost.requestFrame(wins[id])
+                    if (elapsed > 20000) {
+                        System.logShellEvent("panel " + id
+                            + " no first frame in "
+                            + Math.round(elapsed / 1000)
+                            + "s, reconfiguring")
+                        SurfaceHost.reconfigureFrame(wins[id])
+                    } else {
+                        System.logShellEvent("panel " + id
+                            + " no first frame in 8s,"
+                            + " requesting frame")
+                        SurfaceHost.requestFrame(wins[id])
+                    }
                     wins[id].requestActivate()
-                    // _panelRemapping clears on the re-show's
-                    // visibleChanged (may be async).
                 }
             }
             if (!pending) stop()

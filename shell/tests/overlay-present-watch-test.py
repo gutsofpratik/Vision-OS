@@ -34,7 +34,7 @@ for fam in ('"systemDialogAction"', '"tileMenuOpen"',
             '"viewOptionsOpen"', '"deskMenuPath"'):
     ck(f"overlay truth covers {fam}", fam in watch)
 ck("stand-down clears banked stalls+proof",
-   "if (locked || overlayOpen)" in watch
+   "if (locked)" in watch and "if (overlayOpen)" in watch
    and watch.count("presentStalls = 0") >= 2
    and "noneExposedStalls = 0" in watch
    and "cs->proofMs = 0" in watch)
@@ -42,7 +42,7 @@ ck("swap answering clears stalls", "newest > lastSeenSwapMs" in watch)
 ck("present-watch never exits",
    "QCoreApplication::exit" not in watch
    and "RestartShell" not in watch)
-ck("exposed=0 normal: no recovery action (gen734)",
+ck("exposed=0: no hide/show remap, proof+reconfigure (gen735)",
    'remapBudgeted("no core surface exposed")' not in watch
    and "cs->w->hide()" not in watch)
 ck("remap budgeted", "lastRemapMs < 60000" in watch)
@@ -50,6 +50,6 @@ ck("proof forces content damage",
    main.count("contentItem()->update()") >= 2)
 ck("present file noneExposedStalls+overlay",
    "noneExposedStalls=" in watch and "overlay=" in watch)
-ck("panel watchdog 15s not 8s", "elapsed > 15000" in mainqml)
+ck("panel watchdog reconfigures (gen735)", "reconfigureFrame" in mainqml)
 print(f"{'FAIL' if fails else 'ok'} overlay-present-watch {len(fails)} failures")
 sys.exit(1 if fails else 0)

@@ -32,6 +32,16 @@ public:
     // buffer on the next frame callback without cycling
     // the layer surface.
     Q_INVOKABLE void requestFrame(QObject* window);
+    // Escalation when damage alone gets no frame back
+    // (gen735: panel/core black, ageMs 435s, exposed=0):
+    // a non-exposed Wayland window's render loop is
+    // frame-callback driven, so queued damage may never
+    // commit. Re-running the layer-shell configure
+    // re-commits anchors/layer/exclusive-zone, KWin
+    // answers with a fresh configure, and Qt re-exposes
+    // and renders -- without hide/show unmapping the
+    // surface into the black it is meant to fix.
+    Q_INVOKABLE void reconfigureFrame(QObject* window);
     // Dock grown-band input mask (context-dismiss crash
     // audit Dec 23): while the Dock surface is expanded for
     // a context/stack/preview panel, only plate+panel rects

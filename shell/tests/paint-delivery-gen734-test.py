@@ -54,11 +54,11 @@ check("rim strips 2px everywhere",
       and "vmCheap ? 1 : 2" not in backdrop)
 
 # 2. Damage-only recovery: no hide/show of mapped surfaces.
-check("core recovery damage-only",
-      "damage-only recovery" in main_cpp
+check("core recovery damage+reconfigure, no unmap (gen735)",
+      "damage+reconfigure recovery" in main_cpp
       and "cs->w->hide()" not in main_cpp
       and "cs->w->show()" not in main_cpp)
-check("none-exposed earns no action",
+check("none-exposed earns no hide/show remap (gen735)",
       'remapBudgeted("no core surface exposed")' not in main_cpp)
 check("panel watchdog damage-only",
       "SurfaceHost.requestFrame(wins[id])" in main_qml

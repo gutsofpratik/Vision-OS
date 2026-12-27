@@ -522,15 +522,26 @@ Window {
     // next frame callback commits a fresh buffer; the
     // surface, its buffer and its stacking never cycle.
     auto remapCore = [coreSurfaces](const char* why) {
+        // Gen735: damage alone never recovered the black
+        // desktop (ageMs 435s) -- a non-exposed window's
+        // render loop waits for a frame callback that
+        // never comes, so queued damage never commits.
+        // Escalation re-commits the layer-shell configure
+        // (anchors/layer/exclusive-zone): KWin answers
+        // with a fresh configure, Qt re-exposes and
+        // renders. Still never hide/show: unmapping is
+        // what blacked a healthy desktop in gen734.
         qWarning() << "glass-shell: present-watch"
-                      " damage-only recovery"
+                      " damage+reconfigure recovery"
                    << why;
         for (CoreSurface* cs : *coreSurfaces) {
             cs->proofMs = 0;
             if (!cs->w->isVisible()) continue;
+            SurfaceHost::configureWindow(cs->w);
             if (cs->w->contentItem())
                 cs->w->contentItem()->update();
             cs->w->update();
+            cs->w->requestUpdate();
         }
     };
     QTimer presentWatch;
@@ -541,6 +552,8 @@ Window {
     qint64 noneExposedSinceMs = 0;
     qint64 lastSeenSwapMs = 0;
     qint64 lastRemapMs = 0;
+    qint64 lastReconfigureMs = 0;
+    int reconfigCount = 0;
     const qint64 presentWatchStartMs = monoMsNow();
     QObject::connect(&presentWatch, &QTimer::timeout, &app,
         [&, monoMsNow, remapCore, overlayOpenNow] {
@@ -569,10 +582,13 @@ Window {
                     presentStalls = 0;
                     noneExposedStalls = 0;
                     noneExposedSinceMs = 0;
+                    // Any core swap proves frame delivery
+                    // is alive; clear every proof so the
+                    // next stale period starts a fresh
+                    // proof cycle (gen735: a per-surface
+                    // leftover proof blocked re-proof).
                     for (CoreSurface* cs : *coreSurfaces)
-                        if (cs->lastFrameMs.load()
-                                >= cs->proofMs)
-                            cs->proofMs = 0;
+                        cs->proofMs = 0;
                 }
                 lastSeenSwapMs = newest;
             }
@@ -592,6 +608,8 @@ Window {
                                   noneExposedStalls)
                             + " overlay="
                             + (overlayOpen ? "1" : "0")
+                            + " reconfigs="
+                            + QByteArray::number(reconfigCount)
                             + (locked ? " locked" : "");
                         for (CoreSurface* cs : *coreSurfaces)
                             out += ' ' + QByteArray(cs->name)
@@ -610,17 +628,52 @@ Window {
                     }
                 }
             }
-            // Locked or any overlay/dialog open: stand down
-            // completely and clear banked state, so closing
-            // the overlay starts a fresh proof cycle. No
-            // defer cap: reading Control Centre for minutes
-            // is use, not a stall.
-            if (locked || overlayOpen) {
+            // Proof/reconfigure helpers (gen735). Proof is
+            // damage only and is issued on staleness alone
+            // -- exposed or not, overlay or not -- because
+            // a painted desktop answers it with a swap and
+            // a black one does not; that answer is the
+            // only signal that separates the two, and the
+            // old exposed-only proof never asked. Proof
+            // under an overlay is harmless (no remap, no
+            // reconfigure, no exit under an overlay).
+            auto issueProof = [&]() {
+                for (CoreSurface* cs : *coreSurfaces) {
+                    if (!cs->w->isVisible()) continue;
+                    cs->proofMs = now;
+                    if (cs->w->contentItem())
+                        cs->w->contentItem()->update();
+                    cs->w->update();
+                    cs->w->requestUpdate();
+                }
+            };
+            auto globalProofMs = [&]() {
+                qint64 g = 0;
+                for (CoreSurface* cs : *coreSurfaces)
+                    g = qMax(g, cs->proofMs);
+                return g;
+            };
+            // Locked: stand down completely (lock owns the
+            // screen). Overlay open: clear banked stalls
+            // and proof-cycle state, but still issue a
+            // damage proof when frames go stale -- gen735
+            // overlays/apps stayed black for minutes while
+            // this branch returned silently every tick.
+            if (locked) {
                 presentStalls = 0;
                 noneExposedStalls = 0;
                 noneExposedSinceMs = 0;
                 for (CoreSurface* cs : *coreSurfaces)
                     cs->proofMs = 0;
+                return;
+            }
+            if (overlayOpen) {
+                presentStalls = 0;
+                noneExposedStalls = 0;
+                noneExposedSinceMs = 0;
+                if (GlassPanel::presentProofStale(newest, now)
+                        && globalProofMs() == 0)
+                    issueProof();
                 return;
             }
             const bool fullscreen = focusedAppObj
@@ -685,19 +738,38 @@ Window {
                 return;
             }
             if (!anyExposed) {
-                // exposed=0 + no-swap is the NORMAL painted
-                // state for layer-shell core surfaces (VM:
-                // 199/212 samples; gen734 ageMs 7-44 s at
-                // idle with PID stable). It is not a stall
-                // and earns NO recovery action: gen734's
-                // budgeted hide/show remap on this signal
-                // blacked a healthy desktop. A genuinely
-                // wedged GUI stops this timer and the
-                // heartbeat; the supervisor hang-kill owns
-                // that restart. VT-return repaints arrive
-                // as KWin configure/damage, not via unmap.
+                // exposed=0 is the normal painted layer-
+                // shell state (199/212 samples) -- but
+                // gen735 proved "no action ever" makes a
+                // black desktop permanent (painted once,
+                // then black, ageMs 435s, stalls=0): proof
+                // was exposed-only, so nothing re-drove a
+                // commit once frame callbacks stopped.
+                // Now: stale frames earn a damage proof;
+                // a proof unanswered past the deadline
+                // with newest-frame age >90s (healthy idle
+                // was 7-44s) earns one budgeted layer
+                // reconfigure (no unmap). A healthy static
+                // desktop answers the proof and resets;
+                // a black one is bounded at ~2 min.
                 if (noneExposedSinceMs == 0)
                     noneExposedSinceMs = now;
+                if (GlassPanel::presentReconfigureDue(
+                        newest, globalProofMs(),
+                        lastReconfigureMs, now)) {
+                    lastReconfigureMs = now;
+                    ++reconfigCount;
+                    ++noneExposedStalls;
+                    qWarning() << "glass-shell: present-watch"
+                        " proof unanswered, newest frame"
+                        << (now - newest)
+                        << "ms old, reconfiguring core";
+                    remapCore("proof unanswered");
+                } else if (GlassPanel::presentProofStale(
+                               newest, now)
+                           && globalProofMs() == 0) {
+                    issueProof();
+                }
                 return;
             }
             noneExposedSinceMs = 0;

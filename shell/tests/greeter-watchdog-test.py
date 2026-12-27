@@ -26,6 +26,9 @@ esac
 """,
  "pgrep": """#!/bin/sh
 echo "pgrep $*" >> "$CALLS"
+if [ "${SPAWN_ONLY:-0}" = 1 ]; then
+  case "$*" in *-f*) exit 1 ;; *) exit 0 ;; esac
+fi
 [ "${GREETER_ALIVE:-0}" = 1 ]
 """,
  "loginctl": """#!/bin/sh
@@ -90,14 +93,14 @@ for stg in (None, {"stage": 1, "stage-at": 900},
           "systemctl restart" not in calls
           and "systemctl stop" not in calls and "chvt" not in calls)
 
-# Too soon for stage 1 (<25s): no action.
+# Too soon for stage 1 (<60s daemon-only gap): no action.
 r, calls, state, d = run({**base, "GLASS_WD_NOW": "1020"},
                           {"stage": 1, "stage-at": 1000})
 check("stage gap enforced", "restart" not in calls)
 
-# Stage 1 at +25s: Wayland software-render retry (NEVER X11:
+# Stage 1 at +65s: Wayland software-render retry (NEVER X11:
 # SDDM X11 launches Qt5 greeter ignoring QtVersion=6, 127).
-r, calls, state, d = run({**base, "GLASS_WD_NOW": "1025"},
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1065"},
                           {"stage": 1, "stage-at": 1000})
 conf = (d/"conf.d/zzzz.conf").read_text()
 check("wayland display server", "DisplayServer=wayland" in conf)
@@ -111,9 +114,9 @@ check("theme vision", "Current=vision" in conf)
 check("fallback restart sddm", "systemctl restart sddm" in calls)
 check("stage advanced to 2", (state/"stage").read_text().strip() == "2")
 
-# Stage 2 at +50s: stop sddm -> getty -> chvt -> message.
-r, calls, state, d = run({**base, "GLASS_WD_NOW": "1050"},
-                          {"stage": 2, "stage-at": 1025})
+# Stage 2: stop sddm -> getty -> chvt -> message.
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1130"},
+                          {"stage": 2, "stage-at": 1065})
 order = [calls.find(x) for x in
          ("systemctl stop sddm", "getty@tty1", "chvt 1")]
 check("tty order stop<getty<chvt", order == sorted(order) and -1 not in order)
@@ -122,14 +125,21 @@ check("tty message visible", "could not start" in tty)
 check("tty log tail shown", "HELPER_SUCCESS" in tty)
 check("stage advanced to 3", (state/"stage").read_text().strip() == "3")
 
-# Stage 3: never loops.
-r, calls, state, d = run({**base, "GLASS_WD_NOW": "2000"},
-                          {"stage": 3, "stage-at": 1050})
-check("no loop after tty", "systemctl restart" not in calls
+# Stage 3: stands down while tty offer fresh (<600s),
+# then retries greeter -- gen735 stand-down-forever
+# manufactured a permanent tty1.
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1500"},
+                          {"stage": 3, "stage-at": 1130})
+check("no loop after tty (fresh offer)",
+      "systemctl restart" not in calls
       and "systemctl stop" not in calls)
-
-# Timeline <=45s: stages fire at 15/30/45 after sddm start.
-check("timeline 25/50/75 <=75", 25 + 25 + 25 <= 75)
+r, calls, state, d = run({**base, "GLASS_WD_NOW": "1800"},
+                          {"stage": 3, "stage-at": 1130})
+check("stage3 retries greeter after 600s unused tty",
+      "systemctl restart sddm" in calls
+      and (state/"stage").read_text().strip() == "1")
+check("timeline daemon-only bounded", 45 + 60 + 60 <= 180)
+check("timeline spawn-proof bounded", 180 * 3 <= 540)
 
 # Greeter alive briefly: stand down but do NOT reset stage
 # (brief sightings looped v2 forever, Pratik Dec 21 22:11).
@@ -181,12 +191,20 @@ for name, props in [
     check(f"{name}: timer kept armed",
           "systemctl stop glass-greeter-watchdog.timer" not in calls)
     check(f"{name}: markers cleared", not (state/"stage").exists())
-# Greeter-class session never stands the watchdog down.
+# Greeter-class session is spawn proof (gen735): bounded
+# stand-down <180s, never masks a dead greeter forever.
 r, calls, state, d = run({
     "SESSIONS": "1 961 sddm seat0 tty1",
     "SESSION_PROPS":
     "Type=wayland\nSeat=seat0\nState=active\nRemote=no\nClass=greeter"})
-check("greeter class does not mask dead greeter",
+check("greeter session spawn-proof stand-down <180s",
+      "systemctl restart" not in calls)
+r, calls, state, d = run({
+    "SESSIONS": "1 961 sddm seat0 tty1",
+    "GLASS_WD_SDDM_AGE_SEC": "200",
+    "SESSION_PROPS":
+    "Type=wayland\nSeat=seat0\nState=active\nRemote=no\nClass=greeter"})
+check("greeter session does not mask dead greeter >180s",
       "systemctl restart" in calls)
 check("greeter class does not stop timer",
       "stop glass-greeter-watchdog.timer" not in calls)
@@ -223,9 +241,9 @@ check("sddm inactive stage advanced",
 # ...but after the tty stage (stage 3) sddm is stopped on
 # purpose and getty owns the screen: stand down.
 r, calls, state, d = run({"SDDM_ACTIVE": "0",
-                          "GLASS_WD_NOW": "2000"},
-                         {"stage": 3, "stage-at": 1050})
-check("sddm inactive stage3 stand-down",
+                          "GLASS_WD_NOW": "1500"},
+                         {"stage": 3, "stage-at": 1130})
+check("sddm inactive stage3 stand-down (fresh tty)",
       "systemctl restart" not in calls)
 # ...and a graphical user session owns the screen even
 # if sddm died behind it: never restart over the user.
@@ -237,12 +255,23 @@ r, calls, state, d = run({
 check("sddm inactive + user session stand-down",
       "systemctl restart" not in calls)
 
-# sddm young (<15s): startup grace, no action.
-for age in ("0", "5", "14", "24"):
+# Daemon-only sddm young (<45s): startup grace.
+for age in ("0", "5", "24", "44"):
     r, calls, state, d = run({**base, "GLASS_WD_SDDM_AGE_SEC": age})
     check(f"age {age} grace", "restart" not in calls)
-r, calls, state, d = run({**base, "GLASS_WD_SDDM_AGE_SEC": "25"})
-check("age 25 acts", "restart" in calls)
+r, calls, state, d = run({**base, "GLASS_WD_SDDM_AGE_SEC": "45"})
+check("age 45 acts (daemon-only)", "restart" in calls)
+# Spawn proof (sddm-user proc, no greeter/kwin yet --
+# exact gen735 gate shape +20..90s): never kill a
+# slow-alive greeter before 180s; bounded act after.
+for age in ("45", "90", "150", "179"):
+    r, calls, state, d = run({**base, "SPAWN_ONLY": "1",
+                              "GLASS_WD_SDDM_AGE_SEC": age})
+    check(f"spawn-proof age {age} never killed",
+          "restart" not in calls and "stop" not in calls)
+r, calls, state, d = run({**base, "SPAWN_ONLY": "1",
+                          "GLASS_WD_SDDM_AGE_SEC": "180"})
+check("spawn-proof age 180 acts (bounded)", "restart" in calls)
 
 # Corrupt state files recover to stage 0.
 r, calls, state, d = run(base, {"stage": "junk", "stage-at": "x"})

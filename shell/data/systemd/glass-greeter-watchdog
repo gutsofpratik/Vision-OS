@@ -25,6 +25,22 @@
 # markers reset only after the greeter is continuously
 # alive >=120s (brief greeter/kwin sightings reset v2's
 # stage machine and looped restart/X11/tty forever).
+# V4 (gen735 VM gate FAIL, Dec 27): v3's health proof
+# required greeter AND kwin already spawned, with a 25s
+# floor and 25s stage gaps. In the gate the greeter
+# spawned only 90s+ after sddm start (painted 90-150s
+# with the watchdog stopped), so each stage restart
+# reset the spawn clock and the watchdog itself
+# manufactured the tty1/no-greeter outcome, then stood
+# down forever at stage 3. Slow is not dead: any
+# sddm-user process (the user manager spawns first),
+# a logind greeter session, or either greeter/kwin
+# alone is spawn proof and earns a generous 180s floor
+# before any stage acts. Only daemon-only sddm (no
+# sddm-user process at all: greeter died instantly,
+# HELPER_SUCCESS) acts fast, at 45s. Stage 3 no longer
+# stands down forever: after 600s with no tty user
+# logged in, the stage machine retries the greeter.
 set -u
 # GLASS_WD_* overrides are test-harness only (security
 # batch571). This unit runs as root (no User=), and the
@@ -103,6 +119,7 @@ fi
 # sddm or chvt over him (Dec 21 22:11 IST VT-steal loop),
 # but keep the timer: he may log out back to a greeter that
 # still needs guarding. Only loginctl's word counts.
+greeter_session=0
 for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
         | awk '{print $1}'); do
     case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
@@ -112,7 +129,7 @@ for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
     case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
     case "$props" in *"Remote=no"*) ;; *) continue ;; esac
     case "$props" in
-        *"Class=greeter"*) continue ;;
+        *"Class=greeter"*) greeter_session=1; continue ;;
     esac
     # Lane G gen647 QEMU: autologin has NO greeter and the
     # user session sits in State=opening (not active) for
@@ -157,9 +174,28 @@ done
 # be told from painted here; the stage machine bounds
 # the dead-process shapes and the shell present-watch
 # bounds the session shape.)
+greeter_proc=0; kwin_proc=0; sddm_user_proc=0
+if [ "$sddm_active" -eq 1 ]; then
+    pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1 \
+        && greeter_proc=1
+    pgrep -u sddm -f 'kwin_wayland' >/dev/null 2>&1 \
+        && kwin_proc=1
+    # Any sddm-user process at all: the user manager and
+    # session scope spawn well before kwin/greeter on a
+    # slow boot (gate: systemd --user present at +20s,
+    # kwin+greeter only at 90s+). Daemon-only sddm (the
+    # HELPER_SUCCESS instant-death shape) has none.
+    pgrep -u sddm >/dev/null 2>&1 && sddm_user_proc=1
+fi
+spawn_proof=0
+if [ "$greeter_proc" -eq 1 ] || [ "$kwin_proc" -eq 1 ] \
+    || [ "$sddm_user_proc" -eq 1 ] \
+    || [ "$greeter_session" -eq 1 ]; then
+    spawn_proof=1
+fi
 if [ "$sddm_active" -eq 1 ] \
-    && pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1 \
-    && pgrep -u sddm -f 'kwin_wayland' >/dev/null 2>&1; then
+    && [ "$greeter_proc" -eq 1 ] \
+    && [ "$kwin_proc" -eq 1 ]; then
     healthy_since=0
     [ -f "$state/healthy-since" ] && \
         healthy_since=$(cat "$state/healthy-since" 2>/dev/null || echo 0)
@@ -174,12 +210,13 @@ if [ "$sddm_active" -eq 1 ] \
 fi
 rm -f "$state/healthy-since"
 
-# How long has sddm been active? Greeter startup and logout
-# handoff pass through "no greeter" briefly; only act once
-# sddm is >25s old. VM proof Dec 21: at 15s the watchdog
-# SIGTERMed a greeter whose session had just started
-# (slow TCG/VMware), and Xorg alone took 18s -- 15s stages
-# kill slow-but-alive greeters. 25s is the floor.
+# How long has sddm been active? With spawn proof the
+# greeter is coming up, just slowly: never act before
+# 180s (gate spawn 90s+, painted by 150s; a restart
+# resets that clock, so acting earlier can never let
+# it finish). Without any spawn proof the greeter is
+# already dead, not slow: 45s floor keeps recovery
+# fast for the instant-death shape.
 age=${GLASS_WD_SDDM_AGE_SEC:-}
 if [ "$sddm_active" -eq 0 ] && [ -z "$age" ]; then
     # Dead sddm has no ActiveEnterTimestamp to age from;
@@ -201,23 +238,46 @@ if [ -z "$age" ]; then
     fi
 fi
 case "$age" in ''|*[!0-9-]*) age=999 ;; esac
-[ "$age" -lt 25 ] && exit 0
+if [ "$spawn_proof" -eq 1 ]; then
+    [ "$age" -lt 180 ] && exit 0
+else
+    [ "$age" -lt 45 ] && exit 0
+fi
 
 # Stage machine: 0=restart sddm, 1=Wayland software
 # greeter, 2=tty1 (only when no TTY user is active).
-# Stages at least 25s apart so each gets a fair chance;
-# with the 5s timer the visible login lands <=75s after
-# sddm start even if every stage fails.
+# Stage gaps match the floor logic: 180s while spawn
+# proof exists (each retry gets a full slow-spawn
+# window), 60s daemon-only. Worst case tty offer is
+# ~9 min with proof, ~3 min without -- bounded, and
+# never at the cost of killing a live greeter.
 stage=0
 [ -f "$state/stage" ] && stage=$(cat "$state/stage" 2>/dev/null || echo 0)
 case "$stage" in ''|*[!0-9]*) stage=0 ;; esac
 stage_at=0
 [ -f "$state/stage-at" ] && stage_at=$(cat "$state/stage-at" 2>/dev/null || echo 0)
 case "$stage_at" in ''|*[!0-9]*) stage_at=0 ;; esac
-if [ "$stage" -gt 0 ] && [ $((now - stage_at)) -lt 25 ]; then
+stage_gap=60
+[ "$spawn_proof" -eq 1 ] && stage_gap=180
+if [ "$stage" -gt 0 ] && [ "$stage" -le 2 ] \
+    && [ $((now - stage_at)) -lt "$stage_gap" ]; then
     exit 0
 fi
-[ "$stage" -gt 2 ] && exit 0
+if [ "$stage" -gt 2 ]; then
+    # No stand-down-forever (gen735: stage 3 + tty1 was
+    # terminal for the whole boot). The session loop
+    # above already exited if a tty user is logged in,
+    # so reaching here means getty is waiting unused:
+    # after 600s, retry the greeter from stage 0. The
+    # software-render conf from stage 1 stays in place,
+    # so the retry keeps the safer render path.
+    if [ $((now - stage_at)) -lt 600 ]; then
+        exit 0
+    fi
+    logger -t glass-greeter-watchdog \
+        "tty offer unused 600s; retrying greeter"
+    stage=0
+fi
 
 # Persist greeter evidence before each recovery attempt so
 # the failure is diagnosable after the fact.

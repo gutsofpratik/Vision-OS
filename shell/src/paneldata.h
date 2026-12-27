@@ -301,6 +301,48 @@ inline bool presentStalled(qint64 lastFrameMs, qint64 proofMs,
     return proofMs > 0 && lastFrameMs < proofMs
         && nowMs - proofMs >= kPresentProofDeadlineMs;
 }
+// Frame-delivery persistence (gen735 VM gate FAIL,
+// Dec 27): desktop painted once, then black through
+// overlays/apps/click storm, present ageMs to 435s,
+// exposed=0, stalls=0, PID stable. The gen734 rule
+// "exposed=0 + no-swap earns NO action" made that
+// permanent: proof was only issued to exposed
+// surfaces, and overlay-open stood the watch down
+// completely, so once frame callbacks stopped nothing
+// ever re-drove a commit. exposed=0 is indeed the
+// normal painted layer-shell state -- but a painted
+// desktop answers a damage proof with a swap (clock,
+// hover, any damage), while a black one does not.
+// So: proof damage is issued on staleness alone,
+// exposed or not, overlay or not (damage is harmless
+// under an overlay; no remap, no exit). Only a proof
+// unanswered past the deadline AND a newest-frame
+// age past 90s (healthy idle samples were 7-44s)
+// escalates to a layer reconfigure -- re-commit
+// anchors/layer/exclusive-zone so KWin sends a fresh
+// configure and Qt re-exposes, WITHOUT hide/show
+// unmapping the surface into black. Budgeted 60s,
+// never an exit: black persistence is bounded at
+// ~2 min instead of unbounded.
+inline constexpr qint64 kPresentProofStaleMs = 15000;
+inline constexpr qint64 kPresentReconfigureStaleMs = 90000;
+inline constexpr qint64 kPresentReconfigureBudgetMs = 60000;
+inline bool presentProofStale(qint64 newestFrameMs,
+                              qint64 nowMs) {
+    return newestFrameMs > 0
+        && nowMs - newestFrameMs >= kPresentProofStaleMs;
+}
+inline bool presentReconfigureDue(qint64 newestFrameMs,
+                                  qint64 proofMs,
+                                  qint64 lastReconfigureMs,
+                                  qint64 nowMs) {
+    return proofMs > 0 && newestFrameMs < proofMs
+        && nowMs - proofMs >= kPresentProofDeadlineMs
+        && nowMs - newestFrameMs
+               >= kPresentReconfigureStaleMs
+        && nowMs - lastReconfigureMs
+               >= kPresentReconfigureBudgetMs;
+}
 inline bool presentNoneExposedStall(qint64 noneExposedSinceMs,
                                     qint64 nowMs,
                                     bool fullscreenApp) {

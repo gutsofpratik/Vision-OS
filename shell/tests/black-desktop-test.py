@@ -64,7 +64,7 @@ check("remap forced damage, no hide/show",
 # None-exposed is the NORMAL painted layer-shell state
 # (gen734 paint-delivery root): no recovery action on it
 # at all -- the budgeted remap blacked a healthy desktop.
-check("none-exposed earns no action",
+check("none-exposed earns no hide/show remap (gen735)",
       'remapBudgeted("no core surface exposed")' not in main
       and '"windowFullScreen"' in main)
 

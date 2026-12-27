@@ -73,6 +73,20 @@ void SurfaceHost::requestFrame(QObject* window) {
     if (!w) return;
     if (w->contentItem()) w->contentItem()->update();
     w->update();
+    // Also schedule an update event: on the software
+    // backend a bare scene update on an unchanged,
+    // non-exposed window can be coalesced away without
+    // ever committing a buffer (gen735 black desktop).
+    w->requestUpdate();
+}
+void SurfaceHost::reconfigureFrame(QObject* window) {
+    auto* w = qobject_cast<QQuickWindow*>(window);
+    if (!w || !w->isVisible()) return;
+    qWarning() << "glass-shell: reconfigureFrame"
+               << w->objectName()
+               << "exposed=" << w->isExposed();
+    configureWindow(w);
+    requestFrame(w);
 }
 void SurfaceHost::setInputRects(QObject* window,
                                 const QVariantList& rects) {
