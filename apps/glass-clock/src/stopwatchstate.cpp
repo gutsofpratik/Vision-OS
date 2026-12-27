@@ -51,6 +51,18 @@ QVariantMap sanitize(const QVariantMap& stored, double nowMs) {
     for (int i = 0; i < laps.size(); ++i) {
         QVariantMap m = laps.at(i).toMap();
         m[QStringLiteral("n")] = int(laps.size()) - i;
+        // Batch1108: totals are authoritative (lapStartMs
+        // derives from the newest total), so a stored lap
+        // duration contradicting its totals must not be shown
+        // verbatim: lap = total - next older total, and the
+        // oldest lap is its total.
+        const double total =
+            m.value(QStringLiteral("total")).toDouble();
+        const double older = i + 1 < laps.size()
+            ? laps.at(i + 1).toMap()
+                  .value(QStringLiteral("total")).toDouble()
+            : 0.0;
+        m[QStringLiteral("lap")] = total - older;
         laps[i] = m;
     }
     double lapStart = laps.isEmpty()

@@ -169,7 +169,7 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool firewallBusy READ firewallBusy NOTIFY connectChanged)
     Q_PROPERTY(QString firewallTool READ firewallTool NOTIFY connectChanged)
     Q_PROPERTY(QString firewallError READ firewallError NOTIFY connectChanged)
-    // Stealth = net.ipv4.icmp_echo_ignore_all, read from /proc.
+    // Stealth = IPv4+IPv6 echo-ignore sysctls, read from /proc.
     Q_PROPERTY(bool stealthKnown READ stealthKnown NOTIFY connectChanged)
     Q_PROPERTY(bool stealthEnabled READ stealthEnabled NOTIFY connectChanged)
     // Block all incoming: firewalld default-zone target == DROP,
@@ -828,8 +828,9 @@ public:
     Q_INVOKABLE void setFirewallEnabled(bool on);
     bool stealthKnown() const { return m_stealthKnown; }
     bool stealthEnabled() const { return m_stealth; }
-    // pkexec sets icmp_echo_ignore_all now and persists it in
-    // /etc/sysctl.d/99-vision-stealth.conf; /proc re-read confirms.
+    // pkexec sets the IPv4+IPv6 echo-ignore sysctls now and
+    // persists both in /etc/sysctl.d/99-vision-stealth.conf;
+    // /proc re-read confirms (batch1105).
     Q_INVOKABLE void setStealthMode(bool on);
     bool blockAllKnown() const { return m_blockAllKnown; }
     bool blockAllEnabled() const { return m_blockAll; }
@@ -965,8 +966,10 @@ public:
     Q_INVOKABLE void setDnssec(bool on);
     // Connect pending pass: more active-profile fields, all
     // nmcli modify + readNetwork re-read (networkInfo labels).
-    // ignoreAutoDns is ipv4.ignore-auto-dns (manual DNS sets it
-    // too); ipv6Privacy is ipv6.ip6-privacy; autoPriority is
+    // ignoreAutoDns is ipv4+ipv6.ignore-auto-dns, On only
+    // when both ignore auto DNS (batch1065; manual DNS sets
+    // both too); ipv6Privacy is ipv6.ip6-privacy;
+    // autoPriority is
     // connection.autoconnect-priority; reconnectRetries is
     // connection.autoconnect-retries. Wi-Fi band/power saving
     // act on the joined Wi-Fi profile (802-11-wireless.band /
@@ -1025,7 +1028,8 @@ public:
     // _debug_logging / _user_cancel_any re-reads confirm.
     Q_INVOKABLE void setCupsDebugLogging(bool on);
     Q_INVOKABLE void setCupsUserCancelAny(bool on);
-    // systemctl --user start/stop obex; is-active confirms.
+    // systemctl --user enable/disable --now obex (batch1085:
+    // running + sign-in enablement, never runtime-only).
     Q_INVOKABLE void setBluetoothSharing(bool on);
     bool fileSharing() const { return m_fileSharing; }
     bool fileSharingKnown() const { return m_fileSharingKnown; }
@@ -1074,9 +1078,10 @@ public:
     Q_INVOKABLE void deactivatePrimaryService();
     Q_INVOKABLE void deletePrimaryService();
     // Manual DNS on the active profile: comma-separated servers
-    // (validated IP addresses, "" clears back to automatic). Writes
-    // ipv4.dns + ipv4.ignore-auto-dns, reapplies the device, and
-    // settles on networkInfo[manualDns] from the re-read.
+    // (validated IP addresses, "" clears back to automatic).
+    // Writes ipv4/ipv6.dns (split by family) + both
+    // ignore-auto-dns flags (batch1065), reapplies the
+    // device, and settles on networkInfo[manualDns/6].
     Q_INVOKABLE void setDnsServers(const QString& csv);
     // Search domains on the active profile: comma-separated
     // domains (validated, "" clears). Writes ipv4.dns-search,
@@ -1362,6 +1367,8 @@ public:
     // gnome-remote-desktop user service when installed, else a
     // Vision user unit running wayvnc when that binary exists;
     // neither present = honest install error, never a fake on.
+    // batch1090: the toggle covers BOTH servers -- a leftover
+    // fallback reads ON and OFF disables both (screensharing.h).
     Q_INVOKABLE void setScreenSharing(bool on);
     bool remoteManagement() const { return m_remoteMgmt; }
     bool remoteManagementKnown() const { return m_remoteMgmtKnown; }
@@ -1427,6 +1434,9 @@ public:
     Q_INVOKABLE void setAdminCheck(const QString& key, bool on);
     // label: Allow|Deny -> usb*/authorized_default 1|0 (new USB
     // devices only; already-connected devices are untouched).
+    // Deny also installs 99-vision-usb-accessories.rules so it
+    // survives a restart (sysfs resets to 1 at boot); Allow
+    // removes it. Settle verifies rule + live value.
     Q_INVOKABLE void setUsbAccessories(const QString& label);
     QString usersStatus() const { return m_usersStatus; }
     // One pkexec: useradd -m -c <full name> <account>, then
@@ -1509,9 +1519,12 @@ public:
     // confirms). It blocks those domains system-wide; it does
     // not hide the IP address — no relay exists, pane says so.
     Q_INVOKABLE void setTrackerBlock(bool on);
-    // Derived from the active profile's manual DNS: Cloudflare
-    // family resolvers = "Limit adult websites", no manual DNS
-    // = "Unrestricted", anything else = "Custom DNS".
+    // Derived from the active profile's manual DNS, both
+    // families (batch1065): family resolvers + auto DNS
+    // ignored on IPv4 AND IPv6 = "Limit adult websites",
+    // no manual DNS = "Unrestricted", anything else
+    // (incl. a legacy IPv4-only family profile) =
+    // "Custom DNS".
     QString webContentFilter() const;
     // label: Unrestricted|Limit adult websites|Allowed
     // websites only. Limit writes the family resolvers as the
@@ -1555,8 +1568,13 @@ public:
     bool lockdown() const { return m_lockdown; }
     bool lockdownKnown() const { return m_lockdownKnown; }
     // Composite: on = new USB accessories held unauthorised
-    // (authorized_default=0) + stealth (icmp_echo_ignore_all=1,
-    // persisted) in one pkexec, plus Bluetooth discoverable off.
+    // (authorized_default=0) + stealth (IPv4+IPv6 echo-ignore
+    // =1, persisted) in one pkexec, plus Bluetooth
+    // discoverable off.
+    // (authorized_default=0, kept across restarts by the same
+    // udev rule as accessories Deny) + stealth
+    // (icmp_echo_ignore_all=1, persisted) in one pkexec, plus
+    // Bluetooth discoverable off.
     // Off restores USB Allow + ping replies; discoverable stays
     // off. State is derived from the two halves on every read,
     // so changing either half alone turns lockdown off here too.
@@ -1810,6 +1828,9 @@ private:
     QString m_hotspotBand = QStringLiteral("Automatic");
     QString m_hotspotUuid, m_wifiDevice;
     bool m_sshActive = false, m_sshKnown = false;
+    // batch1080: both sshd dimensions (running now, enabled
+    // at boot); m_sshActive is their OR for the toggle.
+    bool m_sshRunning = false, m_sshBootEnabled = false;
     bool m_wifiAutoJoinAll = false, m_wifiAutoJoinKnown = false;
     int m_wifiAutoJoinCount = 0, m_wifiAutoJoinTotal = 0;
     QString m_serviceOrder;
@@ -1823,6 +1844,10 @@ private:
     bool m_cupsDebugLogging = false, m_cupsDebugLoggingKnown = false;
     bool m_cupsUserCancelAny = false, m_cupsUserCancelAnyKnown = false;
     bool m_bluetoothSharing = false, m_bluetoothSharingKnown = false;
+    // batch1085: both obex dimensions (running now, enabled
+    // at sign-in); m_bluetoothSharing is their OR.
+    bool m_bluetoothSharingRunning = false;
+    bool m_bluetoothSharingBootEnabled = false;
     bool m_fileSharing = false, m_fileSharingKnown = false;
     bool m_mediaSharing = false, m_mediaSharingKnown = false;
     QString m_hotspotClients = QStringLiteral("Hotspot is off");
@@ -1905,6 +1930,10 @@ private:
     bool m_vpnDiscSwitch = false, m_vpnDiscSwitchKnown = false;
     bool m_screenSharing = false, m_screenSharingKnown = false;
     QString m_screenSharingPassword;
+    // batch1090: per-server on-state behind the one toggle
+    // (gnome-remote-desktop / wayvnc fallback), for settle.
+    bool m_screenSharingGnomeOn = false;
+    bool m_screenSharingFallbackOn = false;
     bool m_remoteMgmt = false, m_remoteMgmtKnown = false;
     bool m_diskSleep = false, m_diskSleepKnown = false;
     QString m_wakeSchedule = QStringLiteral("Not read yet");

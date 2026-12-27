@@ -709,12 +709,12 @@ QVariantList placeComparison(const QVariantList& places,
 // --- Comfort / air (second batch) ------------------------------------
 
 std::optional<double> humidexC(double tempC, double humidityPct) {
-    if (!finite(tempC) || tempC < 20.0) return std::nullopt;
+    if (!physicalTemp(tempC) || tempC < 20.0) return std::nullopt;
     auto dew = dewPointC(tempC, humidityPct);
     if (!dew) return std::nullopt;
     const double e = 6.11 * std::exp(5417.7530
         * (1.0 / 273.16 - 1.0 / (*dew + 273.15))); // vapour press. hPa
-    return tempC + 0.5555 * (e - 10.0);
+    return finiteResult(tempC + 0.5555 * (e - 10.0)); // batch1113
 }
 
 QString humidexCategory(double humidex) {
@@ -727,11 +727,15 @@ QString humidexCategory(double humidex) {
 
 std::optional<double> vapourPressureDeficitKpa(double tempC,
                                                double humidityPct) {
-    if (!finite(tempC) || !validHumidity(humidityPct))
+    // batch1113: batch428's optional contract applies here too --
+    // at/below the Magnus pole (-237.3) or absolute zero the
+    // formula returns inf / an astronomic deficit, not a metric.
+    if (!physicalTemp(tempC) || tempC <= -237.3
+        || !validHumidity(humidityPct))
         return std::nullopt;
     const double es = 0.6108
         * std::exp(17.27 * tempC / (tempC + 237.3)); // kPa (FAO-56)
-    return es * (1.0 - humidityPct / 100.0);
+    return finiteResult(es * (1.0 - humidityPct / 100.0));
 }
 
 QString vpdWord(double kpa) {
@@ -743,14 +747,18 @@ QString vpdWord(double kpa) {
 }
 
 std::optional<double> frostPointC(double dewPointC) {
-    if (!finite(dewPointC) || dewPointC >= 0.0) return std::nullopt;
+    // batch1113: below the Magnus pole (-243.5) this returned
+    // -265.5, and below absolute zero -346 -- omit instead.
+    if (!physicalTemp(dewPointC) || dewPointC <= -243.5
+        || dewPointC >= 0.0)
+        return std::nullopt;
     // Vapour pressure from the dew point (Magnus over water), then
     // inverted over ice (a=21.875, b=265.5): frost forms a little
     // above the dew point.
     const double e = 6.112 * std::exp(17.67 * dewPointC
                                       / (dewPointC + 243.5));
     const double alpha = std::log(e / 6.112);
-    return 265.5 * alpha / (21.875 - alpha);
+    return finiteResult(265.5 * alpha / (21.875 - alpha));
 }
 
 std::optional<double> gustFactor(double windKmh, double gustKmh) {
@@ -770,18 +778,19 @@ QString gustinessWord(double factor) {
 
 std::optional<double> densityAltitudeM(double surfacePressureHpa,
                                        double tempC) {
-    if (!finite(surfacePressureHpa) || !finite(tempC)
+    if (!finite(surfacePressureHpa) || !physicalTemp(tempC)
         || surfacePressureHpa < 300.0 || surfacePressureHpa > 1100.0)
         return std::nullopt;
     const double pressureAlt = 44330.0
         * (1.0 - std::pow(surfacePressureHpa / 1013.25, 0.1903));
     const double isaTemp = 15.0 - 0.0065 * pressureAlt;
-    return pressureAlt + 36.6 * (tempC - isaTemp);
+    return finiteResult(pressureAlt + 36.6 * (tempC - isaTemp)); // batch1113
 }
 
 std::optional<double> diurnalRangeC(double hiC, double loC) {
-    if (!finite(hiC) || !finite(loC) || hiC < loC) return std::nullopt;
-    return hiC - loC;
+    if (!physicalTemp(hiC) || !physicalTemp(loC) || hiC < loC)
+        return std::nullopt;
+    return finiteResult(hiC - loC); // batch1113: overflow -> omit
 }
 
 QString diurnalRangeWord(double rangeC) {

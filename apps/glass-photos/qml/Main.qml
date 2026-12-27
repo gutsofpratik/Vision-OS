@@ -1357,7 +1357,8 @@ GlassWindow {
         // Centred capsule yields before it can touch the
         // search + zoom cluster (needs ~860 toolbar: half
         // capsule ~120 + right cluster ~300 each side).
-        GlassSegmented { visible: !win.current
+        GlassSegmented { label: qsTr("Browse")
+            visible: !win.current
                                  && win.section === "library"
                                  && toolbar.width >= 860
             equalWidths: false
@@ -3033,7 +3034,9 @@ GlassWindow {
                                 label: qsTr("Next")
                                 enabled: win.visibleCache.length > 1
                                 onClicked: win.step(1) } }
-                        GlassSegmented { equalWidths: false
+                        GlassSegmented {
+                            label: qsTr("Zoom")
+equalWidths: false
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 12
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -3464,6 +3467,9 @@ GlassWindow {
                                     }
                                     GlassSlider {
                                         width: parent.width; from: -1; to: 1
+                                        percentMode: "value"
+                                        label: adjRow.modelData.label
+                                        defaultValue: 0
                                         value: adjRow.modelData.key === "bright" ? win.adjBright
                                              : adjRow.modelData.key === "contrast" ? win.adjContrast
                                              : win.adjSaturation
@@ -3524,7 +3530,9 @@ GlassWindow {
                             Text { textFormat: Text.PlainText; text: qsTr("Crop"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
-                            GlassSegmented { width: panelCol.width
+                            GlassSegmented {
+                                label: qsTr("Crop")
+width: panelCol.width
                                 options: [{ label: qsTr("Square"), value: "centre-square" },
                                           { label: "4:3", value: "crop-4x3" },
                                           { label: "3:2", value: "crop-3x2" },
@@ -4016,8 +4024,7 @@ GlassWindow {
                                 } } } } } }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
-                              onClicked: { win.pendingTagPaths = []
-                                           personSheet.close() } }
+                              onClicked: { personSheet.cancel() } }
                 GlassButton { id: personSheetBtn
                               label: win.personSheetMode === "rename"
                                      ? qsTr("Save") : qsTr("Create")

@@ -804,6 +804,7 @@ Flickable {
             GlassSlider { visible: rw.kind === "slider"
                 width: Math.min(150, rw.width * 0.45)
                 label: rw.label
+                percentMode: "range"; defaultValue: rw.def
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
                     return rw.kind === "slider"
@@ -818,6 +819,7 @@ Flickable {
             GlassSlider { visible: rw.kind === "realSlider"
                 width: Math.min(150, rw.width * 0.45)
                 label: rw.label
+                percentMode: "range"
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
                     ? Math.max(0, Backend.outputVolume)

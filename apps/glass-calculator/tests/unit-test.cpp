@@ -732,6 +732,31 @@ int main(int argc, char* argv[]) {
           "evaluateEx invalid date is an error: "
               + r.value("error").toString());
 
+    // Backend batch1063: implicit multiplication before a radical.
+    // term() multiplied implicitly before "(", a number, a name
+    // and pi, but not before the radical sign primary() accepts,
+    // so "2√9" was an error while "2(3)", "2pi" and "√9" worked.
+    for (const auto& tc : {
+             std::pair<QString, double>{QStringLiteral("2√9"), 6},
+             {QStringLiteral("(1+1)√16"), 8},
+             {QStringLiteral("2√9+1"), 7},
+             {QStringLiteral("10-2√9"), 4},
+             {QStringLiteral("3√2"), 3 * std::sqrt(2.0)},
+             {QStringLiteral("√9"), 3},
+             {QStringLiteral("2(3)"), 6}}) {
+        r = calc.evaluateEx(tc.first, false, false).toMap();
+        check(r.value("ok").toBool()
+                  && std::fabs(r.value("value").toDouble() - tc.second)
+                         < 1e-12,
+              QStringLiteral("batch1063 %1 -> %2 (want %3)")
+                  .arg(tc.first, r.value("text").toString())
+                  .arg(tc.second));
+    }
+    r = calc.evaluateEx(QStringLiteral("2√-9"), false, false).toMap();
+    check(!r.value("ok").toBool(),
+          "batch1063 2√-9 stays an error: "
+              + r.value("error").toString());
+
     std::printf("%d checks, %s\n", checks,
                 failures ? qPrintable(QStringLiteral("FAILURES: %1")
                                           .arg(failures))

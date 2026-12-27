@@ -5,6 +5,7 @@
 #include <iterator>
 
 #include <QClipboard>
+#include <QCollator>
 #include <QColor>
 #include <QGuiApplication>
 #include <QMimeData>
@@ -19,6 +20,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QQuickTextDocument>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -1464,9 +1466,27 @@ QVariantList NotesBackend::tags() const {
         }
         names << best;
     }
+    // Backend batch1088: reading order, not codepoint order.
+    // compare(CaseInsensitive) put every accented tag
+    // (Álvarez, Émile, Åsa, Øyvind) after "zebra" in the
+    // sidebar and numbered tags read studio10 before
+    // studio2. Collate in the user's locale with numeric
+    // runs by value (Contacts 968 / People 978 / Font Book
+    // 988 pattern); a C/POSIX locale has no collation rules
+    // (Qt falls back to codepoints, numeric mode included),
+    // so fall back to en_US there. Exact-string tie-break
+    // keeps the order deterministic.
+    QLocale locale = QLocale::system();
+    if (locale.language() == QLocale::C)
+        locale = QLocale(QStringLiteral("en_US"));
+    QCollator collator(locale);
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
     std::sort(names.begin(), names.end(),
-              [](const QString& a, const QString& b) {
-                  return a.compare(b, Qt::CaseInsensitive) < 0; });
+              [&collator](const QString& a, const QString& b) {
+                  const int byName = collator.compare(a, b);
+                  return byName != 0 ? byName < 0 : a < b;
+              });
     QVariantList out;
     for (const QString& t : names)
         out << QVariantMap{

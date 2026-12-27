@@ -126,8 +126,13 @@ inline EditResult stripLineNumbers(const QString& text, int selStart,
     });
 }
 
-// Align the first '=' of each touched line into one column.
-// Lines without '=' (or with only '==') are left alone.
+// Align the first assignment '=' of each touched line into
+// one column. Lines without one are left alone: an '=' that
+// is part of a compound/comparison/arrow operator (==, <=,
+// >=, !=, +=, :=, =>, =~, ...) is not an assignment, and
+// aligning on it would split the operator ("> =", "+ =") and
+// corrupt the code. A real assignment later on such a line
+// ("if (a <= b) { c = 5; }") still aligns.
 inline EditResult alignEquals(const QString& text, int selStart,
                               int selEnd) {
     return lineOp(text, selStart, selEnd, [](QStringList& lines) {
@@ -137,10 +142,21 @@ inline EditResult alignEquals(const QString& text, int selStart,
             int pos = -1;
             for (int i = 0; i < line.size(); i++) {
                 if (line[i] != QLatin1Char('=')) continue;
-                const bool doubled =
-                    (i + 1 < line.size() && line[i + 1] == QLatin1Char('='))
-                    || (i > 0 && line[i - 1] == QLatin1Char('='));
-                if (!doubled) { pos = i; break; }
+                // Batch1068: only a bare '=' is an assignment.
+                // Neighbours that make it another operator:
+                // before -- = < > ! + - * / % & | ^ ~ : ;
+                // after -- = > ~ (==, =>, =~).
+                const QChar before =
+                    i > 0 ? line[i - 1] : QChar();
+                const QChar after = i + 1 < line.size()
+                    ? line[i + 1] : QChar();
+                const bool compound =
+                    QStringLiteral("=<>!+-*/%&|^~:")
+                        .contains(before)
+                    || after == QLatin1Char('=')
+                    || after == QLatin1Char('>')
+                    || after == QLatin1Char('~');
+                if (!compound) { pos = i; break; }
             }
             at.append(pos);
             if (pos >= 0)

@@ -52,7 +52,9 @@ struct Parser {
             pctFlag = false;
             v = wordSub ? base - t : base + t;
         } else break; } return v; }
-    // term: * / mod, plus implicit multiplication before ( number name π
+    // term: * / mod, plus implicit multiplication before ( number
+    // name π √ (batch1063: "2√9" was an error while "2(3)",
+    // "2pi" and a bare "√9" all evaluated)
     double term() { double v = unary(); int ops = 0;
         while (ok) { QChar c = peek();
         if (c == '*' || c == QChar(0x00D7)) { i++; ops++; v *= unary(); }
@@ -65,7 +67,8 @@ struct Parser {
                     fail(QStringLiteral("division by zero")); return 0; }
                 v = divide ? v / r : v * r; }
             else { ops++; v *= unary(); } }
-        else if (c == '(' || c.isDigit() || c == QChar(0x03C0)) { ops++; v *= unary(); }
+        else if (c == '(' || c.isDigit() || c == QChar(0x03C0)
+                 || c == QChar(0x221A)) { ops++; v *= unary(); }
         else break; }
         if (ops > 0) pctFlag = false; // percent was part of a product
         return v; }

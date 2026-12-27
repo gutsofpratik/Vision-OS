@@ -2098,6 +2098,54 @@ int main(int argc, char** argv) {
               "kitty d=a deletes virtual placements");
     }
 
+    // Backend batch1058: colon-form SGR (ITU T.416 subparams,
+    // emitted by kitty/wezterm-style apps) must not reset the
+    // pen. csiDispatch split params on ';' only, so the whole
+    // "38:5:196" token failed toInt() -> 0 = SGR reset: bold set
+    // earlier in the same sequence was wiped and no colour was
+    // applied. Same for 48:/58: colours, truecolour with the
+    // empty colour-space id (38:2::r:g:b), and underline style
+    // 4:3 / 4:0.
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b[1;38:5:196mred\x1b[m");
+        check(g.richText("#fff", "#000")
+                  .contains(QStringLiteral("color:#ff0000"))
+                  && g.richText("#fff", "#000")
+                         .contains(QStringLiteral("font-weight:bold")),
+              "colon SGR 38:5:196 is red, keeps bold");
+        VtGrid t(40, 6);
+        t.feed("\x1b[38:2::0:128:255mtrue\x1b[m");
+        check(t.richText("#fff", "#000")
+                  .contains(QStringLiteral("color:#0080ff")),
+              "colon SGR 38:2::0:128:255 truecolour");
+        VtGrid b(40, 6);
+        b.feed("\x1b[48:5:21mbg\x1b[m");
+        check(b.richText("#fff", "#000")
+                  .contains(QStringLiteral(
+                      "background-color:#0000ff")),
+              "colon SGR 48:5:21 background");
+        VtGrid u(40, 6);
+        u.feed("\x1b[4:3;58:5:9mcurly\x1b[m");
+        check(u.richText("#fff", "#000")
+                  .contains(QStringLiteral("underline"))
+                  && u.richText("#fff", "#000")
+                         .contains(QStringLiteral(
+                             "text-decoration-color:#ff0000")),
+              "colon SGR 4:3 underline + 58:5:9 colour");
+        VtGrid n(40, 6);
+        n.feed("\x1b[4mplain\x1b[4:0moff\x1b[m");
+        check(n.richText("#fff", "#000")
+                  .count(QStringLiteral("underline")) == 1,
+              "colon SGR 4:0 turns underline off");
+        // Semicolon form unchanged.
+        VtGrid s(40, 6);
+        s.feed("\x1b[38;5;196msemi\x1b[m");
+        check(s.richText("#fff", "#000")
+                  .contains(QStringLiteral("color:#ff0000")),
+              "semicolon SGR 38;5;196 still red");
+    }
+
     // Device reports: DA (sixel attribute), DSR cursor
     // position, window size in chars and pixels.
     {

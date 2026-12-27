@@ -238,6 +238,20 @@ int main(int argc, char** argv) {
         check(snap.lapCount == 1 && snap.lastLapMs == 20000
                   && snap.lapsTotalMs == 20000,
               "junk laps dropped by consistency rules");
+        // Batch1108: the menu bar derives the last lap from
+        // totals too — a stored lap field contradicting its
+        // totals (1000 at total 65000 after 30000) must not be
+        // spoken/published; the real last lap is 35000.
+        QVariantMap inconsistent = stopwatch(false, 90000, 0);
+        inconsistent[QStringLiteral("laps")] = QVariantList{
+            QVariantMap{{QStringLiteral("lap"), 1000.0},
+                        {QStringLiteral("total"), 65000.0}},
+            QVariantMap{{QStringLiteral("lap"), 30000.0},
+                        {QStringLiteral("total"), 30000.0}}};
+        snap = MenuBarState::snapshot(inconsistent, {}, now);
+        check(snap.lapCount == 2 && snap.lastLapMs == 35000
+                  && snap.lapsTotalMs == 65000,
+              "batch1108 last lap derives from totals");
         // Reader-side defences the shell lap text relies on:
         // hidden item has no current lap, a laps total past
         // the elapsed clamps the current lap at 0 (never

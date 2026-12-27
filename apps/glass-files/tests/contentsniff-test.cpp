@@ -32,6 +32,26 @@ static void expectGeneric(const char* name, const char* suffix,
     }
 }
 
+// One Ogg page carrying a single complete packet (payload < 255
+// bytes): capture pattern, version 0, header type, granule,
+// serial, sequence, CRC (unchecked by the sniffer), segment
+// table, payload.
+static QByteArray oggPage(const QByteArray& payload, bool bos,
+                          quint32 serial) {
+    QByteArray page("OggS", 4);
+    page += char(0);                       // version
+    page += char(bos ? 0x02 : 0x00);       // header type
+    page += QByteArray(8, '\0');           // granule position
+    for (int i = 0; i < 4; ++i)
+        page += char((serial >> (8 * i)) & 0xff);
+    page += QByteArray(4, '\0');           // sequence number
+    page += QByteArray(4, '\0');           // CRC
+    page += char(1);                       // one segment
+    page += char(payload.size());
+    page += payload;
+    return page;
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     expect(QByteArray("\x89PNG\r\n\x1a\n....", 12),
@@ -84,6 +104,47 @@ int main(int argc, char** argv) {
     expect("fLaC....", "audio/flac", "Audio", "flac");
     expect("OggS....", "application/ogg", "",
            "ogg: mime only, no kind claim");
+    // Batch1118: the first packet of a beginning-of-stream Ogg
+    // page names its codec, so an extensionless Ogg audio/video
+    // file is not a generic "BIN File" when the bytes in the
+    // 512-byte head already prove the Kind. Multiplexed or
+    // unknown streams keep the honest mime-only answer.
+    expect(oggPage(QByteArray("\x01vorbis", 7) + QByteArray(23, '\0'),
+                   true, 1),
+           "audio/vorbis", "Audio", "ogg vorbis bos");
+    expect(oggPage(QByteArray("OpusHead", 8) + QByteArray(11, '\0'),
+                   true, 1),
+           "audio/opus", "Audio", "ogg opus bos");
+    expect(oggPage(QByteArray("Speex   ", 8) + QByteArray(72, '\0'),
+                   true, 1),
+           "audio/x-speex", "Audio", "ogg speex bos");
+    expect(oggPage(QByteArray("\x7f" "FLAC", 5) + QByteArray(8, '\0'),
+                   true, 1),
+           "audio/flac", "Audio", "ogg flac bos");
+    expect(oggPage(QByteArray("\x80theora", 7) + QByteArray(35, '\0'),
+                   true, 1),
+           "video/x-theora", "Video", "ogg theora bos");
+    expect(oggPage(QByteArray("\x01vorbis", 7) + QByteArray(23, '\0'),
+                   true, 1)
+               + oggPage(QByteArray("\x80theora", 7)
+                             + QByteArray(35, '\0'),
+                         true, 2),
+           "application/ogg", "", "ogg multiplexed audio+video");
+    expect(oggPage(QByteArray("fishead\0", 8) + QByteArray(56, '\0'),
+                   true, 1)
+               + oggPage(QByteArray("\x80theora", 7)
+                             + QByteArray(35, '\0'),
+                         true, 2),
+           "video/x-theora", "Video", "ogg skeleton+theora");
+    expect(oggPage(QByteArray("\x01unknowncodec", 14), true, 1),
+           "application/ogg", "", "ogg unknown codec bos");
+    expect(oggPage(QByteArray("\x01vorbis", 7) + QByteArray(23, '\0'),
+                   false, 1),
+           "application/ogg", "", "ogg non-bos first page");
+    expect(oggPage(QByteArray("\x01vorbis", 7) + QByteArray(23, '\0'),
+                   true, 1)
+               .left(40),
+           "application/ogg", "", "ogg truncated bos page");
     expect(QByteArray("\0\0\0\x18" "ftypisom", 12),
            "video/mp4", "Video", "mp4 ftyp");
     expect(QByteArray("\0\0\0\x18" "ftypqt  ", 12),

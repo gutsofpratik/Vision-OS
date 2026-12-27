@@ -105,6 +105,22 @@ struct Grid {
                     skip();
                     if (eat(QLatin1Char('-'))) return -factor();
                     if (eat(QLatin1Char('+'))) return factor();
+                    double v = primary();
+                    // Backend batch1093: percent is a postfix
+                    // /100 on any primary (literal, cell ref,
+                    // parenthesised, function call), repeated
+                    // included -- =50%, =A1%, =(20+30)% and
+                    // =SUM(A1:B1)% all read #ERR before, though
+                    // testing589 F8 flagged percent literals.
+                    // Sheet grammar, not Calculator's: 200+10%
+                    // is 200.1, never percent-of-base. An error
+                    // primary keeps its error (% not consumed).
+                    while (err.isEmpty() && eat(QLatin1Char('%')))
+                        v /= 100.0;
+                    return v;
+                }
+                double primary() {
+                    skip();
                     if (eat(QLatin1Char('('))) {
                         double v = expr();
                         if (!eat(QLatin1Char(')'))) err = QStringLiteral("#ERR");
@@ -228,6 +244,15 @@ struct Grid {
             numeric[idx] = e.isEmpty();
         } else {
             bool ok = false; v = s.toDouble(&ok);
+            // Backend batch1093: a plain "50%" cell is the
+            // number 0.5, not a label -- referencing it read
+            // #VALUE and ranges counted it as 0. One trailing
+            // % only: "50%%"/"abc%"/"inf%" stay labels below.
+            if (!ok && s.endsWith(QLatin1Char('%'))) {
+                const double pv =
+                    s.left(s.size() - 1).trimmed().toDouble(&ok);
+                if (ok) v = pv / 100.0;
+            }
             // Backend batch413: "inf"/"nan"/"-inf" parse as doubles
             // in Qt, so they counted as numeric and references
             // propagated them. They are text labels (#VALUE on

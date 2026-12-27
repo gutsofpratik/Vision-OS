@@ -6,18 +6,34 @@ namespace {
 QString offsetLabel(int seconds) {
     const int sign = seconds < 0 ? -1 : 1;
     const int a = qAbs(seconds);
-    return QStringLiteral("%1%2:%3")
+    QString label = QStringLiteral("%1%2:%3")
         .arg(sign < 0 ? QStringLiteral("-") : QStringLiteral("+"))
         .arg(a / 3600, 2, 10, QLatin1Char('0'))
         .arg((a % 3600) / 60, 2, 10, QLatin1Char('0'));
+    // Backend batch1098: historical offsets are not always
+    // minute-aligned (Amsterdam +00:19:32 until 1937, Monrovia
+    // -00:44:30 until 1972) and the meeting planner accepts
+    // any date -- truncating to "+00:19" stated an offset the
+    // zone never had. Seconds show only when they exist, so
+    // every modern label stays byte-identical.
+    if (a % 60 != 0)
+        label += QStringLiteral(":%1")
+                     .arg(a % 60, 2, 10, QLatin1Char('0'));
+    return label;
 }
-QString spanLabel(int seconds) { // "1h", "30m", "5h 30m"
+QString spanLabel(int seconds) { // "1h", "30m", "5h 30m", "44m 30s"
     const int a = qAbs(seconds);
-    const int h = a / 3600, m = (a % 3600) / 60;
-    if (h > 0 && m > 0)
-        return QStringLiteral("%1h %2m").arg(h).arg(m);
-    if (h > 0) return QStringLiteral("%1h").arg(h);
-    return QStringLiteral("%1m").arg(m);
+    const int h = a / 3600, m = (a % 3600) / 60, s = a % 60;
+    QStringList parts;
+    if (h > 0) parts << QStringLiteral("%1h").arg(h);
+    if (m > 0) parts << QStringLiteral("%1m").arg(m);
+    // batch1098: a sub-minute remainder is part of the span
+    // (Monrovia's 1972 jump was 44m30s, stated as "44m"; a
+    // pure-seconds span read "0m"). Minute-aligned spans keep
+    // their exact old form above.
+    if (s > 0) parts << QStringLiteral("%1s").arg(s);
+    return parts.isEmpty() ? QStringLiteral("0m")
+                           : parts.join(QLatin1Char(' '));
 }
 QString diffLabel(int diffSeconds) {
     if (diffSeconds == 0) return QStringLiteral("same time as you");

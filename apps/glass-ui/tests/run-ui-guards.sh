@@ -34,7 +34,7 @@ done
 grep -q 'sourceSize.width: win.zoomScale > 0 ? 4096 : 2560' \
   apps/glass-photos/qml/Main.qml || bad "Photos stage sourceSize cap gone"
 
-grep -q 'onVisibleChanged: if (seg.visible) seg._queueSync()' \
+grep -q 'if (seg.visible) seg._queueSync()' \
   apps/glass-ui/qml/GlassSegmented.qml || bad "GlassSegmented visible resync gone"
 grep -q 'seg._queueSync(false)' apps/glass-ui/qml/GlassSegmented.qml \
   || bad "GlassSegmented deferred value sync gone"

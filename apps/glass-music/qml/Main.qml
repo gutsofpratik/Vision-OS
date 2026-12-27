@@ -1559,6 +1559,7 @@ GlassWindow {
                                 width: 18; height: 18; color: Theme.muted
                                 anchors.verticalCenter: parent.verticalCenter }
                             GlassSlider { width: 150; label: qsTr("Volume")
+                                percentMode: "range"
                                 anchors.verticalCenter: parent.verticalCenter
                                 value: Music.muted ? 0 : Music.volume
                                 onMoved: value => {

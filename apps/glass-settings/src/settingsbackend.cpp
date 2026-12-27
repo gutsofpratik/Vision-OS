@@ -1,6 +1,12 @@
 #include "settingsbackend.h"
+#include "blockall.h"
+#include "dnsplan.h"
+#include "sambaguest.h"
 #include "procinput.h"  // batch501
 #include "automationprivacy.h"
+#include "remotelogin.h"
+#include "bluetoothsharing.h"
+#include "screensharing.h"
 #include "glasswallpaper.h"
 #include "settingsfixturegate.h"
 #include <QCoreApplication>
@@ -56,6 +62,7 @@ static QString sysRootDir();
 // Defined with the Connect/System extras below; declared here
 // so the Beta-updates pacman.conf read can use it.
 static QString etcRootDir();
+static QString procRootDir();
 // Defined with the network section below; declared here so the
 // snapshot mount check (earlier in the file) can use it.
 static QString gatedTestRoot(const char* envName,
@@ -67,6 +74,33 @@ static QString gatedTestRoot(const char* envName,
 // as Off, exactly one verbatim (hand-edited partial state).
 static QString pacmanConfPath() {
     return etcRootDir() + QStringLiteral("/pacman.conf");
+}
+// Security batch1120: USB authorized_default is runtime sysfs
+// and the kernel resets it to 1 at boot, so Deny (and
+// Lockdown's USB half) silently stopped holding new
+// accessories unauthorised after a restart. Persistence is a
+// udev rule reapplying 0 when each root hub appears (same
+// pattern as optimised charging); Allow/Lockdown-off removes
+// it. Settle checks the rule, not just the live sysfs value.
+static QString usbDenyRulePath() {
+    return etcRootDir() + QStringLiteral(
+        "/udev/rules.d/99-vision-usb-accessories.rules");
+}
+static QString usbDenyRuleContent() {
+    return QStringLiteral(
+        "# Managed by Vision Settings: USB accessories Deny /\n"
+        "# Lockdown. authorized_default is runtime sysfs and\n"
+        "# resets to 1 at boot; this rule reapplies Deny when\n"
+        "# each root hub appears. Removing it (Allow, or\n"
+        "# Lockdown off) restores automatic authorisation.\n"
+        "SUBSYSTEM==\"usb\", KERNEL==\"usb*\", "
+        "ATTR{authorized_default}=\"0\"\n");
+}
+static bool usbDenyRuleInstalled() {
+    QFile f(usbDenyRulePath());
+    return f.open(QIODevice::ReadOnly)
+        && QString::fromUtf8(f.readAll()).contains(
+               QStringLiteral("ATTR{authorized_default}=\"0\""));
 }
 static QString betaUpdatesFromText(const QString& text) {
     bool core = false, extra = false;
@@ -1748,6 +1782,17 @@ static QString btFailure(bool ok, const QString& out, const QString& err,
             return t;
     }
     return {};
+}
+// Security batch1110: no Bluetooth radio at all (bluez-utils
+// absent, or no controller) is not a failure to silence one --
+// airplane mode can still be on. Anything else unreadable is
+// unknown, never a guessed off.
+static bool btNoRadio(const QString& out, const QString& err,
+                      const QString& error) {
+    return out.contains(QStringLiteral("No default controller"))
+        || err.contains(QStringLiteral("No default controller"))
+        || error.contains(QStringLiteral(
+               "was not found in a trusted system directory"));
 }
 void SettingsBackend::readBluetoothWake() {
     // /sys/class/bluetooth/hci*/device/power/wakeup: "enabled" lets
@@ -5156,6 +5201,10 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
         // all-traffic needs both families at "no" on every profile.
         QMap<QString, int> vpnNeverYes;
         int vpnNeverRead = 0;
+        // ipv4/ipv6.ignore-auto-dns raw answers (batch1065):
+        // the toggle label settles in finish, On only when
+        // BOTH families ignore the network's resolvers.
+        QString ignoreDns4, ignoreDns6;
         // Hotspot Share-from: saved Ethernet/Wi-Fi profile uuids
         // and their ipv4.route-metric answers (normalised:
         // unset = NM default 100 Ethernet / 600 Wi-Fi).
@@ -5179,6 +5228,30 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             m_vpnAllTraffic = m_vpnAllTrafficKnown
                 && !tmp->vpnUuids.isEmpty()
                 && m_vpnAllTrafficCount == tmp->vpnUuids.size();
+        }
+        // Ignore-automatic-DNS aggregate (batch1065): On
+        // only when both families ignore auto DNS; a legacy
+        // IPv4-only profile reads Off, never On, until the
+        // toggle is applied again. Known only when both
+        // answers arrived as yes/no.
+        {
+            const bool known4 =
+                tmp->ignoreDns4 == QStringLiteral("yes")
+                || tmp->ignoreDns4 == QStringLiteral("no");
+            const bool known6 =
+                tmp->ignoreDns6 == QStringLiteral("yes")
+                || tmp->ignoreDns6 == QStringLiteral("no");
+            m_networkInfo[QStringLiteral("ignoreAutoDns4")] =
+                tmp->ignoreDns4;
+            m_networkInfo[QStringLiteral("ignoreAutoDns6")] =
+                tmp->ignoreDns6;
+            m_networkInfo[QStringLiteral("ignoreAutoDnsKnown")] =
+                known4 && known6;
+            m_networkInfo[QStringLiteral("ignoreAutoDns")] =
+                tmp->ignoreDns4 == QStringLiteral("yes")
+                        && tmp->ignoreDns6
+                               == QStringLiteral("yes")
+                    ? tr("On") : tr("Off");
         }
         m_wifiAdminChecks = readWifiAdminChecks();
         // Share-from settles only when every saved profile's
@@ -5351,15 +5424,28 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                                      "base system) to read service "
                                      "state."),
                 [this, readHotspotClients](const CmdResult& r2) {
-                const QString state = r2.out.trimmed();
-                m_bluetoothSharingKnown =
-                    state == QStringLiteral("active")
-                    || state == QStringLiteral("inactive")
-                    || state == QStringLiteral("failed")
-                    || state == QStringLiteral("activating")
-                    || state == QStringLiteral("deactivating");
-                m_bluetoothSharing =
-                    state == QStringLiteral("active");
+                // batch1085: is-active alone hid sign-in
+                // enablement -- an enabled-but-stopped obex
+                // read OFF / No One yet returned at next
+                // sign-in. Read is-enabled too; the toggle
+                // is ON if obex is running now OR enabled
+                // at sign-in.
+                const QString activeWord = r2.out.trimmed();
+                run(QStringLiteral("systemctl"),
+                    {QStringLiteral("--user"),
+                     QStringLiteral("is-enabled"),
+                     QStringLiteral("obex")},
+                    8000, QStringLiteral("Install systemd (it is "
+                                         "in the base system) to "
+                                         "read service state."),
+                    [this, readHotspotClients, activeWord](
+                        const CmdResult& r3) {
+                const auto st = GlassBluetoothSharing::parse(
+                    activeWord, r3.out.trimmed());
+                m_bluetoothSharingKnown = st.known;
+                m_bluetoothSharingRunning = st.running;
+                m_bluetoothSharingBootEnabled = st.bootEnabled;
+                m_bluetoothSharing = st.on();
                 // File/media sharing: unit existence is part of
                 // the read — a missing Samba/Rygel unit is
                 // known=false, never a guessed off.
@@ -5375,6 +5461,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         readHotspotClients();
                     });
                 });
+                    });
             });
         });
     };
@@ -5384,16 +5471,27 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             8000, QStringLiteral("Install systemd (it is in the base "
                                  "system) to read service state."),
             [this, readSharing](const CmdResult& r) {
-            // is-active exits non-zero for inactive: the word on
-            // stdout is the state either way.
-            const QString state = r.out.trimmed();
-            m_sshKnown = state == QStringLiteral("active")
-                || state == QStringLiteral("inactive")
-                || state == QStringLiteral("failed")
-                || state == QStringLiteral("activating")
-                || state == QStringLiteral("deactivating");
-            m_sshActive = state == QStringLiteral("active");
-            readSharing();
+            // batch1080: is-active alone hid boot enablement --
+            // an enabled-but-stopped sshd read OFF yet returned
+            // after reboot. Read is-enabled too; the toggle is
+            // ON if sshd is running now OR enabled at boot.
+            const QString activeWord = r.out.trimmed();
+            run(QStringLiteral("systemctl"),
+                {QStringLiteral("is-enabled"),
+                 QStringLiteral("sshd")},
+                8000, QStringLiteral("Install systemd (it is in "
+                                     "the base system) to read "
+                                     "service state."),
+                [this, readSharing, activeWord](
+                    const CmdResult& r2) {
+                const auto st = GlassRemoteLogin::parse(
+                    activeWord, r2.out.trimmed());
+                m_sshKnown = st.known;
+                m_sshRunning = st.running;
+                m_sshBootEnabled = st.bootEnabled;
+                m_sshActive = st.on();
+                readSharing();
+            });
         });
     };
     // Profile properties, one -g read each (order-safe).
@@ -5483,6 +5581,8 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         ? tr("Public") : v;
             } else if (pr.key == QStringLiteral("manualDns")) {
                 m_networkInfo[QStringLiteral("manualDns")] = v;
+            } else if (pr.key == QStringLiteral("manualDns6")) {
+                m_networkInfo[QStringLiteral("manualDns6")] = v;
             } else if (pr.key == QStringLiteral("hotspotMode")) {
                 if (v == QStringLiteral("ap")) {
                     m_hotspotActive = true;
@@ -5534,12 +5634,12 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     : v == QStringLiteral("bg") ? tr("2.4 GHz")
                                                 : tr("Automatic");
             } else if (pr.key == QStringLiteral("ignoreAutoDns")) {
-                // Stored as the settle label, like the pickers.
-                m_networkInfo[QStringLiteral("ignoreAutoDns")] =
-                    v == QStringLiteral("yes") ? tr("On") : tr("Off");
-                m_networkInfo[QStringLiteral("ignoreAutoDnsKnown")] =
-                    v == QStringLiteral("yes")
-                    || v == QStringLiteral("no");
+                // Raw answer; the settle label aggregates both
+                // families in finish (batch1065).
+                tmp->ignoreDns4 = v;
+            } else if (pr.key
+                       == QStringLiteral("ignoreAutoDns6")) {
+                tmp->ignoreDns6 = v;
             } else if (pr.key == QStringLiteral("ipv6Privacy")) {
                 // NMSettingIP6ConfigPrivacy; nmcli prints the
                 // number, anything unrecognised stays verbatim.
@@ -5700,6 +5800,13 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             props->append({tmp->primaryUuid,
                            QStringLiteral("ipv4.ignore-auto-dns"),
                            QStringLiteral("ignoreAutoDns"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.dns"),
+                           QStringLiteral("manualDns6"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.ignore-auto-dns"),
+                           QStringLiteral("ignoreAutoDns6"),
+                           false});
             props->append({tmp->primaryUuid,
                            QStringLiteral("ipv6.ip6-privacy"),
                            QStringLiteral("ipv6Privacy"), false});
@@ -6100,19 +6207,36 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
          QStringLiteral("WIFI,WWAN"), QStringLiteral("radio")},
         8000, kNmHint,
         [this, tmp, readConnections](const CmdResult& r) {
+        bool nmKnown = false, nmOff = false;
         if (r.ok) {
             const QStringList f =
                 splitTerse(r.out.split(QLatin1Char('\n')).first());
             if (f.size() >= 2) {
-                m_airplaneKnown = true;
-                m_airplane =
+                nmKnown = true;
+                nmOff =
                     f.at(0).trimmed() == QStringLiteral("disabled")
                     && f.at(1).trimmed() == QStringLiteral("disabled");
             }
         } else {
-            m_airplaneKnown = false;
             tmp->errors.append(r.error);
         }
+        // Security batch1110: airplane is ALL radios off, and
+        // nmcli radio covers only Wi-Fi + mobile broadband --
+        // Bluetooth is a separate radio. A powered Bluetooth
+        // adapter means airplane is off however nmcli reads;
+        // no controller / no bluez-utils means no Bluetooth
+        // radio to silence; anything else is unknown.
+        run(QStringLiteral("bluetoothctl"),
+            {QStringLiteral("show")}, 8000, kBtHint,
+            [this, tmp, readConnections, nmKnown, nmOff](
+                const CmdResult& rb) {
+            const bool btKnown = btNoRadio(rb.out, rb.err, rb.error)
+                || rb.out.contains(QStringLiteral("Powered: yes"))
+                || rb.out.contains(QStringLiteral("Powered: no"));
+            const bool btPowered =
+                rb.out.contains(QStringLiteral("Powered: yes"));
+            m_airplaneKnown = nmKnown && btKnown;
+            m_airplane = m_airplaneKnown && nmOff && !btPowered;
         // Wi-Fi device name even when disconnected (hotspot needs it).
         run(QStringLiteral("nmcli"),
             {QStringLiteral("-t"), QStringLiteral("-f"),
@@ -6131,29 +6255,64 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 }
             readConnections();
         });
+            });
     });
 }
 void SettingsBackend::setAirplaneMode(bool on) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
-    run(QStringLiteral("nmcli"),
-        {QStringLiteral("radio"), QStringLiteral("all"),
-         on ? QStringLiteral("off") : QStringLiteral("on")},
-        10000, kNmHint, [this, on](const CmdResult& r) {
-        const QString setError = r.ok ? QString() : r.error;
+    // Security batch1110: "all radios off" must include
+    // Bluetooth -- nmcli radio all covers only Wi-Fi + mobile
+    // broadband, so Bluetooth stayed powered/discoverable
+    // while the toggle settled ON clean. Turning airplane off
+    // re-enables Wi-Fi/mobile only; Bluetooth stays off (the
+    // row detail says so), never silently re-powered.
+    auto settle = [this, on](const QString& setError) {
         readNetwork([this, on, setError] {
             m_networkBusy = false;
             if (!setError.isEmpty())
                 m_networkError = setError;
-            else if (m_airplaneKnown && m_airplane != on)
+            else if (!m_airplaneKnown)
                 m_networkError = tr(
-                    "Airplane mode was turned %1, but NetworkManager "
-                    "still reports radios %2.")
+                    "Airplane mode was turned %1, but the radio "
+                    "state could not be read back.")
+                    .arg(on ? tr("on") : tr("off"));
+            else if (m_airplane != on)
+                m_networkError = tr(
+                    "Airplane mode was turned %1, but a radio "
+                    "still reports %2.")
                     .arg(on ? tr("on") : tr("off"),
                          m_airplane ? tr("off") : tr("on"));
             emit networkChanged();
             refreshWifi(false);
             refreshBluetooth();
+        });
+    };
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("radio"), QStringLiteral("all"),
+         on ? QStringLiteral("off") : QStringLiteral("on")},
+        10000, kNmHint, [this, on, settle](const CmdResult& r) {
+        if (!r.ok || !on) {
+            settle(r.ok ? QString() : r.error);
+            return;
+        }
+        run(QStringLiteral("bluetoothctl"),
+            {QStringLiteral("power"), QStringLiteral("off")},
+            10000, kBtHint, [settle](const CmdResult& rb) {
+            QString fail = btFailure(rb.ok, rb.out, rb.err,
+                                     rb.error);
+            if (btNoRadio(rb.out, rb.err, rb.error))
+                fail.clear(); // no Bluetooth radio to silence
+            else if (fail.isEmpty()
+                     && !rb.out.contains(
+                            QStringLiteral("succeeded")))
+                fail = rb.out.trimmed().isEmpty()
+                    ? tr("bluetoothctl did not confirm power off.")
+                    : rb.out.trimmed();
+            settle(fail.isEmpty() ? QString()
+                   : tr("Wi-Fi and mobile broadband are off, "
+                        "but Bluetooth could not be turned "
+                        "off: %1").arg(fail));
         });
     });
 }
@@ -6507,17 +6666,23 @@ void SettingsBackend::setHotspotBand(const QString& label) {
 void SettingsBackend::setSshActive(bool on) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
-    run(QStringLiteral("systemctl"),
-        {on ? QStringLiteral("start") : QStringLiteral("stop"),
-         QStringLiteral("sshd")},
-        30000,
-        QStringLiteral("Install openssh (it is in the Vision "
-                       "package list) for remote login."),
+    // batch1080: enable/disable --now via pkexec (same shape
+    // as file sharing / remote management), never bare
+    // start/stop -- runtime-only left boot enablement in
+    // place, so OFF resurrected after reboot and ON vanished.
+    run(QStringLiteral("pkexec"),
+        GlassRemoteLogin::pkexecArgs(on),
+        120000,
+        tr("Install polkit (it is in the Vision package list) "
+           "so Settings can ask for administrator approval, "
+           "and openssh for remote login."),
         [this, on](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
         readNetwork([this, on, setError] {
             m_networkBusy = false;
-            if (m_sshKnown && m_sshActive == on) {
+            const GlassRemoteLogin::State st{
+                m_sshKnown, m_sshRunning, m_sshBootEnabled};
+            if (GlassRemoteLogin::settled(st, on)) {
                 if (!setError.isEmpty()) m_networkError.clear();
             } else if (!setError.isEmpty()) {
                 m_networkError = setError;
@@ -6526,9 +6691,15 @@ void SettingsBackend::setSshActive(bool on) {
                     "Remote login was turned %1, but sshd still "
                     "reports %2.")
                     .arg(on ? tr("on") : tr("off"),
-                         m_sshKnown ? (m_sshActive ? tr("active")
-                                                   : tr("inactive"))
-                                    : tr("unknown"));
+                         m_sshKnown
+                             ? tr("%1 now, %2 at boot")
+                                   .arg(m_sshRunning
+                                            ? tr("running")
+                                            : tr("stopped"),
+                                        m_sshBootEnabled
+                                            ? tr("enabled")
+                                            : tr("disabled"))
+                             : tr("unknown"));
             }
             emit networkChanged();
         });
@@ -6677,11 +6848,47 @@ void SettingsBackend::setLlmnr(bool on) {
     setResolvedToggle(QStringLiteral("llmnr"), on, tr("LLMNR"));
 }
 void SettingsBackend::setIgnoreAutoDns(bool on) {
-    setPrimaryProfileField(
-        QStringLiteral("ipv4.ignore-auto-dns"),
-        on ? QStringLiteral("yes") : QStringLiteral("no"),
-        QStringLiteral("ignoreAutoDns"),
-        on ? tr("On") : tr("Off"), tr("Ignore automatic DNS"));
+    // Both families (batch1065): IPv4-only left the
+    // router-advertised IPv6 resolvers in use beside the
+    // manual servers, against this row's own wording.
+    const QString uuid = m_networkInfo
+        .value(QStringLiteral("primaryUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection — %1 is set on the "
+                       "joined network's profile.")
+                        .arg(tr("Ignore automatic DNS")));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    const QString value = on ? QStringLiteral("yes")
+                             : QStringLiteral("no");
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"),
+         QStringLiteral("modify"), QStringLiteral("uuid"), uuid,
+         QStringLiteral("ipv4.ignore-auto-dns"), value,
+         QStringLiteral("ipv6.ignore-auto-dns"), value},
+        15000, kNmHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            const QString label = on ? tr("On") : tr("Off");
+            const QString got = m_networkInfo
+                .value(QStringLiteral("ignoreAutoDns"))
+                .toString();
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (got != label)
+                m_networkError = tr(
+                    "%1 was set to %2, but NetworkManager still "
+                    "reports %3.")
+                    .arg(tr("Ignore automatic DNS"), label,
+                         got.isEmpty() ? tr("unknown") : got);
+            emit networkChanged();
+        });
+    });
 }
 void SettingsBackend::setIpv6Privacy(const QString& label) {
     const QString value = label == tr("Default")
@@ -7063,10 +7270,12 @@ void SettingsBackend::setCupsUserCancelAny(bool on) {
 void SettingsBackend::setBluetoothSharing(bool on) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    // batch1085: --user enable/disable --now (same shape as
+    // media sharing), never bare start/stop -- runtime-only
+    // left sign-in enablement in place, so OFF resurrected
+    // at next sign-in and ON vanished.
     run(QStringLiteral("systemctl"),
-        {QStringLiteral("--user"),
-         on ? QStringLiteral("start") : QStringLiteral("stop"),
-         QStringLiteral("obex")},
+        GlassBluetoothSharing::systemctlArgs(on),
         20000,
         QStringLiteral("Install bluez (it is in the Vision package "
                        "list) for Bluetooth file receiving."),
@@ -7074,16 +7283,24 @@ void SettingsBackend::setBluetoothSharing(bool on) {
         const QString setError = r.ok ? QString() : r.error;
         readNetwork([this, on, setError] {
             m_networkBusy = false;
+            const GlassBluetoothSharing::State st{
+                m_bluetoothSharingKnown,
+                m_bluetoothSharingRunning,
+                m_bluetoothSharingBootEnabled};
             if (!setError.isEmpty()) m_networkError = setError;
-            else if (!m_bluetoothSharingKnown
-                     || m_bluetoothSharing != on)
+            else if (!GlassBluetoothSharing::settled(st, on))
                 m_networkError = tr(
                     "Bluetooth sharing was turned %1, but the "
                     "obex service still reports %2.")
                     .arg(on ? tr("on") : tr("off"),
                          m_bluetoothSharingKnown
-                             ? (m_bluetoothSharing ? tr("active")
-                                                   : tr("inactive"))
+                             ? tr("%1 now, %2 at sign-in")
+                                   .arg(m_bluetoothSharingRunning
+                                            ? tr("running")
+                                            : tr("stopped"),
+                                        m_bluetoothSharingBootEnabled
+                                            ? tr("enabled")
+                                            : tr("disabled"))
                              : tr("unknown"));
             emit networkChanged();
         });
@@ -7686,33 +7903,60 @@ void SettingsBackend::setDnsServers(const QString& csv) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
     const bool manual = !servers.isEmpty();
+    // Both families (batch1065, dnsplan.h): servers split
+    // by family, auto DNS ignored on both while manual --
+    // otherwise IPv6 network resolvers stay in use beside
+    // the manual ones.
+    const GlassDns::Plan plan = GlassDns::manualPlan(servers);
     run(QStringLiteral("nmcli"),
         {QStringLiteral("connection"), QStringLiteral("modify"),
          QStringLiteral("uuid"), uuid,
-         QStringLiteral("ipv4.dns"), servers.join(QLatin1Char(',')),
+         QStringLiteral("ipv4.dns"), plan.ipv4,
          QStringLiteral("ipv4.ignore-auto-dns"),
-         manual ? QStringLiteral("yes") : QStringLiteral("no")},
+         plan.ignore4 ? QStringLiteral("yes")
+                      : QStringLiteral("no"),
+         QStringLiteral("ipv6.dns"), plan.ipv6,
+         QStringLiteral("ipv6.ignore-auto-dns"),
+         plan.ignore6 ? QStringLiteral("yes")
+                      : QStringLiteral("no")},
         15000, kNmHint,
-        [this, device, servers, manual](const CmdResult& r) {
+        [this, device, servers, manual, plan](
+            const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
-        auto settle = [this, servers, manual, setError](
+        auto settle = [this, servers, manual, plan, setError](
                           const QString& reapplyError) {
-            readNetwork([this, servers, manual, setError,
+            readNetwork([this, servers, manual, plan, setError,
                          reapplyError] {
                 m_networkBusy = false;
                 const QString got = m_networkInfo.value(
                     QStringLiteral("manualDns")).toString();
+                const QString got6 = m_networkInfo.value(
+                    QStringLiteral("manualDns6")).toString();
+                const QString first4 =
+                    plan.ipv4.section(QLatin1Char(','), 0, 0);
+                const QString first6 =
+                    plan.ipv6.section(QLatin1Char(','), 0, 0);
                 if (!setError.isEmpty())
                     m_networkError = setError;
-                else if (manual && !got.contains(servers.first()))
+                else if (manual
+                         && ((!first4.isEmpty()
+                              && !got.contains(first4))
+                             || (!first6.isEmpty()
+                                 && !got6.contains(first6))))
                     m_networkError = tr("Manual DNS was set to "
                         "%1, but NetworkManager still reports %2.")
                         .arg(servers.join(QStringLiteral(", ")),
-                             got.isEmpty() ? tr("automatic") : got);
-                else if (!manual && !got.isEmpty())
+                             (got + QStringLiteral(" ") + got6)
+                                     .trimmed().isEmpty()
+                                 ? tr("automatic")
+                                 : (got + QStringLiteral(" ")
+                                    + got6).trimmed());
+                else if (!manual
+                         && (!got.isEmpty() || !got6.isEmpty()))
                     m_networkError = tr("Manual DNS was cleared, "
                         "but NetworkManager still reports %1.")
-                        .arg(got);
+                        .arg((got + QStringLiteral(" ") + got6)
+                                 .trimmed());
                 else if (!reapplyError.isEmpty())
                     m_networkError = tr("Saved on the profile; "
                         "applying it now failed (%1) — it takes "
@@ -8042,6 +8286,77 @@ using InputDevice =
 static QVector<InputDevice> inputDevices() {
     return GlassSettingsProcInput::settingsInputDevices();
 }
+// Automatic login, as SDDM resolves it (security batch1100):
+// sddm.conf first, then sddm.conf.d/*.conf in name order,
+// later files winning; an explicit empty User= clears an
+// earlier one. Settings used to read only its own
+// 99-vision-autologin.conf and sddm.conf, so the shipped
+// live glass.conf (User=glass, lexically after 99-*) was
+// invisible -- the row read Off while SDDM autologinned
+// glass, Off settled clean after removing only the absent
+// 99-* file, and Current user wrote a 99-* file glass.conf
+// still overrode. Settings' drop-in is therefore
+// zz-vision-autologin.conf (sorts after glass.conf; the
+// legacy 99-* name is migrated away on write), the read is
+// the effective user across every file, and the winning
+// file is reported so a refusal can name it instead of
+// claiming Off over a file Settings does not own.
+struct AutoLoginState {
+    QString user;
+    QString source; // file that set user, "" when off
+};
+static QString autoLoginDropInPath() {
+    return etcRootDir() + QStringLiteral(
+        "/sddm.conf.d/zz-vision-autologin.conf");
+}
+static QString autoLoginLegacyPath() {
+    return etcRootDir() + QStringLiteral(
+        "/sddm.conf.d/99-vision-autologin.conf");
+}
+static AutoLoginState effectiveAutoLogin() {
+    AutoLoginState state;
+    QStringList files{etcRootDir()
+                      + QStringLiteral("/sddm.conf")};
+    QDir dropins(etcRootDir()
+                 + QStringLiteral("/sddm.conf.d"));
+    for (const QString& name : dropins.entryList(
+             {QStringLiteral("*.conf")},
+             QDir::Files, QDir::Name))
+        files.append(dropins.filePath(name));
+    for (const QString& path : files) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        QString section;
+        for (const QString& raw :
+             QString::fromUtf8(f.readAll())
+                 .split(QLatin1Char('\n'))) {
+            const QString line = raw.trimmed();
+            if (line.isEmpty()
+                || line.startsWith(QLatin1Char('#'))
+                || line.startsWith(QLatin1Char(';')))
+                continue;
+            if (line.startsWith(QLatin1Char('['))
+                && line.endsWith(QLatin1Char(']'))) {
+                section = line.mid(1, line.size() - 2)
+                              .trimmed();
+                continue;
+            }
+            if (section != QStringLiteral("Autologin"))
+                continue;
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq <= 0
+                || line.left(eq).trimmed()
+                       != QStringLiteral("User"))
+                continue;
+            const QString value =
+                line.mid(eq + 1).trimmed();
+            state.user = value;
+            state.source = value.isEmpty() ? QString()
+                                           : path;
+        }
+    }
+    return state;
+}
 void SettingsBackend::refreshWired() {
     if (m_wiredBusy) return;
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
@@ -8195,19 +8510,12 @@ void SettingsBackend::readWired(std::function<void()> done) {
             QStringLiteral("DimDisplayIdleTimeoutSec"),
             QStringLiteral("-1")).toInt() > 0;
     }
-    // Auto-login (SDDM [Autologin] User; our drop-in wins over
-    // sddm.conf) and idle logout (logind IdleAction/IdleActionSec;
-    // drop-ins override logind.conf, later names win).
+    // Auto-login (effective SDDM [Autologin] User across
+    // sddm.conf + every drop-in, batch1100 above) and idle
+    // logout (logind IdleAction/IdleActionSec; drop-ins
+    // override logind.conf, later names win).
     {
-        QString user = iniGet(
-            QStringLiteral("/etc/sddm.conf.d/"
-                           "99-vision-autologin.conf"),
-            QStringLiteral("Autologin"), QStringLiteral("User"),
-            QString());
-        if (user.isEmpty())
-            user = iniGet(QStringLiteral("/etc/sddm.conf"),
-                          QStringLiteral("Autologin"),
-                          QStringLiteral("User"), QString());
+        const QString user = effectiveAutoLogin().user;
         m_autoLogin = user.isEmpty() ? tr("Off")
             : user == userName() ? tr("Current user") : user;
         QString action = iniGet(
@@ -9582,16 +9890,28 @@ void SettingsBackend::setAutoLogin(const QString& label) {
         return;
     }
     if (m_wiredBusy) return;
-    const QString path = QStringLiteral(
-        "/etc/sddm.conf.d/99-vision-autologin.conf");
+    // Batch1100: Settings owns zz-vision-autologin.conf
+    // (sorts after the shipped glass.conf) plus the legacy
+    // 99-* name it used to write; both are removed on Off
+    // and the legacy name is migrated away on On. Files
+    // Settings does not own (glass.conf, sddm.conf, admin
+    // drop-ins) are never edited or deleted here -- if one
+    // still wins after the write, the settle below names
+    // it instead of claiming the requested state.
+    const QString path = autoLoginDropInPath();
+    const QString legacy = autoLoginLegacyPath();
     QStringList args;
     if (label == tr("Off")) {
-        args = {QStringLiteral("rm"), QStringLiteral("-f"), path};
+        args = {QStringLiteral("rm"), QStringLiteral("-f"),
+                path, legacy};
     } else {
         // Session = first installed glass/vision/plasma Wayland
         // session; no session file is an honest error, not a guess.
         QString session;
-        QDir sessions(QStringLiteral("/usr/share/wayland-sessions"));
+        QDir sessions(gatedTestRoot(
+            "GLASS_SETTINGS_SHARE_ROOT",
+            QStringLiteral("/usr/share"))
+            + QStringLiteral("/wayland-sessions"));
         const QStringList files = sessions.entryList(
             {QStringLiteral("*.desktop")}, QDir::Files, QDir::Name);
         for (const QString& want :
@@ -9622,9 +9942,10 @@ void SettingsBackend::setAutoLogin(const QString& label) {
                            "Relogin=false\n")
                 .arg(userName(), session);
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral("mkdir -p /etc/sddm.conf.d && "
-                           "printf %s \"$1\" > \"$2\""),
-            QStringLiteral("sh"), content, path};
+            kRootInstallFn
+                + QStringLiteral("vi \"$2\" 0644 \"$1\" "
+                                 "&& rm -f \"$3\""),
+            QStringLiteral("sh"), content, path, legacy};
     }
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
     run(QStringLiteral("pkexec"), args, 120000,
@@ -9635,11 +9956,21 @@ void SettingsBackend::setAutoLogin(const QString& label) {
         readWired([this, label, setError] {
             m_wiredBusy = false;
             if (!setError.isEmpty()) m_wiredError = setError;
-            else if (m_autoLogin != label)
-                m_wiredError = tr("Automatic login was set to "
-                    "%1, but SDDM still reports %2 (another "
-                    "config file may override it).")
-                    .arg(label, m_autoLogin);
+            else if (m_autoLogin != label) {
+                const AutoLoginState now = effectiveAutoLogin();
+                m_wiredError = now.source.isEmpty()
+                    ? tr("Automatic login was set to %1, but "
+                         "SDDM still reports %2.")
+                          .arg(label, m_autoLogin)
+                    : tr("Automatic login was set to %1, but "
+                         "%2 still signs in %3 automatically. "
+                         "Settings does not edit that file; "
+                         "remove or edit its [Autologin] "
+                         "User= line to change that.")
+                          .arg(label,
+                               QFileInfo(now.source).fileName(),
+                               now.user);
+            }
             emit wiredChanged();
         });
     });
@@ -10502,6 +10833,48 @@ void SettingsBackend::setKScreen(const QString& output, const QString& verb,
 // would start. No CLI at all = known=false + exact status text;
 // the ISO package list ships no firewall yet, so that is the
 // expected state until one is installed.
+// Stealth = do not answer ping probes, on BOTH families
+// (security batch1105): the IPv4 sysctl alone left ICMPv6
+// echo answered on every IPv6 address while the row settled
+// clean ON, and Lockdown's stealth half shared the gap. On
+// only when every present family ignores echo; a missing
+// IPv6 node means IPv6 is disabled, so IPv4 alone decides
+// and the state stays known. Persisted for both families in
+// the one drop-in Settings owns; systemd-sysctl skips the
+// IPv6 line on a v6-disabled boot.
+static QString stealthV4Path() {
+    return procRootDir()
+        + QStringLiteral("/sys/net/ipv4/icmp_echo_ignore_all");
+}
+static QString stealthV6Path() {
+    return procRootDir()
+        + QStringLiteral("/sys/net/ipv6/icmp/echo_ignore_all");
+}
+static QString stealthConfPath() {
+    return etcRootDir()
+        + QStringLiteral("/sysctl.d/99-vision-stealth.conf");
+}
+static QString stealthPersist(bool on) {
+    const QString v = on ? QStringLiteral("1")
+                         : QStringLiteral("0");
+    return QStringLiteral(
+               "net.ipv4.icmp_echo_ignore_all = %1\n"
+               "net.ipv6.icmp.echo_ignore_all = %1\n")
+        .arg(v);
+}
+static void readStealthState(bool& known, bool& on) {
+    QFile v4(stealthV4Path());
+    known = v4.open(QIODevice::ReadOnly);
+    on = known && QString::fromUtf8(v4.readAll()).trimmed()
+                      == QStringLiteral("1");
+    if (!known || !QFile::exists(stealthV6Path())) return;
+    QFile v6(stealthV6Path());
+    if (!v6.open(QIODevice::ReadOnly)) {
+        known = false; on = false; return;
+    }
+    on = on && QString::fromUtf8(v6.readAll()).trimmed()
+                   == QStringLiteral("1");
+}
 void SettingsBackend::refreshFirewall() {
     if (m_firewallBusy) return;
     m_firewallBusy = true; emit connectChanged();
@@ -10525,15 +10898,8 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
                                                     : installed;
         m_firewallKnown = !m_firewallTool.isEmpty();
         m_firewallEnabled = !tmp->activeTool.isEmpty();
-        // Stealth state is the live sysctl, whoever set it.
-        {
-            QFile f(QStringLiteral(
-                "/proc/sys/net/ipv4/icmp_echo_ignore_all"));
-            m_stealthKnown = f.open(QIODevice::ReadOnly);
-            m_stealth = m_stealthKnown
-                && QString::fromUtf8(f.readAll()).trimmed()
-                       == QStringLiteral("1");
-        }
+        // Stealth state is the live sysctls, whoever set them.
+        readStealthState(m_stealthKnown, m_stealth);
         m_firewallStatus = !m_firewallKnown
             ? tr("No firewall tool found (ufw / firewalld / nftables)")
             : m_firewallEnabled
@@ -10560,22 +10926,20 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
         m_blockAll = false;
         m_firewallZone.clear();
         if (tool == QStringLiteral("ufw")) {
+            // Batch1075: a DROP policy with ufw inactive
+            // blocks nothing; only an active ufw enforces
+            // it, so the toggle must not read ON from the
+            // config file alone.
             QFile f(QStringLiteral("/etc/default/ufw"));
             if (f.open(QIODevice::ReadOnly)) {
-                for (const QString& line :
-                     QString::fromUtf8(f.readAll())
-                         .split(QLatin1Char('\n'))) {
-                    const QString t = line.trimmed();
-                    if (!t.startsWith(QStringLiteral(
-                            "DEFAULT_INPUT_POLICY=")))
-                        continue;
-                    const QString v = t.mid(21).trimmed()
-                        .remove(QLatin1Char('"'))
-                        .remove(QLatin1Char('\'')).toUpper();
-                    m_blockAllKnown = true;
-                    m_blockAll = v == QStringLiteral("DROP")
-                        || v == QStringLiteral("REJECT");
-                }
+                bool known = false;
+                const bool policyBlocks =
+                    GlassBlockAll::ufwPolicyBlocks(
+                        QString::fromUtf8(f.readAll()), &known);
+                m_blockAllKnown = known;
+                m_blockAll = GlassBlockAll::ufwBlockAllEffective(
+                    policyBlocks,
+                    tmp->activeTool == QStringLiteral("ufw"));
             }
             finish(); return;
         }
@@ -10691,17 +11055,17 @@ void SettingsBackend::setStealthMode(bool on) {
     // one pkexec prompt for both.
     const QString value = on ? QStringLiteral("1")
                              : QStringLiteral("0");
-    const QString persist =
-        QStringLiteral("net.ipv4.icmp_echo_ignore_all = %1\n")
-            .arg(value);
     run(QStringLiteral("pkexec"),
         {QStringLiteral("sh"), QStringLiteral("-c"),
-         QStringLiteral("printf %s \"$1\" > "
-                        "/proc/sys/net/ipv4/icmp_echo_ignore_all "
-                        "&& mkdir -p /etc/sysctl.d && printf %s "
-                        "\"$2\" > /etc/sysctl.d/"
-                        "99-vision-stealth.conf"),
-         QStringLiteral("sh"), value, persist},
+         QStringLiteral(
+             "printf %s \"$1\" > \"$2\" && "
+             "{ [ ! -e \"$3\" ] || "
+             "printf %s \"$1\" > \"$3\"; } && "
+             "mkdir -p \"$(dirname \"$5\")\" && "
+             "printf %s \"$4\" > \"$5\""),
+         QStringLiteral("sh"), value, stealthV4Path(),
+         stealthV6Path(), stealthPersist(on),
+         stealthConfPath()},
         120000,
         tr("Install polkit (it is in the Vision package list) so "
            "Settings can ask for administrator approval."),
@@ -10712,8 +11076,8 @@ void SettingsBackend::setStealthMode(bool on) {
             if (!setError.isEmpty()) m_firewallError = setError;
             else if (!m_stealthKnown || m_stealth != on)
                 m_firewallError = tr("Stealth mode was turned "
-                    "%1, but icmp_echo_ignore_all still reports "
-                    "%2.")
+                    "%1, but the IPv4/IPv6 echo-ignore "
+                    "sysctls still report %2.")
                     .arg(on ? tr("on") : tr("off"),
                          m_stealthKnown
                              ? (m_stealth ? tr("on") : tr("off"))
@@ -10765,15 +11129,37 @@ void SettingsBackend::setBlockAllIncoming(bool on) {
         });
     };
     if (m_firewallTool == QStringLiteral("ufw")) {
+        // Batch1075: turning block-all on must also enable
+        // ufw and verify it is active (mirrors
+        // PersonalInputBackend::setFirewallBlockAll), or
+        // the deny policy sits in /etc/default/ufw while
+        // nothing enforces it and the toggle still settles
+        // ON. One pkexec; ufw travels as trusted argv.
+        const QString ufwExe = trustedExe(QStringLiteral("ufw"));
+        if (ufwExe.isEmpty()) {
+            m_firewallBusy = false;
+            m_firewallError = tr(
+                "ufw was not found in a trusted system "
+                "directory, so incoming connections cannot "
+                "be blocked.");
+            emit connectChanged();
+            return;
+        }
         run(QStringLiteral("pkexec"),
-            {QStringLiteral("ufw"), QStringLiteral("default"),
-             on ? QStringLiteral("deny") : QStringLiteral("allow"),
-             QStringLiteral("incoming")},
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             GlassBlockAll::ufwBlockAllScript(on),
+             QStringLiteral("sh"), ufwExe},
             120000,
             tr("Install polkit (it is in the Vision package list) "
                "so Settings can ask for administrator approval."),
-            [settle](const CmdResult& r) {
-            settle(r.ok ? QString() : r.error);
+            [this, settle](const CmdResult& r) {
+            if (!r.ok && r.out.contains(
+                    QStringLiteral("vision-ufw-inactive")))
+                settle(tr("Block-all was turned on, but ufw "
+                          "did not stay active, so incoming "
+                          "connections are not blocked."));
+            else
+                settle(r.ok ? QString() : r.error);
         });
         return;
     }
@@ -11050,6 +11436,10 @@ static QString etcRootDir() {
     return gatedTestRoot("GLASS_SETTINGS_ETC_ROOT",
                          QStringLiteral("/etc"));
 }
+static QString procRootDir() {
+    return gatedTestRoot("GLASS_SETTINGS_PROC_ROOT",
+                         QStringLiteral("/proc"));
+}
 static const QString kPkexecHint = QStringLiteral(
     "Install polkit (it is in the Vision package list) so Settings "
     "can ask for administrator approval.");
@@ -11316,41 +11706,69 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
     readTrackerBlock();
     readFirmwarePower();
     auto readRemote = [this, finish] {
+        // Security batch1115: cockpit.service is part of
+        // the state, not just cockpit.socket -- a
+        // socket-activated (or directly started) service
+        // keeps the inherited listen socket and keeps
+        // serving the web console after the socket unit
+        // stops, so socket-only read OFF while remote
+        // administration was still reachable. On = either
+        // unit active; known = both reads conclusive, or
+        // an active unit (on regardless of the other).
         readUnitState(QStringLiteral("cockpit.socket"), false,
-            [this, finish](bool known, bool active) {
-                m_remoteMgmtKnown = known;
-                m_remoteMgmt = active;
+            [this, finish](bool sockKnown, bool sockActive) {
+            readUnitState(QStringLiteral("cockpit.service"),
+                false,
+                [this, finish, sockKnown, sockActive](
+                    bool svcKnown, bool svcActive) {
+                m_remoteMgmt = sockActive || svcActive;
+                m_remoteMgmtKnown = m_remoteMgmt
+                    || (sockKnown && svcKnown);
                 finish();
             });
+        });
     };
+    // batch1090: BOTH servers are always read. The fallback
+    // used to be consulted only when the gnome unit was
+    // absent, so a wayvnc fallback left running/enabled
+    // after gnome-remote-desktop appeared read OFF while
+    // the screen stayed exposed. ON = either server runs
+    // now or returns at sign-in (screensharing.h); neither
+    // present = known stays false, never a guessed state.
     auto readScreen = [this, readRemote] {
         readUnitState(QStringLiteral("gnome-remote-desktop"),
                       true,
-            [this, readRemote](bool known, bool active) {
-                if (known) {
-                    m_screenSharingKnown = true;
-                    m_screenSharing = active;
-                    readRemote();
-                    return;
-                }
-                // Fallback server: wayvnc under a Vision unit.
-                // No binary either = known stays false (the
-                // toggle reads off and turning it on names the
-                // install fix), never a guessed state.
-                if (trustedExe(QStringLiteral("wayvnc")).isEmpty()) {
-                    m_screenSharingKnown = false;
-                    m_screenSharing = false;
-                    readRemote();
-                    return;
-                }
+            [this, readRemote](bool gKnown, bool gActive) {
+            readUnitEnabled(
+                QStringLiteral("gnome-remote-desktop"), true,
+                [this, readRemote, gKnown, gActive](
+                    bool, bool gEnabled) {
                 readUnitState(
                     QStringLiteral("glass-screen-sharing"), true,
-                    [this, readRemote](bool known2, bool active2) {
-                        m_screenSharingKnown = known2;
-                        m_screenSharing = active2;
+                    [this, readRemote, gKnown, gActive, gEnabled](
+                        bool fKnown, bool fActive) {
+                    readUnitEnabled(
+                        QStringLiteral("glass-screen-sharing"),
+                        true,
+                        [this, readRemote, gKnown, gActive,
+                         gEnabled, fKnown, fActive](
+                            bool, bool fEnabled) {
+                        const auto state =
+                            GlassScreenSharing::combine(
+                                {gKnown || gEnabled, gActive,
+                                 gEnabled},
+                                {fKnown || fEnabled, fActive,
+                                 fEnabled});
+                        m_screenSharingKnown = state.known;
+                        m_screenSharing = state.on;
+                        m_screenSharingGnomeOn = state.gnomeOn;
+                        m_screenSharingFallbackOn =
+                            state.fallbackOn;
                         readRemote();
                     });
+                });
             });
+        });
     };
     auto readBtAutoSwitch = [this, readScreen] {
         run(QStringLiteral("pactl"),
@@ -12780,16 +13198,25 @@ void SettingsBackend::setScreenSharing(bool on) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear();
     emit networkChanged();
-    auto settle = [this, on](const QString& setError) {
-        readSharingExtras([this, on, setError] {
+    // batch1090: settle against BOTH servers (screensharing.h).
+    // OFF is clean only when neither runs or returns at
+    // sign-in; ON is clean only with exactly the chosen
+    // server on, never both exposed behind one toggle.
+    auto settle = [this, on](const QString& setError,
+                             bool viaGnome) {
+        readSharingExtras([this, on, setError, viaGnome] {
             m_networkBusy = false;
+            const GlassScreenSharing::State state{
+                m_screenSharingKnown, m_screenSharing,
+                m_screenSharingGnomeOn,
+                m_screenSharingFallbackOn};
             if (!setError.isEmpty())
                 m_networkError = setError;
-            else if (!m_screenSharingKnown
-                     || m_screenSharing != on)
+            else if (!GlassScreenSharing::settleOk(
+                         state, on, viaGnome))
                 m_networkError = tr(
                     "Screen sharing was turned %1, but the "
-                    "sharing service still reports %2.")
+                    "sharing services still report %2.")
                     .arg(on ? tr("on") : tr("off"),
                          m_screenSharingKnown
                              ? (m_screenSharing ? tr("active")
@@ -12799,7 +13226,9 @@ void SettingsBackend::setScreenSharing(bool on) {
         });
     };
     // Existence first: no unit writes for a server that is not
-    // installed (same rule as Samba/Rygel sharing).
+    // installed (same rule as Samba/Rygel sharing). Both
+    // units are probed: OFF disables every server present,
+    // ON via gnome first disables a leftover fallback.
     readUnitState(QStringLiteral("gnome-remote-desktop"), true,
         [this, on, settle](bool known, bool) {
         if (known) {
@@ -12912,6 +13341,81 @@ void SettingsBackend::setScreenSharing(bool on) {
         setUserService(QStringLiteral("glass-screen-sharing"
                                       ".service"),
                        service, on, settle);
+        [this, on, settle](bool gnomeKnown, bool) {
+        readUnitState(QStringLiteral("glass-screen-sharing"),
+                      true,
+            [this, on, settle, gnomeKnown](
+                bool fallbackKnown, bool) {
+            if (!on && (gnomeKnown || fallbackKnown)) {
+                QStringList args{QStringLiteral("--user"),
+                                 QStringLiteral("disable"),
+                                 QStringLiteral("--now")};
+                if (gnomeKnown)
+                    args << QStringLiteral(
+                        "gnome-remote-desktop");
+                if (fallbackKnown)
+                        "glass-screen-sharing");
+                run(QStringLiteral("systemctl"), args, 30000,
+                    kSystemdHint2,
+                    [settle](const CmdResult& r) {
+                        settle(r.ok ? QString() : r.error,
+                               true);
+                    });
+                return;
+            if (on && gnomeKnown) {
+                auto enableGnome = [this, settle] {
+                    run(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral(
+                             "gnome-remote-desktop")},
+                        30000, kSystemdHint2,
+                        [settle](const CmdResult& r) {
+                            settle(r.ok ? QString() : r.error,
+                                   true);
+                        });
+                };
+                if (!fallbackKnown) { enableGnome(); return; }
+                run(QStringLiteral("systemctl"),
+                    {QStringLiteral("--user"),
+                     QStringLiteral("disable"),
+                     QStringLiteral("--now"),
+                     QStringLiteral("glass-screen-sharing")},
+                    30000, kSystemdHint2,
+                    [settle, enableGnome](const CmdResult& r) {
+                        if (!r.ok) { settle(r.error, true); return; }
+                        enableGnome();
+            if (!on) {
+                m_networkBusy = false;
+                m_networkError = tr(
+                    "No screen-sharing server is installed "
+                    "(gnome-remote-desktop.service and "
+                    "glass-screen-sharing.service not found), "
+                    "so there is nothing to turn off. Install "
+                    "gnome-remote-desktop or wayvnc first.");
+                emit networkChanged();
+            const QString wayvnc =
+                trustedExe(QStringLiteral("wayvnc"));
+            if (wayvnc.isEmpty()) {
+                    "(gnome-remote-desktop.service not found "
+                    "and no wayvnc binary), so there is "
+                    "nothing to turn on. Install "
+            const QString service = QStringLiteral(
+                "[Unit]\nDescription=Vision: screen sharing "
+                "(wayvnc)\nAfter=graphical-session.target\n\n"
+                "[Service]\nExecStart=%1\n"
+                "Restart=on-failure\n"
+                "RestartSec=5\n\n"
+                "[Install]\nWantedBy=default.target\n")
+                .arg(wayvnc);
+            setUserService(QStringLiteral("glass-screen-sharing"
+                                          ".service"),
+                           service, on,
+                           [settle](const QString& e) {
+                               settle(e, false);
+                           });
+        });
     });
 }
 
@@ -12919,22 +13423,39 @@ void SettingsBackend::setRemoteManagement(bool on) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear();
     emit networkChanged();
+    // Security batch1115: gate on either unit existing,
+    // and OFF stops cockpit.service as well as disabling
+    // the socket -- disabling the socket alone left a
+    // running service serving the console while the
+    // toggle settled OFF clean. One pkexec for both.
     readUnitState(QStringLiteral("cockpit.socket"), false,
-        [this, on](bool known, bool) {
-        if (!known) {
+        [this, on](bool sockKnown, bool) {
+        readUnitState(QStringLiteral("cockpit.service"), false,
+            [this, on, sockKnown](bool svcKnown, bool) {
+        if (!sockKnown && !svcKnown) {
             networkFail(tr(
-                "Cockpit is not installed (cockpit.socket not "
-                "found), so there is no remote management to "
-                "turn %1. Install cockpit first.")
+                "Cockpit is not installed (cockpit.socket and "
+                "cockpit.service not found), so there is no "
+                "remote management to turn %1. Install "
+                "cockpit first.")
                 .arg(on ? tr("on") : tr("off")));
             return;
         }
-        run(QStringLiteral("pkexec"),
-            {QStringLiteral("systemctl"),
-             on ? QStringLiteral("enable")
-                : QStringLiteral("disable"),
-             QStringLiteral("--now"),
-             QStringLiteral("cockpit.socket")},
+        const QStringList args = on
+            ? QStringList{QStringLiteral("systemctl"),
+                  QStringLiteral("enable"),
+                  QStringLiteral("--now"),
+                  QStringLiteral("cockpit.socket")}
+            : QStringList{QStringLiteral("sh"),
+                  QStringLiteral("-c"),
+                  QStringLiteral(
+                      "\"$1\" disable --now cockpit.socket; "
+                      "a=$?; \"$1\" stop cockpit.service; "
+                      "b=$?; [ \"$a\" -eq 0 ] && "
+                      "[ \"$b\" -eq 0 ]"),
+                  QStringLiteral("sh"),
+                  exeOr(QStringLiteral("systemctl"))};
+        run(QStringLiteral("pkexec"), args,
             120000, kPkexecHint,
             [this, on](const CmdResult& r) {
             const QString setError = r.ok ? QString() : r.error;
@@ -12946,7 +13467,8 @@ void SettingsBackend::setRemoteManagement(bool on) {
                          || m_remoteMgmt != on)
                     m_networkError = tr(
                         "Remote management was turned %1, but "
-                        "cockpit.socket still reports %2.")
+                        "cockpit.socket/cockpit.service still "
+                        "reports %2.")
                         .arg(on ? tr("on") : tr("off"),
                              m_remoteMgmtKnown
                                  ? (m_remoteMgmt
@@ -12956,6 +13478,7 @@ void SettingsBackend::setRemoteManagement(bool on) {
                 emit networkChanged();
             });
         });
+            });
     });
 }
 
@@ -14503,17 +15026,28 @@ void SettingsBackend::setUsbAccessories(const QString& label) {
     m_wiredBusy = true;
     m_wiredError.clear();
     emit wiredChanged();
+    // One pkexec: Deny installs the persistence rule before
+    // writing 0, Allow removes it before writing 1, so a
+    // restart can neither resurrect Deny nor lose it.
+    const bool deny = label == QStringLiteral("Deny");
     QStringList args = {QStringLiteral("sh"), QStringLiteral("-c"),
-        QStringLiteral("v=\"$1\"; shift; for p in \"$@\"; do "
-                       "echo \"$v\" > \"$p\" || exit 1; done"),
+        deny ? QStringLiteral(
+                   "mkdir -p \"$(dirname \"$2\")\" && "
+                   "printf %s \"$3\" > \"$2\" && "
+                   "v=\"$1\"; shift 3; for p in \"$@\"; do "
+                   "echo \"$v\" > \"$p\" || exit 1; done")
+             : QStringLiteral(
+                   "rm -f \"$2\" && "
+                   "v=\"$1\"; shift 3; for p in \"$@\"; do "
+                   "echo \"$v\" > \"$p\" || exit 1; done"),
         QStringLiteral("sh"),
-        label == QStringLiteral("Allow") ? QStringLiteral("1")
-                                         : QStringLiteral("0")};
+        deny ? QStringLiteral("0") : QStringLiteral("1"),
+        usbDenyRulePath(), usbDenyRuleContent()};
     args += paths;
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
-        [this, label](const CmdResult& r) {
+        [this, label, deny](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
-        readSecurityExtras([this, label, setError] {
+        readSecurityExtras([this, label, deny, setError] {
             m_wiredBusy = false;
             if (!setError.isEmpty())
                 m_wiredError = setError;
@@ -14522,6 +15056,19 @@ void SettingsBackend::setUsbAccessories(const QString& label) {
                     "Accessories were set to %1, but the USB "
                     "buses still report %2.")
                     .arg(label, m_usbAccessories);
+            else if (deny && !usbDenyRuleInstalled())
+                m_wiredError = tr(
+                    "Accessories were set to Deny, but the "
+                    "persistence rule %1 is missing, so Deny "
+                    "would not survive a restart.")
+                    .arg(usbDenyRulePath());
+            else if (!deny && usbDenyRuleInstalled())
+                m_wiredError = tr(
+                    "Accessories were set to Allow, but the "
+                    "Deny persistence rule %1 is still "
+                    "installed, so a restart would hold new "
+                    "accessories unauthorised again.")
+                    .arg(usbDenyRulePath());
             emit wiredChanged();
         });
     });
@@ -14903,16 +15450,39 @@ void SettingsBackend::readGuestSharedFolders(
          QStringLiteral("--section-name=global"), conf},
         15000,
         tr("Install samba for shared folders."),
-        [this, done](const CmdResult& r) {
-        if (r.ok) {
-            m_guestFoldersKnown = true;
-            m_guestFolders = r.out.trimmed().toLower()
-                == QStringLiteral("bad user");
-        } else {
+        [this, done, conf](const CmdResult& r) {
+        if (!r.ok) {
             m_guestFoldersKnown = false;
             m_guestFolders = false;
+            if (done) done();
+            return;
         }
-        if (done) done();
+        const bool mapped = r.out.trimmed().toLower()
+            == QStringLiteral("bad user");
+        // Batch1071: a leftover blanket `guest ok = yes` in
+        // [global] (written by older builds, or hand-added)
+        // defaults every share to guest-accessible; that is
+        // not the per-share state this toggle claims, so it
+        // must not read as cleanly on -- cycling the toggle
+        // rewrites vision-guest.conf without it.
+        run(QStringLiteral("testparm"),
+            {QStringLiteral("-s"),
+             QStringLiteral("--parameter-name=guest ok"),
+             QStringLiteral("--section-name=global"), conf},
+            15000,
+            tr("Install samba for shared folders."),
+            [this, done, mapped](const CmdResult& r2) {
+            if (r2.ok) {
+                m_guestFoldersKnown = true;
+                m_guestFolders = mapped
+                    && r2.out.trimmed().toLower()
+                        != QStringLiteral("yes");
+            } else {
+                m_guestFoldersKnown = false;
+                m_guestFolders = false;
+            }
+            if (done) done();
+        });
     });
 }
 void SettingsBackend::setGuestSharedFolders(bool on) {
@@ -14933,14 +15503,13 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
         emit usersChanged();
         return;
     }
-    const QString guestContent = QStringLiteral(
-        "# Managed by Vision Settings — guest access to\n"
-        "# shared folders. Removing this file (or its\n"
-        "# include line in smb.conf) turns guest access off.\n"
-        "[global]\n"
-        "    map to guest = Bad User\n"
-        "    guest ok = yes\n"
-        "    usershare allow guests = yes\n");
+    // Batch1071: no `guest ok` in [global] -- Samba treats a
+    // share parameter there as the default for every share,
+    // so it made authenticated-only shares (and [homes] /
+    // [printers]) guest-reachable. Per-share opt-in only;
+    // see sambaguest.h.
+    const QString guestContent =
+        GlassSambaGuest::guestConfContent();
     // Batch78: trusted absolute systemctl (absent = refusal
     // before pkexec); a running smb must actually reload --
     // the old bare-name reload with failure swallowed read
@@ -14995,8 +15564,9 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
                      || m_guestFolders != on)
                 m_usersError = tr(
                     "Guest access to shared folders was turned "
-                    "%1, but testparm still reports map to "
-                    "guest %2.")
+                    "%1, but testparm still reports guest "
+                    "access %2 (a blanket guest ok in [global] "
+                    "also counts as not settled).")
                     .arg(on ? tr("on") : tr("off"),
                          m_guestFoldersKnown
                              ? (m_guestFolders
@@ -15731,13 +16301,24 @@ void SettingsBackend::setTrackerBlock(bool on) {
 QString SettingsBackend::webContentFilter() const {
     if (!m_networkInfo.contains(QStringLiteral("manualDns")))
         return tr("Unknown");
-    const QString dns = m_networkInfo
-        .value(QStringLiteral("manualDns")).toString();
-    if (dns.contains(QStringLiteral("1.1.1.3"))
-        || dns.contains(QStringLiteral("1.0.0.3")))
-        return tr("Limit adult websites");
-    return dns.trimmed().isEmpty() ? tr("Unrestricted")
-                                   : tr("Custom DNS");
+    // Both families (batch1065, dnsplan.h): Limit only when
+    // IPv6 auto DNS is ignored too -- a legacy IPv4-only
+    // profile reads Custom until Limit is applied again.
+    const auto state = GlassDns::webContent(
+        m_networkInfo.value(QStringLiteral("manualDns"))
+            .toString(),
+        m_networkInfo.value(QStringLiteral("manualDns6"))
+            .toString(),
+        m_networkInfo.value(QStringLiteral("ignoreAutoDns4"))
+                .toString()
+            == QStringLiteral("yes"),
+        m_networkInfo.value(QStringLiteral("ignoreAutoDns6"))
+                .toString()
+            == QStringLiteral("yes"));
+    return state == GlassDns::WebContent::Limit
+        ? tr("Limit adult websites")
+        : state == GlassDns::WebContent::Unrestricted
+            ? tr("Unrestricted") : tr("Custom DNS");
 }
 void SettingsBackend::setWebContentFilter(const QString& label) {
     if (screenTimeWriteRefused(tr("Web content"))) return;
@@ -15759,13 +16340,31 @@ void SettingsBackend::setWebContentFilter(const QString& label) {
         emit wiredChanged();
         return;
     }
-    if (label == tr("Unrestricted") && now == tr("Custom DNS")) {
+    // A legacy IPv4-only family profile reads Custom
+    // (batch1065) but holds only family resolvers, so
+    // Unrestricted may still clear it; a genuinely custom
+    // manual DNS is never silently wiped.
+    if (label == tr("Unrestricted") && now == tr("Custom DNS")
+            && !GlassDns::onlyFamilyResolvers(
+                   m_networkInfo
+                       .value(QStringLiteral("manualDns"))
+                       .toString(),
+                   m_networkInfo
+                       .value(QStringLiteral("manualDns6"))
+                       .toString())) {
         wiredFail(tr("This connection has custom manual DNS "
                      "(%1), so Unrestricted will not wipe it. "
                      "Clear it in Network › DNS Servers first.")
-                      .arg(m_networkInfo
-                               .value(QStringLiteral("manualDns"))
-                               .toString()));
+                      .arg((m_networkInfo
+                                .value(QStringLiteral(
+                                    "manualDns"))
+                                .toString()
+                            + QStringLiteral(" ")
+                            + m_networkInfo
+                                  .value(QStringLiteral(
+                                      "manualDns6"))
+                                  .toString())
+                               .trimmed()));
         return;
     }
     const QString uuid = m_networkInfo
@@ -15780,9 +16379,9 @@ void SettingsBackend::setWebContentFilter(const QString& label) {
     }
     if (m_networkBusy) return;
     const bool limit = label == tr("Limit adult websites");
-    // Cloudflare for Families malware+adult resolvers.
-    const QString dns = limit
-        ? QStringLiteral("1.1.1.3,1.0.0.3") : QString();
+    // Cloudflare for Families malware+adult resolvers, both
+    // families (batch1065, dnsplan.h).
+    const GlassDns::Plan plan = GlassDns::familyPlan(limit);
     m_networkBusy = true;
     m_wiredBusy = true;
     m_wiredError.clear();
@@ -15792,9 +16391,14 @@ void SettingsBackend::setWebContentFilter(const QString& label) {
     run(QStringLiteral("nmcli"),
         {QStringLiteral("connection"), QStringLiteral("modify"),
          QStringLiteral("uuid"), uuid,
-         QStringLiteral("ipv4.dns"), dns,
+         QStringLiteral("ipv4.dns"), plan.ipv4,
          QStringLiteral("ipv4.ignore-auto-dns"),
-         limit ? QStringLiteral("yes") : QStringLiteral("no")},
+         plan.ignore4 ? QStringLiteral("yes")
+                      : QStringLiteral("no"),
+         QStringLiteral("ipv6.dns"), plan.ipv6,
+         QStringLiteral("ipv6.ignore-auto-dns"),
+         plan.ignore6 ? QStringLiteral("yes")
+                      : QStringLiteral("no")},
         15000, kNmHint,
         [this, device, label](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
@@ -16243,14 +16847,10 @@ void SettingsBackend::setAppSource(const QString& label) {
 }
 
 void SettingsBackend::readLockdownState() {
-    // Stealth half is the live sysctl, whoever set it (same read
-    // as readFirewall, so the composite never waits on it).
-    QFile f(QStringLiteral(
-        "/proc/sys/net/ipv4/icmp_echo_ignore_all"));
-    m_stealthKnown = f.open(QIODevice::ReadOnly);
-    m_stealth = m_stealthKnown
-        && QString::fromUtf8(f.readAll()).trimmed()
-               == QStringLiteral("1");
+    // Stealth half is the live sysctls, whoever set them
+    // (same read as readFirewall, so the composite never
+    // waits on it).
+    readStealthState(m_stealthKnown, m_stealth);
     const bool usbKnown = m_usbBusCount == 0
         || m_usbAccessories == tr("Allow")
         || m_usbAccessories == tr("Deny");
@@ -16270,28 +16870,39 @@ void SettingsBackend::setLockdown(bool on) {
             + QStringLiteral("/authorized_default");
         if (QFile::exists(path)) paths.append(path);
     }
-    const QString persist = QStringLiteral(
-        "net.ipv4.icmp_echo_ignore_all = %1\n")
-        .arg(on ? QStringLiteral("1") : QStringLiteral("0"));
-    const QString conf = etcRootDir()
-        + QStringLiteral("/sysctl.d/99-vision-stealth.conf");
+    const QString persist = stealthPersist(on);
+    const QString conf = stealthConfPath();
     m_wiredBusy = true;
     m_wiredError.clear();
     emit wiredChanged();
+    // Security batch1120: the USB half gets the same udev
+    // persistence rule as accessories Deny -- stealth was
+    // persisted via sysctl.d but authorized_default reset
+    // to 1 at boot, quietly dropping Lockdown's USB half.
+    // On installs the rule, off removes it (off restores
+    // USB Allow, as the row says), in the same pkexec.
     QStringList args = {QStringLiteral("sh"),
         QStringLiteral("-c"),
         QStringLiteral(
             "v=\"$1\"; s=\"$2\"; persist=\"$3\"; conf=\"$4\"; "
-            "shift 4; for p in \"$@\"; do "
+            "v4=\"$5\"; v6=\"$6\"; "
+            "rule=\"$5\"; ruletext=\"$6\"; "
+            "if [ \"$v\" = 0 ]; then "
+            "mkdir -p \"$(dirname \"$rule\")\" && "
+            "printf %s \"$ruletext\" > \"$rule\" || exit 1; "
+            "else rm -f \"$rule\" || exit 1; fi; "
+            "shift 6; for p in \"$@\"; do "
             "echo \"$v\" > \"$p\" || exit 1; done; "
-            "printf %s \"$s\" > "
-            "/proc/sys/net/ipv4/icmp_echo_ignore_all && "
+            "printf %s \"$s\" > \"$v4\" && "
+            "{ [ ! -e \"$v6\" ] || "
+            "printf %s \"$s\" > \"$v6\"; } && "
             "mkdir -p \"$(dirname \"$conf\")\" && "
             "printf %s \"$persist\" > \"$conf\""),
         QStringLiteral("sh"),
         on ? QStringLiteral("0") : QStringLiteral("1"),
         on ? QStringLiteral("1") : QStringLiteral("0"),
-        persist, conf};
+        persist, conf, stealthV4Path(), stealthV6Path()};
+        persist, conf, usbDenyRulePath(), usbDenyRuleContent()};
     args += paths;
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
         [this, on](const CmdResult& r) {
@@ -16310,6 +16921,19 @@ void SettingsBackend::setLockdown(bool on) {
                                  ? (m_lockdown ? tr("on")
                                                : tr("off"))
                                  : tr("unknown"));
+                else if (on && !usbDenyRuleInstalled())
+                    m_wiredError = tr(
+                        "Lockdown is on, but the USB "
+                        "persistence rule %1 is missing, so "
+                        "its USB half would not survive a "
+                        "restart.").arg(usbDenyRulePath());
+                else if (!on && usbDenyRuleInstalled())
+                    m_wiredError = tr(
+                        "Lockdown is off, but the USB Deny "
+                        "persistence rule %1 is still "
+                        "installed, so a restart would hold "
+                        "new accessories unauthorised again.")
+                        .arg(usbDenyRulePath());
                 else if (!btError.isEmpty())
                     m_wiredError = tr(
                         "Lockdown is on, but Bluetooth "
@@ -17125,6 +17749,14 @@ void SettingsBackend::setAskToBuy(bool on) {
             "        action.id ==\n"
             "        \"org.freedesktop.packagekit."
             "package-install-untrusted\" ||\n"
+            // Batch1095: system Flatpak installs ask too;
+            // Store's --user lane never reaches polkit and
+            // is gated in Store itself (installgate.h).
+            "        action.id ==\n"
+            "        \"org.freedesktop.Flatpak.app-install\" ||\n"
+            "        action.id ==\n"
+            "        \"org.freedesktop.Flatpak."
+            "runtime-install\" ||\n"
             "        (action.id ==\n"
             "         \"org.freedesktop.policykit.exec\" &&\n"
             "         action.lookup(\"program\") ==\n"

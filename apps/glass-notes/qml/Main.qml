@@ -3218,7 +3218,7 @@ GlassWindow {
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel"); enabled: !win.pwBusy
-                              onClicked: passwordSheet.close() }
+                              onClicked: passwordSheet.cancel() }
                 GlassButton { primary: true; enabled: !win.pwBusy
                     label: win.pwBusy ? qsTr("Working…")
                          : win.pwMode === "set" ? qsTr("Lock Note")

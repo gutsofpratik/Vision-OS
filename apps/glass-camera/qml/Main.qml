@@ -352,202 +352,19 @@ GlassWindow {
         }
     }
 
-    // Segmented for the always-dark stage: GlassSegmented's
-    // light track/labels vanish on the black capsule (timer
-    // 3s/10s and Video were invisible). White selected pill,
-    // white unselected labels, one ink rule. batch842
-    // (Testing batch839 F1-F8): same grammar as GlassSegmented
-    // -- one Tab stop, arrows/Home/End, focus ring, AT press,
-    // whole-track hover/drag-scrub, springing equal-width pill,
-    // solidGlass/glassAlpha aware, legible disabled, eliding
-    // labels, same-value guard.
-    component DarkSeg: Rectangle {
-        id: dseg
-        property var options: []
+    // Always-dark stage segmented is GlassSegmented with
+    // appearanceDark (batch1107 F9) -- no local clone.
+    component FormatChip: Rectangle {
+        id: chip
         property string label: ""
-        property string value: ""
-        property string toolTip: ""
-        HoverHandler { id: dsegHover }
-        GlassTooltip { text: dseg.toolTip
-                       shown: dsegHover.hovered }
-        Accessible.role: Accessible.Grouping
-        Accessible.name: label
-        signal changed(string value)
-        readonly property int _index: {
-            for (var i = 0; i < dseg.options.length; i++)
-                if (dseg.options[i].value === dseg.value) return i
-            return -1
-        }
-        property real _cellW: 64
-        property int _hoverIndex: -1
-        property int _dragIndex: -1
-        function _syncCellW() {
-            var w = 44
-            for (var i = 0; i < dsegRepeater.count; i++) {
-                var it = dsegRepeater.itemAt(i)
-                if (it) w = Math.max(w, it.implicitCellW)
-            }
-            dseg._cellW = Math.min(120, w)
-        }
-        function _select(index) {
-            if (!dseg.enabled || index < 0
-                    || index >= dseg.options.length) return
-            var v = dseg.options[index].value
-            if (v === dseg.value) return
-            dseg.changed(v)
-        }
-        function _step(dir) {
-            if (dseg.options.length === 0) return
-            if (dseg._index < 0)
-                dseg._select(dir > 0 ? 0 : dseg.options.length - 1)
-            else
-                dseg._select(Math.max(0, Math.min(
-                    dseg.options.length - 1, dseg._index + dir)))
-        }
-        function _indexAt(mx) {
-            if (dseg._cellW <= 0) return -1
-            var idx = Math.floor((mx - 4) / dseg._cellW)
-            return idx >= 0 && idx < dseg.options.length ? idx : -1
-        }
-        onOptionsChanged: Qt.callLater(dseg._syncCellW)
-        Component.onCompleted: Qt.callLater(dseg._syncCellW)
-        width: Math.max(8, dseg.options.length * dseg._cellW + 8)
-        height: 32; radius: 16
-        implicitWidth: width; implicitHeight: 32
-        // batch912 whole-surface: track/pill/label follow Theme
-        // (842 grammar kept); capsule slab is light in light mode.
-        color: Theme.dark
-               ? (Theme.solidGlass ? Qt.rgba(1, 1, 1, 0.22)
-                  : Qt.rgba(1, 1, 1, 0.08 + Theme.glassAlpha * 0.12))
-               : (Theme.solidGlass ? Qt.rgba(0, 0, 0, 0.10)
-                  : Qt.rgba(0, 0, 0, 0.04 + Theme.glassAlpha * 0.06))
-        border.color: Theme.increaseContrast
-                      ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.65)
-                                    : Qt.rgba(0, 0, 0, 0.45))
-                      : Theme.hairline
-        border.width: 1
-        activeFocusOnTab: dseg.enabled && dseg.options.length > 0
-        onActiveFocusChanged: if (dseg.activeFocus)
-                                  Theme.noteFocusArrival()
-        Keys.onPressed: event => {
-            Theme.noteKeyboard()
-            if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
-                dseg._step(-1)
-            else if (event.key === Qt.Key_Right
-                     || event.key === Qt.Key_Down)
-                dseg._step(1)
-            else if (event.key === Qt.Key_Home)
-                dseg._select(0)
-            else if (event.key === Qt.Key_End)
-                dseg._select(dseg.options.length - 1)
-            else
-                return
-            event.accepted = true
-        }
-        Rectangle { // selected pill, springs between equal cells
-            visible: dseg._index >= 0
-            x: 4 + Math.max(0, dseg._index) * dseg._cellW
-            width: dseg._cellW; height: 26; radius: 13
-            anchors.verticalCenter: parent.verticalCenter
-            color: dseg.enabled ? (Theme.dark ? "white" : "#1c1c20")
-                   : Theme.dark ? Qt.rgba(1, 1, 1, 0.55)
-                                : Qt.rgba(0, 0, 0, 0.35)
-            Behavior on x { NumberAnimation {
-                duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            Behavior on width { NumberAnimation {
-                duration: Theme.springMs; easing.type: Easing.OutCubic } }
-        }
-        Row { id: dsegRow; anchors.centerIn: parent; spacing: 0
-            Repeater { id: dsegRepeater; model: dseg.options
-                onItemAdded: Qt.callLater(dseg._syncCellW)
-                delegate: Rectangle { required property var modelData
-                    required property int index
-                    readonly property bool sel:
-                        dseg.value === modelData.value
-                    // DemiBold metrics always: selection weight
-                    // never resizes the cell (batch839 F5).
-                    readonly property real implicitCellW:
-                        dsegMetrics.width + 24
-                    TextMetrics { id: dsegMetrics
-                        text: modelData.label
-                        font.family: Theme.font
-                        font.pixelSize: Theme.callout
-                        font.weight: Font.DemiBold }
-                    width: dseg._cellW; height: 26; radius: 13
-                    color: !sel && dseg.enabled
-                           && dseg._dragIndex === index
-                           ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.28)
-                                         : Qt.rgba(0, 0, 0, 0.14))
-                           : !sel && dseg.enabled
-                             && dseg._hoverIndex === index
-                             ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.18)
-                                           : Qt.rgba(0, 0, 0, 0.08))
-                             : "transparent"
-                    Behavior on color { ColorAnimation {
-                        duration: Theme.hoverMs } }
-                    Rectangle { // hairline separator (mac grammar)
-                        width: 1; height: 14
-                        anchors.left: parent.left
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.dark ? Qt.rgba(1, 1, 1, 0.28)
-                                          : Qt.rgba(0, 0, 0, 0.18)
-                        visible: index > 0 && !sel
-                                 && dseg._index !== index - 1 }
-                    Text { id: dsegLabel; anchors.centerIn: parent
-                           textFormat: Text.PlainText
-                           width: Math.max(0, parent.width - 16)
-                           horizontalAlignment: Text.AlignHCenter
-                           elide: Text.ElideRight
-                           text: modelData.label
-                           color: sel ? (dseg.enabled
-                                         ? (Theme.dark ? "#1c1c20" : "white")
-                                         : Theme.dark ? "#3a3a40" : "#d8d8de")
-                                  : dseg.enabled ? Theme.text
-                                                 : Theme.disabledText
-                           font.family: Theme.font
-                           font.pixelSize: Theme.callout
-                           font.weight: sel ? Font.DemiBold
-                                            : Font.Normal }
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.name: modelData.label
-                    Accessible.checked: sel
-                    Accessible.focusable: true
-                    Accessible.checkable: true
-                    Accessible.onPressAction: dseg._select(index) } } }
-        Rectangle { // focus ring, GlassSegmented grammar
-            anchors.fill: parent; anchors.margins: -3
-            visible: dseg.activeFocus && dseg.enabled
-                     && Theme.keyboardNavigation
-            radius: 19; color: "transparent"
-            border.width: 2; border.color: Theme.focusRing
-        }
-        MouseArea { // whole track: gaps/padding/border included
-            anchors.fill: parent
-            enabled: dseg.enabled
-            hoverEnabled: dseg.enabled
-            preventStealing: true
-            onEntered: dseg._hoverIndex = dseg._indexAt(mouseX)
-            onExited: { dseg._hoverIndex = -1; dseg._dragIndex = -1 }
-            onPressed: mouse => {
-                Theme.noteMouseFocus()
-                dseg.forceActiveFocus()
-                dseg._dragIndex = dseg._indexAt(mouse.x)
-                dseg._hoverIndex = dseg._dragIndex
-            }
-            onPositionChanged: mouse => {
-                var idx = dseg._indexAt(mouse.x)
-                dseg._hoverIndex = idx
-                if (pressed) dseg._dragIndex = idx
-            }
-            onReleased: mouse => {
-                var inside = mouse.x >= 0 && mouse.x <= dseg.width
-                             && mouse.y >= 0 && mouse.y <= dseg.height
-                var idx = dseg._dragIndex
-                dseg._dragIndex = -1
-                if (inside) dseg._select(idx)
-            }
-            onCanceled: dseg._dragIndex = -1
-        }
+        property bool good: false
+        width: chipText.implicitWidth + 20; height: 24; radius: 12
+        color: chip.good ? Qt.rgba(0.2, 0.75, 0.4, 0.20)
+                         : Qt.rgba(1, 1, 1, 0.10)
+        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
+        Text { id: chipText; anchors.centerIn: parent; text: chip.label
+               color: "white"; font.family: Theme.monoFont
+               font.pixelSize: Theme.subhead }
     }
 
     Text { width: 1; height: 1; opacity: 0; font.family: Theme.font
@@ -1098,14 +915,7 @@ GlassWindow {
                             enabled: Camera.recentPhotos.length > 0
                             onClicked: { lastThumb.forceActiveFocus()
                                          win.viewing = Camera.recentPhotos[0] } } }
-            Text { text: qsTr("Timer"); color: Theme.text
-                   font.family: Theme.font
-                   font.pixelSize: Theme.footnote
-                   visible: timerSeg.visible
-                   anchors.horizontalCenter: timerSeg.horizontalCenter
-                   anchors.bottom: timerSeg.top
-                   anchors.bottomMargin: 1 }
-            DarkSeg {
+            GlassSegmented { appearanceDark: true; equalWidths: false
                 id: timerSeg
                 visible: controlCapsule.width >= 500
                 enabled: win.canCapture && !Camera.recording
@@ -1119,8 +929,6 @@ GlassWindow {
                 value: String(win.timerSeconds)
                 onChanged: function(v) {
                     win.timerSeconds = parseInt(v)
-                    timerSeg.value = Qt.binding(
-                        function() { return String(win.timerSeconds) })
                 }
             }
             // shutter, dead-centre of the capsule
@@ -1238,10 +1046,13 @@ GlassWindow {
                                       easing.type: Easing.OutCubic } }
                 width: modePillSeg.implicitWidth + 12; height: 36; radius: 18
                 z: 10
-        DarkSeg { id: modePillSeg; anchors.centerIn: parent
+                color: Qt.rgba(0.08, 0.08, 0.11,
+                               Theme.reduceTransparency ? 1 : 0.74)
+                border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
+        GlassSegmented { appearanceDark: true; equalWidths: false
                          label: qsTr("Mode")
-                         toolTip: qsTr("Mode (V)")
-                         enabled: win.canCapture && !Camera.recording
+                         id: modePillSeg; anchors.centerIn: parent
+                         enabled: win.canCapture
                          options: [{ label: qsTr("Photo"), value: "photo" },
                                    { label: qsTr("Video"), value: "video" }]
                          value: win.mode
@@ -1389,11 +1200,8 @@ GlassWindow {
                         onChanged: function(v) {
                             win.setMode(v)
                             // setMode refuses to leave Video while
-                            // recording; the segmented already
-                            // committed its own value, so rebind or
-                            // it shows Photo over a live recording.
-                            modeSeg.value = Qt.binding(
-                                function() { return win.mode })
+                            // recording; emit-only commit keeps the
+                            // pill on win.mode (batch1107 F1).
                         } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror applies to photos only, and an effect can be exported onto a recording from the viewer. Press V to switch mode, P to pause or resume a recording. Shortcuts: G grid, T timer, B burst, Shift+B burst interval, E effect, V mode, I settings, Space shutter.")
@@ -1417,9 +1225,6 @@ GlassWindow {
                             value: Camera.recordingQuality
                             onChanged: function(v) {
                                 Camera.setRecordingQuality(v)
-                                qualitySeg.value = Qt.binding(
-                                    function() {
-                                        return Camera.recordingQuality })
                             } } }
                     Text {
                         textFormat: Text.PlainText
@@ -1448,9 +1253,6 @@ GlassWindow {
                             value: Camera.recordingFormat
                             onChanged: function(v) {
                                 Camera.setRecordingFormat(v)
-                                formatSeg.value = Qt.binding(
-                                    function() {
-                                        return Camera.recordingFormat })
                             } } }
                     Text {
                         textFormat: Text.PlainText
@@ -1947,7 +1749,9 @@ GlassWindow {
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.setTrimEnd() }
-                GlassSegmented { id: trimModeSeg; equalWidths: false
+                GlassSegmented {
+                    label: qsTr("Trim mode")
+id: trimModeSeg; equalWidths: false
                     anchors.verticalCenter: parent.verticalCenter
                     options: [{ label: qsTr("Lossless"),
                                 value: "copy" },
@@ -2008,7 +1812,9 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
-                GlassSegmented { id: videoEffectSeg
+                GlassSegmented {
+                    label: qsTr("Effect")
+id: videoEffectSeg
                     equalWidths: false
                     anchors.verticalCenter: parent.verticalCenter
                     options: [{ label: qsTr("Mono"),

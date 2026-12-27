@@ -179,9 +179,18 @@ printf '#!/bin/sh\nexit 0\n' > "$work/bin/nft"
 # batch78: guest shared folders settle re-reads testparm.
 cat > "$work/bin/testparm" <<EOF
 #!/bin/sh
-if [ -f "$work/etc/samba/vision-guest.conf" ] && \
-   grep -q 'vision-guest.conf' "$work/etc/samba/smb.conf" \
-   2>/dev/null; then echo 'Bad User'; else echo 'Never'; fi
+# batch1071: guest-ok read-back too -- Yes only if the
+# generated include blankets [global] with guest ok.
+case "\$*" in
+  *"guest ok"*)
+    if grep -q 'guest ok = yes' \
+        "$work/etc/samba/vision-guest.conf" 2>/dev/null;
+    then echo 'Yes'; else echo 'No'; fi ;;
+  *)
+    if [ -f "$work/etc/samba/vision-guest.conf" ] && \
+       grep -q 'vision-guest.conf' "$work/etc/samba/smb.conf" \
+       2>/dev/null; then echo 'Bad User'; else echo 'Never'; fi ;;
+esac
 exit 0
 EOF
 # batch86: video-battery on requires trusted powerprofilesctl.

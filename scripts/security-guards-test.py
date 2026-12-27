@@ -3993,7 +3993,9 @@ _tog118 = read("apps/glass-ui/qml/GlassToggle.qml")
 check("D191 toggle disabled knob/shadow fade, no snap",
       _tog118.count("Theme.reduceMotionColorMs : Theme.fadeMs") >= 3
       and "Behavior on opacity" in _tog118
-      and "color: toggle.enabled ? \"white\" : Theme.disabledCapsule"
+      # batch1092 F7: readable disabled knob token replaces
+      # disabledCapsule (~1.1:1, position invisible); fade kept.
+      and "color: toggle.enabled ? \"white\" : Theme.toggleDisabledKnob"
           in _tog118)
 
 # --- D192 GlassButton press grammar (frontend119, testing120):
@@ -5249,8 +5251,8 @@ check("D389 os-release single/double quoting parsed, ID match honest",
 # order vs READY pile D194-D303 claims, never force.
 _perm548 = read("apps/glass-store/src/permedit.h")
 check("D390 store permedit home/host tracked separately",
-      "bool homeState = false, hostState = false" in _perm548
-      and "return homeState || hostState" in _perm548
+      "bool homeState = false, tildeState = false" in _perm548
+      and "|| homeSlashState || hostState" in _perm548
       and "if (!isToggleKey(key)) return false" in _perm548
       and "batch548" in read("apps/glass-store/tests/permedit_test.cpp"))
 
@@ -12480,6 +12482,665 @@ check("D774 shell Search honours Contacts/Calendars masters",
       and "batch1050" in _sys1050
       and "batch1050" in read(
           "shell/tests/search-privacy-master-test.cpp"))
+
+
+# --- D775 GlassSheet modal surface (frontend batch1057,
+# Testing batch1054 F1-F10): backdrop/panel swallow all
+# buttons+wheel, z by open time above earlier overlays,
+# one cancel() path emitting before focus restore, Return
+# = default button outside text fields, AT name/ignored,
+# glass material follows Clear/Tinted + solidGlass.
+# Renumber by landing order vs READY pile, never force.
+_sheet1057 = read("apps/glass-ui/qml/GlassSheet.qml")
+_theme1057 = read("apps/glass-ui/qml/Theme.qml")
+check("D775 GlassSheet modal stack/cancel/material",
+      _sheet1057.count("acceptedButtons: Qt.AllButtons") >= 2
+      and "claimOverlayZ" in _theme1057
+      and "root.z = Theme.claimOverlayZ()" in _sheet1057
+      and "function cancel()" in _sheet1057
+      and "Accessible.ignored: !root._shown" in _sheet1057
+      and "sheetPanel" in _theme1057
+      and "batch1057" in _sheet1057
+      and "batch1057" in read(
+          "apps/glass-ui/tests/sheet-batch1057-test.py"))
+
+# --- D776 Terminal colon-form SGR (backend1058 Dec 26):
+# csiDispatch split CSI params on ';' only, so a colon
+# subparam token (38:5:196 / 38:2::r:g:b / 4:3, emitted by
+# kitty/wezterm-style apps) failed toInt() whole and landed
+# as 0 -- an SGR reset wiping earlier attributes in the same
+# sequence, no colour applied. Colour/underline colon forms
+# flatten to the semicolon forms applySgr already knows;
+# malformed colour forms drop, never reset. Renumber by
+# landing order vs READY pile, never force.
+_vt1058 = read("apps/glass-terminal/src/vtgrid.cpp")
+check("D776 Terminal colon-form SGR subparams",
+      "batch1058" in _vt1058
+      and "part.contains(':')" in _vt1058
+      and "malformed colour form: drop, never reset" in _vt1058
+      and "batch1058" in read(
+          "apps/glass-terminal/tests/vtgrid-test.cpp"))
+
+
+# --- D777 Reminders stores owner-only (security batch1060):
+# reminders.json / reminder-lists.json /
+# reminder-smartlists.json and the daemon remindd-state.json
+# saved via QSaveFile with no permissions, landing
+# default-umask 0644 readable by other local accounts.
+# saveList + daemon saveState set ReadOwner|WriteOwner on the
+# open temp and again after commit. Renumber by landing
+# order vs READY pile, never force.
+_rem1060 = read("apps/glass-reminders/src/backend.cpp")
+_remd1060 = read("apps/glass-reminders/daemon/main.cpp")
+check("D777 Reminders stores save owner-only 0600",
+      "batch1060" in _rem1060
+      and _rem1060.count("QFileDevice::ReadOwner") >= 2
+      and "batch1060" in _remd1060
+      and _remd1060.count("QFileDevice::ReadOwner") >= 2
+      and "batch1060" in read(
+          "apps/glass-reminders/tests/storeprivate-test.cpp"))
+
+# --- D778 Calculator implicit radical (backend1063 Dec 26):
+# Parser::term multiplied implicitly before "(", a number, a
+# name and pi, but not before the radical sign primary()
+# accepts -- "2√9" errored while "2(3)", "2pi" and bare "√9"
+# evaluated. Renumber by landing order vs READY pile through
+# D535, never force.
+_calc1063 = read("apps/glass-calculator/src/backend.cpp")
+check("D778 Calculator implicit multiplication before radical",
+      "c == QChar(0x221A)" in _calc1063
+      and "batch1063" in _calc1063
+      and "batch1063" in read(
+          "apps/glass-calculator/tests/unit-test.cpp"))
+
+# --- D779 DNS writes both families (security batch1065):
+# manual DNS / family web-content filter / Ignore automatic
+# DNS wrote ipv4.dns + ipv4.ignore-auto-dns only, leaving
+# router-advertised IPv6 resolvers in use on dual-stack
+# networks while webContentFilter claimed Limit from the
+# IPv4 list alone. Both-families plan in dnsplan.h, label
+# needs ignore6 too. Renumber by landing order vs READY
+# pile, never force.
+_dns1065 = read("apps/glass-settings/src/dnsplan.h")
+_set1065 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D779 DNS plan writes IPv4+IPv6, Limit needs both",
+      "2606:4700:4700::1113" in _dns1065
+      and "ignore6" in _dns1065
+      and "batch1065" in _dns1065
+      and "GlassDns::familyPlan" in _set1065
+      and "GlassDns::manualPlan" in _set1065
+      and "ipv6.ignore-auto-dns" in _set1065
+      and "manualDns6" in _set1065
+      and "batch1065" in read(
+          "apps/glass-settings/tests/dnsplan-test.cpp"))
+
+# --- D780 Text align-equals compound operators (backend1068):
+# alignEquals treated any non-doubled '=' as an assignment, so
+# ">=", "+=", ":=", "=>" lines were rebuilt with the operator
+# split ("> =", "+ ="), corrupting code. Only a bare '=' (no
+# operator neighbour before/after) aligns now.
+# Renumber by landing order vs READY pile, never force.
+_align1068 = read("apps/glass-text/src/depth2.h")
+check("D780 align-equals leaves compound operators whole",
+      "Batch1068" in _align1068
+      and "compound" in _align1068
+      and "align equals leaves compound operators whole"
+          in read("apps/glass-text/tests/depth2-test.cpp"))
+
+
+# --- D781 Samba guest scope (security batch1071): the guest
+# shared-folders include wrote `guest ok = yes` in [global],
+# Samba's default for every share, making authenticated-only
+# shares guest-reachable. Per-share opt-in only, and the
+# read-back refuses a leftover blanket global guest ok.
+# Renumber by landing order vs READY pile, never force.
+_samba1071 = read("apps/glass-settings/src/sambaguest.h")
+_back1071 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D781 Samba guest access is per-share, not global",
+      "map to guest = Bad User" in _samba1071
+      and "usershare allow guests = yes" in _samba1071
+      and "guest ok = yes" not in _samba1071
+      and "GlassSambaGuest::guestConfContent()" in _back1071
+      and "--parameter-name=guest ok" in _back1071
+      and "batch1071" in _samba1071)
+
+
+# --- D782 Reminders search folds diacritics + tokenises query
+# (backend batch1073): filtered() matched the whole query as one
+# substring of one field, so "cafe" missed "Café" and cross-field
+# "budget report" found nothing. Renumber by landing order vs
+# READY pile (D402-D538 claimed), never force.
+_rem1073 = read("apps/glass-reminders/src/backend.cpp")
+check("D782 reminders search tokens + diacritic fold",
+      "reminderSearchKey" in _rem1073
+      and "batch1073" in _rem1073
+      and "qTokens" in _rem1073
+      and ".toLower().contains(q)" not in _rem1073
+      and "batch1073" in read(
+          "apps/glass-reminders/tests/searchtokens-test.cpp"))
+
+# --- D783 ufw block-all effective only while ufw active
+# (security batch1075): SettingsBackend settled Block all
+# incoming ON from DEFAULT_INPUT_POLICY alone while ufw was
+# inactive -- nothing enforced the deny policy. Setter now
+# enables ufw + verifies Status: active in one pkexec
+# (mirrors PersonalInputBackend), readback requires active.
+# Renumber by landing order vs READY pile, never force.
+_blockall1075 = read("apps/glass-settings/src/blockall.h")
+_settings1075 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D783 ufw block-all requires active ufw",
+      "ufwBlockAllEffective" in _blockall1075
+      and "--force enable" in _blockall1075
+      and "Status: active" in _blockall1075
+      and "vision-ufw-inactive" in _blockall1075
+      and "batch1075" in _blockall1075
+      and "GlassBlockAll::ufwBlockAllEffective" in _settings1075
+      and "GlassBlockAll::ufwBlockAllScript(on)" in _settings1075
+      and "batch1075" in read(
+          "apps/glass-settings/tests/blockall-test.cpp"))
+
+# --- D784 Camera trim progress malformed out_time (backend
+# batch1078): ffmpeg out_time_us=N/A (and empty/junk/overflow
+# values) read via toLongLong() without ok as 0% resetting the
+# export bar; unusable out_time is -1, real zero stays 0.
+# Renumber by landing order vs READY pile, never force.
+_trim1078 = read("apps/glass-camera/src/trim.h")
+check("D784 trim progress ignores malformed out_time",
+      "batch1078" in _trim1078
+      and "toLongLong(&ok)" in _trim1078
+      and "if (!ok || us < 0) return -1.0;" in _trim1078
+      and "out_time_us=N/A" in read(
+          "apps/glass-camera/tests/trim-test.cpp"))
+
+
+# --- D785 Remote Login covers boot enablement (batch1080):
+# setSshActive used bare systemctl start/stop and the readback
+# is-active alone, so enabled-but-stopped sshd read OFF yet
+# returned after reboot. enable/disable --now + is-enabled
+# readback now; renumber by landing order vs READY pile
+# (D402-D539 claimed), never force.
+_rl1080 = read("apps/glass-settings/src/remotelogin.h")
+_sb1080 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D785 remote login enable/disable --now + boot readback",
+      "batch1080" in _rl1080
+      and "GlassRemoteLogin::pkexecArgs(on)" in _sb1080
+      and "is-enabled" in _sb1080
+      and "GlassRemoteLogin::settled(st, on)" in _sb1080
+      and "batch1080" in read(
+          "apps/glass-settings/tests/remotelogin-test.cpp"))
+
+# --- D786 GlassTooltip help tag (frontend batch1082,
+# Testing1079 F1-F10): foreign tray text must stay PlainText,
+# pill is a clamped/flipped window overlay, press dismisses,
+# keyboard focus shows, near-opaque frosted material, no
+# per-instance delayMs. Renumber by landing order vs READY
+# pile, never force.
+_tip1082 = read("apps/glass-ui/qml/GlassTooltip.qml")
+check("D786 GlassTooltip plain overlay clamped tag",
+      "textFormat: Text.PlainText" in _tip1082
+      and "pill.parent = overlay" in _tip1082
+      and "property int delayMs" not in _tip1082
+      and "Batch1082" in _tip1082
+      and "batch1082" in read(
+          "apps/glass-ui/tests/tooltip1082-test.py"))
+
+
+# --- D787 Store home-permission alias spellings (backend
+# batch1083): "~" is Flatpak's alias for the whole home
+# directory and "~/"/"home/" name the same directory, each its
+# own filesystems entry. effectiveState must read the home door
+# open while any spelling stands, and turning home OFF must
+# revoke every spelling, never only "home". Renumber by landing
+# order vs READY pile (D540 max claimed), never force.
+_perm1083 = read("apps/glass-store/src/permedit.h")
+check("D787 Store home toggle honours ~ alias spellings",
+      "batch1083" in _perm1083
+      and "tildeState" in _perm1083
+      and '"--nofilesystem=~"' in _perm1083
+      and '"--nofilesystem=~/"' in _perm1083
+      and '"--nofilesystem=home/"' in _perm1083
+      and "batch1083" in read(
+          "apps/glass-store/tests/permedit_test.cpp"))
+
+# --- D788 Bluetooth sharing sign-in enablement (security
+# batch1085): both obex surfaces (Bluetooth sharing +
+# Receive From No One/Contacts/Everyone) were runtime-only
+# start/stop with is-active-only readback, so OFF/No One
+# resurrected at next sign-in when obex was enabled and ON
+# vanished when it was not. enable/disable --now + both
+# dimensions read/settled now. Renumber by landing order
+# vs READY pile (D402-D540 claimed), never force.
+_bt1085 = read("apps/glass-settings/src/bluetoothsharing.h")
+_sb1085 = read("apps/glass-settings/src/settingsbackend.cpp")
+_pi1085 = read("apps/glass-settings/src/personalinputbackend.cpp")
+check("D788 Bluetooth sharing covers sign-in enablement",
+      "batch1085" in _bt1085
+      and "GlassBluetoothSharing::systemctlArgs(on)" in _sb1085
+      and "GlassBluetoothSharing::systemctlArgs(!noOne)"
+          in _pi1085
+      and "GlassBluetoothSharing::parse(" in _sb1085
+      and "GlassBluetoothSharing::settled(st, on)" in _sb1085
+      and 'noOne ? QStringLiteral("stop")' not in _pi1085
+      and "batch1085" in read(
+          "apps/glass-settings/tests/"
+          "bluetoothsharing-test.cpp"))
+
+# --- D789 GlassSlider whole surface (frontend batch1087,
+# Testing1084 F1-F10): explicit percentMode contract (suffix
+# "%" alone never scales), step/detent snap in _setValue on
+# every path, AT increase/decrease + named call sites, wheel
+# pixelDelta accumulation with end pass-through, Up/Down +
+# RTL keys + Esc-cancel drag, grab offset/page-toward-click/
+# double-click reset, flipping PlainText bubble, finite/
+# inverted-range validation, cleaned/thinned detents, hover +
+# token focus ring + sliderBubbleGlass. Renumber by landing
+# order vs READY pile, never force.
+_slider1087 = read("apps/glass-ui/qml/GlassSlider.qml")
+check("D789 GlassSlider percent/snap/AT/wheel/keys/bubble",
+      "percentMode" in _slider1087
+      and "_snapStep" in _slider1087
+      and "Accessible.onIncreaseAction" in _slider1087
+      and "_wheelAccum" in _slider1087
+      and "LayoutMirroring.enabled" in _slider1087
+      and "_grabOffset" in _slider1087
+      and "textFormat: Text.PlainText" in _slider1087
+      and "_cleanDetents" in _slider1087
+      and "sliderBubbleGlass" in read("apps/glass-ui/qml/Theme.qml")
+      and "batch1087" in read(
+          "apps/glass-ui/tests/slider1087-test.py"))
+
+# --- D790 Notes sidebar tag reading order (backend1088):
+# tags() sorted display names with compare(CaseInsensitive),
+# so accented tags sorted after "zebra" and studio10 before
+# studio2. QCollator in the user locale (en_US fallback for
+# C/POSIX), numeric mode, exact tie-break. Renumber by
+# landing order vs READY pile, never force.
+_notes1088 = read("apps/glass-notes/src/backend.cpp")
+check("D790 Notes tags collate in reading order",
+      "batch1088" in _notes1088
+      and "QCollator collator(locale)" in _notes1088
+      and "collator.setNumericMode(true)" in _notes1088
+      and "tagorder1088" in read(
+          "apps/glass-notes/tests/tagorder1088-test.cpp"))
+
+
+# --- D791 Screen Sharing covers both servers (security
+# batch1090): gnome-remote-desktop + wayvnc fallback
+# glass-screen-sharing behind one toggle. A leftover
+# fallback running/enabled after gnome appeared read OFF
+# and OFF disabled only gnome, leaving the screen exposed.
+# Both units always read (active or enabled = ON), OFF
+# disables both, ON settles with exactly the chosen server.
+# Renumber by landing order vs READY pile, never force.
+_screen1090 = read("apps/glass-settings/src/screensharing.h")
+_backend1090 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D791 screen sharing covers both servers",
+      "batch1090" in _screen1090
+      and "GlassScreenSharing::combine" in _backend1090
+      and "GlassScreenSharing::settleOk" in _backend1090
+      and "m_screenSharingFallbackOn" in _backend1090
+      and "batch1090" in read(
+          "apps/glass-settings/tests/screensharing-test.cpp"))
+
+# --- D793 Spreadsheet percent postfix + plain percent cell
+# (backend1093): =50% / =A1% / =(20+30)% / =SUM(A1:B1)% read
+# #ERR and a plain "50%" cell was a label (#VALUE on reference,
+# 0 in ranges). Percent is postfix /100 on any primary in
+# factor() (200+10% = 200.1, sheet grammar) and one trailing %
+# makes a plain cell numeric. Renumber by landing order vs
+# READY pile, never force.
+_sheet1093 = read("apps/glass-spreadsheet/src/backend.cpp")
+check("D793 Spreadsheet percent postfix and plain percent cell",
+      "batch1093" in _sheet1093
+      and "double primary()" in _sheet1093
+      and "eat(QLatin1Char('%'))" in _sheet1093
+      and "percent1093" in read(
+          "apps/glass-spreadsheet/tests/percent1093-test.cpp"))
+
+# --- D794 Ask to buy / store-content None bind Store Flatpak
+# lane (security batch1095): both restrictions were polkit
+# rules only, but Store installs Flatpak with --user, which
+# never reaches polkit, so both were bypassed in Store itself.
+# Store now reads the same rule files/markers before every
+# Flatpak install lane (direct/reinstall/routed file/queued
+# retry; automatic retries never pop the approval prompt),
+# and the ask rule also covers system Flatpak actions.
+# Renumber by landing order vs READY pile, never force.
+_gate1095 = read("apps/glass-store/src/installgate.h")
+_store1095 = read("apps/glass-store/src/backend.cpp")
+check("D794 ask-to-buy/store-none gate Store Flatpak installs",
+      "batch1095" in _gate1095
+      and "// vision-ask-to-buy: on=1" in _gate1095
+      and "// vision-store-content: none" in _gate1095
+      and _store1095.count("flatpakInstallGateAllows(") >= 5
+      and "49-vision-ask-to-buy.rules" in _store1095
+      and "47-vision-store.rules" in _store1095
+      and "m_queueManualRetry" in _store1095
+      and "org.freedesktop.Flatpak.app-install" in read(
+          "apps/glass-settings/src/settingsbackend.cpp")
+      and "batch1095" in read(
+          "apps/glass-store/tests/installgate_test.cpp"))
+
+# --- D792 GlassToggle whole surface (frontend batch1092,
+# Testing1089 F1-F10): AT fallback name + generic Settings row
+# titles forwarded, flick-velocity decay + no stale spring vel,
+# GlassButton key grammar (Space on release, no auto-repeat,
+# Enter, arrows/Home/End, Esc cancels), 1:1 drag from real
+# travel, track/lens colour follows knob + lens on press,
+# drag-off cancel + right/middle swallowed, readable disabled
+# knob/muted-accent-on + focus dropped, RTL mirror, geometry
+# from height, hover + IC tokens + token focus ring.
+# Renumber by landing order vs READY pile, never force.
+_tgl1092 = read("apps/glass-ui/qml/GlassToggle.qml")
+_theme1092 = read("apps/glass-ui/qml/Theme.qml")
+check("D792 GlassToggle AT/flick/keys/drag/disabled/RTL",
+      'qsTr("Switch")' in _tgl1092
+      and "Accessible.checkable: true" in _tgl1092
+      and "- toggle._lastT > 80" in _tgl1092
+      and "function _commit(value, vel)" in _tgl1092
+      and "_spaceHeld" in _tgl1092
+      and "isAutoRepeat" in _tgl1092
+      and "Qt.Key_Escape" in _tgl1092
+      and "/ toggle._travel" in _tgl1092
+      and "active: toggle._pressed" in _tgl1092
+      and "_outsideBounds" in _tgl1092
+      and "Qt.RightButton" in _tgl1092
+      and "Theme.toggleDisabledKnob" in _tgl1092
+      and "toggle.focus = false" in _tgl1092
+      and "LayoutMirroring.enabled" in _tgl1092
+      and "hoverEnabled: true" in _tgl1092
+      and "Theme.focusRingWidth" in _tgl1092
+      and "toggleDisabledOn" in _theme1092
+      and "batch1092" in read(
+          "apps/glass-ui/tests/toggle1092-test.py"))
+
+# --- D795 GlassButton click-through/double-fire (frontend1097):
+# Item.enabled disabled the MouseArea too, so disabled buttons
+# passed clicks/wheel to content behind; Space+Return double-
+# fired. Shadowed enabled + one debounced _activate. Renumber
+# by landing order vs READY pile, never force.
+_btn1097 = read("apps/glass-ui/qml/GlassButton.qml")
+check("D795 GlassButton swallows and single-fires",
+      "property bool enabled: true" in _btn1097
+      and "Qt.MiddleButton" in _btn1097
+      and "onWheel: wheel => wheel.accepted = true" in _btn1097
+      and "_lastActivateMs" in _btn1097
+      and "textFormat: Text.PlainText" in _btn1097
+      and "batch1097" in _btn1097)
+
+# --- D796 World Clock sub-minute offsets (backend1098):
+# historical offsets are not minute-aligned (Amsterdam
+# +00:19:32, Monrovia -00:44:30) and the meeting planner
+# accepts any date, but offsetLabel/spanLabel truncated the
+# seconds ("+00:19", a 44m30s clock jump stated as "44m").
+# Seconds show only when they exist. Renumber by landing
+# order vs READY pile, never force.
+_world1098 = read("apps/glass-clock/src/worldclock.cpp")
+check("D796 world clock labels keep sub-minute offset seconds",
+      "batch1098" in _world1098
+      and "a % 60 != 0" in _world1098
+      and "%1s" in _world1098
+      and "batch1098" in read(
+          "apps/glass-clock/tests/worldclock-test.cpp"))
+
+
+# --- D797 automatic-login drop-in precedence (security
+# batch1100): Settings read only its own
+# 99-vision-autologin.conf + sddm.conf, so the shipped live
+# glass.conf (User=glass, lexically after 99-*) was
+# invisible -- row read Off while SDDM autologinned glass,
+# Off settled clean, Current user wrote a file glass.conf
+# overrode. Effective user across sddm.conf + all drop-ins
+# in name order (empty User= clears), Settings drop-in is
+# zz-vision-autologin.conf with legacy 99-* migrated away,
+# and a winning file Settings does not own is named in the
+# settle error, never edited. Renumber by landing order vs
+# READY pile, never force.
+_autologin1100 = read(
+    "apps/glass-settings/src/settingsbackend.cpp")
+check("D797 autologin effective drop-in precedence",
+      "effectiveAutoLogin" in _autologin1100
+      and "zz-vision-autologin.conf" in _autologin1100
+      and "99-vision-autologin.conf" in _autologin1100
+      and "batch1100" in _autologin1100
+      and '"/etc/sddm.conf.d/"' not in _autologin1100
+      and "batch1100" in read(
+          "apps/glass-settings/tests/"
+          "autologin-dropin-test.cpp"))
+
+# --- D798 TrafficLights whole surface (frontend1102, Testing1099
+# F1-F10): emit-or-auto contract honoured by disc/menu/Alt, menu
+# rows gated on fullScreen/zoom/win state, Space release-commit,
+# hidden sidebar copies add no Tab/AT stops, disabled green
+# absorbs clicks, modified dot + AT state. Renumber by landing
+# order vs READY pile, never force.
+_tl1102 = read("apps/glass-ui/qml/TrafficLights.qml")
+check("D798 TrafficLights contract/menu/keyboard/hidden-copy gates",
+      "batch1102" in _tl1102
+      and "if (!root.autoWindowActions)" in _tl1102
+      and "Exit Full Screen" in _tl1102
+      and "isAutoRepeat" in _tl1102
+      and "activeFocusOnTab: dot._tabbable" in _tl1102
+      and "documentModified" in _tl1102
+      and "trafficOff" in read("apps/glass-ui/qml/Theme.qml")
+      and read("apps/glass-reminders/qml/Main.qml").count(
+          "TrafficLights {") == 2)
+
+# --- D799 podcasts dc:date episode date (backend batch1103):
+# feeds whose only episode date is Dublin Core dc:date (RSS 1.0
+# standard, also RSS 2.0 generators) showed no date -- parser
+# matched pubDate/published/updated only. dc:date/dcterms:date
+# now fills in under pubDate/published and over updated, matched
+# by namespace so a foreign/plain <date> is never read.
+# Renumber by landing order vs READY pile (through D545
+# claimed), never force.
+_fp1103 = read("apps/glass-podcasts/src/feedparse.h")
+check("D799 podcasts dc:date fills episode date by namespace",
+      "http://purl.org/dc/elements/1.1/" in _fp1103
+      and "http://purl.org/dc/terms/" in _fp1103
+      and "dcDate" in _fp1103
+      and "batch1103" in _fp1103
+      and "batch1103" in read(
+          "apps/glass-podcasts/tests/feedparse-test.cpp"))
+
+# --- D800 Stealth/Lockdown ping both families (security
+# batch1105): "Do not respond to ping probes" wrote/read only
+# net.ipv4.icmp_echo_ignore_all, so stealth ON still answered
+# ICMPv6 echo and settled clean; Lockdown shared the gap.
+# Both sysctls written+persisted+read (missing v6 node =
+# IPv6 disabled, v4 decides). Renumber by landing order vs
+# READY pile, never force.
+_stealth1105 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D800 stealth/lockdown ignore ping on IPv4 and IPv6",
+      "net.ipv6.icmp.echo_ignore_all" in _stealth1105
+      and "readStealthState(m_stealthKnown, m_stealth)"
+          in _stealth1105
+      and _stealth1105.count("stealthPersist(on)") == 2
+      and "batch1105" in _stealth1105
+      and "batch1105" in read(
+          "apps/glass-settings/tests/stealth-ipv6-test.cpp"))
+
+
+# --- D801 GlassSegmented whole surface (frontend1107, Testing1104
+# F1-F10): emit-only commit (value binding survives), AT actions,
+# drag cancel, empty/duplicate/coerce, compact+clip+tooltip, RTL/
+# type-ahead, right/middle swallow, light glassAlpha, appearanceDark
+# (Camera DarkSeg clone deleted), full sync on contrast flips.
+# Renumber by landing order vs READY pile, never force.
+_seg1107 = read("apps/glass-ui/qml/GlassSegmented.qml")
+check("D801 GlassSegmented emit-only/AT/cancel/dark-appearance",
+      "seg.value =" not in _seg1107
+      and "Accessible.onPressAction" in _seg1107
+      and "_cancelDrag" in _seg1107
+      and "appearanceDark" in _seg1107
+      and "DarkSeg" not in read("apps/glass-camera/qml/Main.qml")
+      and "batch1107" in read(
+          "apps/glass-ui/tests/segmented1107-test.py"))
+
+# --- D802 stopwatch lap durations derive from totals
+# (backend batch1108): sanitize() and the menu-bar snapshot
+# validated lap positivity/order but showed a stored lap
+# duration verbatim even when it contradicted its totals
+# (lap 1000 at total 65000 after a 30000 lap). Totals are
+# authoritative (lapStartMs derives from the newest total),
+# so lap = total - next older total in both readers.
+# Renumber by landing order vs READY pile (through D547
+# claimed), never force.
+_sw1108 = read("apps/glass-clock/src/stopwatchstate.cpp")
+_mb1108 = read("apps/glass-clock/src/menubarstate.cpp")
+check("D802 stopwatch lap durations derive from totals",
+      "Batch1108" in _sw1108
+      and "total - older" in _sw1108
+      and "Batch1108" in _mb1108
+      and "lapsTotalMs - secondTotalMs" in _mb1108
+      and "batch1108" in read(
+          "apps/glass-clock/tests/stopwatch-state-test.cpp")
+      and "batch1108" in read(
+          "apps/glass-clock/tests/menubar-state-test.cpp"))
+
+# --- D803 airplane mode includes Bluetooth (security
+# batch1110): nmcli radio all covers only Wi-Fi + mobile
+# broadband, so Bluetooth stayed powered/discoverable while
+# the toggle settled ON clean and the read never consulted
+# it. ON now powers Bluetooth off (no controller / no
+# bluez-utils = no radio to silence), the read counts a
+# powered adapter as airplane-off and unreadable Bluetooth
+# as unknown, OFF leaves Bluetooth off. Renumber by landing
+# order vs READY pile, never force.
+_sb1110 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D803 airplane mode silences Bluetooth too",
+      "batch1110" in _sb1110
+      and "btNoRadio" in _sb1110
+      and 'QStringLiteral("power"), QStringLiteral("off")'
+          in _sb1110
+      and "m_airplane = m_airplaneKnown && nmOff && !btPowered"
+          in _sb1110
+      and "including Bluetooth" in read(
+          "apps/glass-settings/qml/Team1ConnectPane.qml")
+      and "batch1110" in read(
+          "apps/glass-settings/tests/"
+          "airplane-bluetooth-test.cpp"))
+
+
+# --- D804 SidebarItem whole surface (frontend batch1112,
+# Testing1109 F1-F10): PlainText names, AT/keyboard gated on
+# usable, no key-repeat activation, section-crossing nav,
+# roving tabindex + type-ahead, drag-scroll not stolen,
+# right-click keeps focus, empty/unknown/narrow handled,
+# style validated + chip/badge dim, RTL mirror + pill scale
+# 1 at rest. Renumber by landing order vs READY pile (D547/
+# D548 claimed), never force.
+_side1112 = read("apps/glass-ui/qml/SidebarItem.qml")
+check("D804 SidebarItem Testing1109 F1-F10",
+      _side1112.count("textFormat: Text.PlainText") >= 2
+      and "Accessible.focusable: root._usable" in _side1112
+      and "event.isAutoRepeat" in _side1112
+      and "_navRoot" in _side1112 and "_typeAhead" in _side1112
+      and "activeFocusOnTab: root._isTabStop" in _side1112
+      and "preventStealing: false" in _side1112
+      and "_empty" in _side1112 and "_iconKnown" in _side1112
+      and "_styleValid" in _side1112
+      and "LayoutMirroring.enabled" in _side1112
+      and "0.985" not in _side1112
+      and "batch1112" in read(
+          "apps/glass-ui/tests/sidebaritem1112-test.py"))
+
+# --- D805 weather second-batch derived formulas (backend1113):
+# humidex/VPD/frost-point/density-altitude/diurnal-range keep
+# batch428's optional contract -- Magnus poles, sub-absolute-zero
+# and overflow omit the metric, never inf / below-absolute-zero.
+_der1113 = read("apps/glass-weather/src/derived.cpp")
+check("D805 weather derived second batch finite/physical",
+      "tempC <= -237.3" in _der1113
+      and "dewPointC <= -243.5" in _der1113
+      and _der1113.count("batch1113") >= 4
+      and "batch1113" in read(
+          "apps/glass-weather/tests/derived-test.cpp"))
+
+# --- D806 remote management includes cockpit.service
+# (security batch1115): read/settle consulted only
+# cockpit.socket, so a socket-activated or directly
+# started cockpit.service kept the inherited listen
+# socket and kept serving the web console after OFF
+# disabled the socket -- toggle settled OFF clean while
+# remote administration stayed reachable. Read counts
+# either unit active as on (unreadable = unknown), OFF
+# stops the service too in the same pkexec. Renumber by
+# landing order vs READY pile, never force.
+_sb1115 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D806 remote management stops cockpit.service too",
+      "batch1115" in _sb1115
+      and 'QStringLiteral("cockpit.service")' in _sb1115
+      and "m_remoteMgmt = sockActive || svcActive" in _sb1115
+      and "stop cockpit.service" in _sb1115
+      and "cockpit.socket + cockpit.service" in read(
+          "apps/glass-settings/qml/Team1ConnectPane.qml")
+      and "batch1115" in read(
+          "apps/glass-settings/tests/"
+          "remote-mgmt-cockpit-test.cpp"))
+
+# --- D807 GlassSidebar whole surface (frontend batch1117,
+# Testing1114 F1-F10): right/top panes register a wallpaper
+# cut-out, scroll-edge frost only while scrolled + blocks
+# veiled clicks, hidden pane evicts focus/disables subtree,
+# AT landmark, frost gated solid/no milky Clear band, edge
+# validated + RTL, chrome drag/zoom/right-swallow, divider
+# continuous, empty/narrow guarded, inactive dims. Renumber
+# by landing order vs READY pile (D549/D550 claimed), never
+# force.
+_sb1117 = read("apps/glass-ui/qml/GlassSidebar.qml")
+check("D807 GlassSidebar Testing1114 F1-F10",
+      "sidebarRightPaneWidth" in read("apps/glass-ui/qml/GlassWindow.qml")
+      and "_registerPane" in _sb1117
+      and "atYBeginning" in _sb1117 and "frostBlock" in _sb1117
+      and "_evictFocus" in _sb1117
+      and "Accessible.Grouping" in _sb1117
+      and "root.color.a + 0.12" not in _sb1117
+      and "_edgeValid" in _sb1117 and "LayoutMirroring" in _sb1117
+      and "_hitInteractive" in _sb1117
+      and "devicePixelRatio" in _sb1117
+      and "_hasContent" in _sb1117
+      and "_winActive" in _sb1117
+      and "batch1117" in read(
+          "apps/glass-ui/tests/glasssidebar1117-test.py"))
+
+# --- D808 Ogg codec Kind from BOS headers (backend1118):
+# sniff() reported every Ogg file as application/ogg with no
+# Kind, so an extensionless Vorbis/Opus/Theora download listed
+# as a generic "BIN File" even though the beginning-of-stream
+# codec identification packet in the 512-byte head proves
+# Audio/Video. Claim only when every BOS stream in the head is
+# a known codec of one Kind; multiplexed/unknown/truncated
+# keeps the mime-only answer. Renumber by landing order vs
+# READY pile, never force.
+_sniff1118 = read("apps/glass-files/src/contentsniff.cpp")
+check("D808 Ogg Kind only from agreeing BOS codec headers",
+      "sniffOgg" in _sniff1118
+      and "OpusHead" in _sniff1118
+      and "multiplexed audio+video" in _sniff1118
+      and "Batch1118" in _sniff1118
+      and "ogg multiplexed audio+video" in read(
+          "apps/glass-files/tests/contentsniff-test.cpp"))
+
+# --- D809 USB Deny/Lockdown persistence (security batch1120):
+# authorized_default is runtime sysfs resetting to 1 at boot;
+# Deny and Lockdown's USB half wrote only that, so both
+# silently stopped holding new accessories unauthorised after
+# a restart (stealth was persisted, USB was not). Deny/
+# Lockdown-on install 99-vision-usb-accessories.rules
+# reapplying 0 to root hubs, Allow/Lockdown-off remove it,
+# settle verifies the rule. Renumber by landing order vs
+# READY pile, never force.
+_usb1120 = read("apps/glass-settings/src/settingsbackend.cpp")
+check("D809 USB Deny/Lockdown persists across restart",
+      "99-vision-usb-accessories.rules" in _usb1120
+      and 'ATTR{authorized_default}=' in _usb1120
+      and 'KERNEL==' in _usb1120
+      and "usbDenyRuleInstalled()" in _usb1120
+      and "would not survive a restart" in _usb1120
+      and "batch1120" in read(
+          "apps/glass-settings/tests/"
+          "usb-accessories-persist-test.cpp"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -11,6 +11,12 @@
 import QtQuick
 // GlassSlider: canonical control (formerly Team8Slider, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
+// batch1087 (Testing1084 F1-F10): explicit percent contract,
+// step/detent snap on every path, AT increase/decrease, wheel
+// accumulation with end pass-through, Up/Down + RTL keys,
+// Esc-cancel drag, thumb grab offset + page-toward-click +
+// double-click reset, flipping PlainText bubble, finite/range
+// validation, cleaned detents, hover + token focus ring.
 Item {
     id: slider
     property real from: 0
@@ -20,7 +26,14 @@ Item {
     property var detents: []        // values with magnetic snap (C11)
     property bool showBubble: true
     property string suffix: "%"
+    // F1: "%" alone never scales. percentMode is the contract:
+    // "" raw value+suffix (0..100 %, GiB, x), "range" fraction
+    // of range x100 (0..1 volume), "value" value x100 (signed
+    // -1..1 Photos adjust, 0.01..1 brightness).
+    property string percentMode: ""
     property int decimals: 0
+    // Double-click reset target; NaN = no default, no reset.
+    property real defaultValue: NaN
     // enabled is Item.enabled: ancestor disable propagates.
     property string label: ""
     property bool reduceMotion: Theme.reduceMotion
@@ -31,26 +44,60 @@ Item {
     opacity: 1 // disabled desaturates via tokens below, not blanket fade
     activeFocusOnTab: slider.enabled
     Accessible.role: Accessible.Slider
-    Accessible.name: slider.label
+    Accessible.name: slider.label !== "" ? slider.label : qsTr("Slider")
     Accessible.focusable: slider.enabled
     Accessible.description: slider._a11yText
+    Accessible.onIncreaseAction: if (slider.enabled) {
+        slider._setValue(slider._value + slider._step, false)
+        slider._showBubble()
+    }
+    Accessible.onDecreaseAction: if (slider.enabled) {
+        slider._setValue(slider._value - slider._step, false)
+        slider._showBubble()
+    }
     onEnabledChanged: if (!slider.enabled) {
         slider._dragging = false
         slider._detentHeld = NaN
+        slider._wheelAccum = 0
         slider._thumbScale.setTarget(1)
         slider._bubbleO.setTarget(0)
+        // F10: never leave focus on a dead control.
+        if (slider.activeFocus)
+            slider.focus = false
     }
 
-    readonly property real _range: slider.to - slider.from
-    readonly property real _step: slider.step > 0 ? slider.step
+    // F8: one normalisation point. Inverted from>to swaps,
+    // non-finite bounds fall back, external value is clamped
+    // for display/AT without writing back over a caller binding.
+    function _clean(v, fallback) {
+        return (typeof v === "number" && isFinite(v)) ? v : fallback
+    }
+    readonly property real _fromC: slider._clean(slider.from, 0)
+    readonly property real _toC: slider._clean(slider.to, 1)
+    readonly property real _lo: Math.min(slider._fromC, slider._toC)
+    readonly property real _hi: Math.max(slider._fromC, slider._toC)
+    readonly property real _range: slider._hi - slider._lo
+    readonly property real _value: Math.max(slider._lo,
+        Math.min(slider._hi, slider._clean(slider.value, slider._lo)))
+    readonly property int _decimals: Math.max(0,
+        Math.min(6, Math.round(slider._clean(slider.decimals, 0))))
+    readonly property real _step: slider.step > 0
+        && isFinite(slider.step) ? slider.step
         : slider._range / 20
+    readonly property real _pageStep: Math.max(slider._step,
+                                               slider._range / 10)
     // Displayed value: exact while dragging; spring tail for
     // keyboard/wheel/programmatic changes (90 ms, 27-C12).
-    // Bound to the spring (drag jumpTo drives it too): was a JS
-    // onValueChanged handler + imperative writes per frame.
     readonly property real _display: slider._spring.value
     property bool _dragging: false
     property real _detentHeld: NaN
+    property real _preDragValue: NaN
+    property real _grabOffset: 0
+    property bool _trackDrag: false
+    property real _dragStartX: 0
+    property real _dragStartValue: 0
+    property real _wheelAccum: 0
+    property bool _bubbleBelow: false
 
     property GlassSpring _spring: GlassSpring {
         response: 0.09
@@ -63,58 +110,118 @@ Item {
         reduceMotion: slider.reduceMotion
         value: 1
     }
-    // Bubble opacity bound to its spring: the bubble item itself
-    // is Loader-built only while it is (fading) visible.
     readonly property real _bubbleOpacity: slider._bubbleO.value
     property GlassSpring _bubbleO: GlassSpring {
         response: 0.10
         epsilon: 0.002
-        reduceMotion: false
+        reduceMotion: slider.reduceMotion
     }
-    // Track width + percent-format gate cached: both were
-    // recomputed in bindings / _format on every drag tick.
-    readonly property bool _hasDetents: slider.detents.length > 0
-    readonly property real _trackW: slider.width - 20
-    readonly property bool _percent: slider.suffix === "%"
-                                     && slider._range <= 1
+    // F9: detents filtered to finite in-range values, deduped,
+    // sorted; ticks thinned to at most 64 so they never merge
+    // into a solid bar. Snap uses the full cleaned list.
+    function _cleanDetents(list) {
+        var out = []
+        if (!list)
+            return out
+        for (var i = 0; i < list.length; ++i) {
+            var d = list[i]
+            if (typeof d !== "number" || !isFinite(d)
+                    || d < slider._lo || d > slider._hi)
+                continue
+            if (out.indexOf(d) < 0)
+                out.push(d)
+        }
+        out.sort(function(a, b) { return a - b })
+        return out
+    }
+    readonly property var _detents: slider._cleanDetents(slider.detents)
+    readonly property var _tickDetents: {
+        var d = slider._detents
+        if (d.length <= 64)
+            return d
+        var out = []
+        for (var i = 0; i < 64; ++i)
+            out.push(d[Math.round(i * (d.length - 1) / 63)])
+        return out
+    }
+    readonly property bool _hasDetents: slider._detents.length > 0
+    readonly property real _trackW: Math.max(0, slider.width - 20)
+    readonly property real _bubbleMaxW: Math.max(48,
+        Math.min(220, slider.width))
 
     function _frac(v) {
         return slider._range === 0 ? 0
-            : Math.max(0, Math.min(1, (v - slider.from) / slider._range))
+            : Math.max(0, Math.min(1, (v - slider._lo) / slider._range))
     }
     function _thumbX(v) {
         return 10 + slider._frac(v) * slider._trackW
     }
-    // One cached centre per frame, arithmetic inlined: fill width,
-    // thumb x and bubble x each used to re-run _thumbX(_display)
-    // (two JS calls) on every spring tick.
     readonly property real _thumbCentre: slider._range === 0 ? 10
         : 10 + Math.max(0, Math.min(1,
-              (slider._display - slider.from) / slider._range))
+              (slider._display - slider._lo) / slider._range))
               * slider._trackW
-    // Cached a11y string, gated numerically: _format (toFixed +
-    // concat) ran on every drag tick even when the rounded text
-    // was unchanged. Compare the rounded shown value as a number
-    // (sign-aware, matching toFixed's half-away-from-zero) and
-    // only format when it actually moves.
     property string _a11yText: ""
     property real _a11yShown: NaN
-    readonly property real _decFactor: Math.pow(10, slider.decimals)
+    readonly property real _decFactor: Math.pow(10, slider._decimals)
+    function _shown() {
+        if (slider.percentMode === "range")
+            return slider._frac(slider._value) * 100
+        if (slider.percentMode === "value")
+            return slider._value * 100
+        return slider._value
+    }
     function _refreshA11y() {
-        var shown = slider._percent ? slider.value * 100 : slider.value
+        var shown = slider._shown()
         var rounded = (shown < 0 ? -1 : 1)
             * Math.round(Math.abs(shown) * slider._decFactor)
-        // -0 formats as "-0" but === 0: sign sentinel for zero.
         var key = rounded === 0 ? (shown < 0 ? -0.5 : 0.5) : rounded
         if (key === slider._a11yShown)
             return
         slider._a11yShown = key
-        // Format from the already-computed shown value: the old
-        // _format() re-ran the percent multiply per refresh.
-        slider._a11yText = shown.toFixed(slider.decimals) + slider.suffix
+        slider._a11yText = shown.toFixed(slider._decimals) + slider.suffix
+    }
+    // F2: step grid anchored at the low end; the exact high end
+    // stays reachable even when it is off-grid.
+    function _snapStep(v) {
+        if (!(slider.step > 0) || !isFinite(slider.step)
+                || slider._range === 0)
+            return v
+        if (v >= slider._hi)
+            return slider._hi
+        if (v <= slider._lo)
+            return slider._lo
+        return slider._lo
+            + Math.round((v - slider._lo) / slider.step) * slider.step
+    }
+    // F2/F9: detent snap shared by keys/wheel/AT. Threshold is
+    // the smaller of 3px-equivalent and 40% of a step, so a key
+    // step away from a detent always escapes it.
+    function _snapDetent(v) {
+        if (!slider._hasDetents || slider._range === 0)
+            return v
+        var px = slider._trackW / slider._range
+        var tol = Math.min(px > 0 ? 3 / px : 0, slider._step * 0.4)
+        if (tol <= 0)
+            return v
+        var best = v
+        var bestDist = tol
+        for (var i = 0; i < slider._detents.length; ++i) {
+            var dist = Math.abs(v - slider._detents[i])
+            if (dist <= bestDist) {
+                bestDist = dist
+                best = slider._detents[i]
+            }
+        }
+        return best
     }
     function _setValue(v, fromDrag) {
-        v = Math.max(slider.from, Math.min(slider.to, v))
+        v = slider._clean(v, slider._value)
+        v = Math.max(slider._lo, Math.min(slider._hi, v))
+        // Drag already applied its hysteresis detent snap.
+        if (!fromDrag)
+            v = slider._snapDetent(v)
+        v = slider._snapStep(v)
+        v = Math.max(slider._lo, Math.min(slider._hi, v))
         if (v !== slider.value) {
             slider.value = v
             slider.moved(v)       // commits same frame as input
@@ -124,29 +231,49 @@ Item {
         } else {
             slider._spring.setTarget(v)
         }
+        slider._refreshA11y()
     }
-    // Suffix/decimals are part of the cached string: refresh it
-    // when they change, not only when the value moves.
+    function _showBubble() {
+        if (!slider.showBubble || !slider.enabled)
+            return
+        // F7: flip below when there is no room above in window
+        // space (slider at a sheet/pane top).
+        var top = slider.mapToItem(null, 0, 0).y
+        slider._bubbleBelow = top < 34
+        if (slider._bubbleO.response !== 0.10)
+            slider._bubbleO.response = 0.10
+        slider._bubbleO.setTarget(1)
+        if (!slider._dragging)
+            bubbleHide.restart()
+    }
+    Timer {
+        id: bubbleHide
+        interval: 900
+        onTriggered: if (!slider._dragging) {
+            if (slider._bubbleO.response !== 0.14)
+                slider._bubbleO.response = 0.14
+            slider._bubbleO.setTarget(0)
+        }
+    }
     onSuffixChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
-    // Range flips the percent gate: refresh the cached text too
-    // (it used to stay stale until the next value change).
+    onPercentModeChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
     onFromChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
     onToChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
     onDecimalsChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
     onValueChanged: {
         slider._refreshA11y()
         if (!slider._dragging
-                && Math.abs(slider._spring.target - slider.value) > 1e-9)
-            slider._spring.setTarget(slider.value)
+                && Math.abs(slider._spring.target - slider._value) > 1e-9)
+            slider._spring.setTarget(slider._value)
     }
     function _syncDetents() {
         var repeater = detentLoader.item
         if (!repeater)
             return
-        for (var i = 0; i < slider.detents.length; ++i) {
+        for (var i = 0; i < slider._tickDetents.length; ++i) {
             var tick = repeater.itemAt(i)
             if (tick)
-                tick.x = slider._thumbX(slider.detents[i]) - 1
+                tick.x = slider._thumbX(slider._tickDetents[i]) - 1
         }
     }
     property bool _detentQueued: false
@@ -156,13 +283,13 @@ Item {
     onWidthChanged: {
         if (!slider._hasDetents || slider._detentQueued) return
         slider._detentQueued = true
-        Qt.callLater(slider._runDetents) // named: no closure per resize
+        Qt.callLater(slider._runDetents)
     }
     onDetentsChanged: slider._syncDetents()
     Component.onCompleted: {
         slider._refreshA11y()
         slider._syncDetents()
-        slider._spring.jumpTo(slider.value)
+        slider._spring.jumpTo(slider._value)
         slider._thumbScale.jumpTo(1)
         slider._bubbleO.jumpTo(0)
     }
@@ -185,21 +312,19 @@ Item {
         // Neutral ink fill, never accent blue (mac zoom/volume
         // sliders; blue track read as a focus/selection slab).
         color: slider.enabled
-               ? (Theme.dark ? Qt.rgba(1,1,1,0.85) : Qt.rgba(0,0,0,0.55))
+               ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b,
+                         dragArea.containsMouse || slider._dragging
+                         ? (Theme.dark ? 0.95 : 0.70)
+                         : (Theme.dark ? 0.85 : 0.55))
                : Theme.disabledFill
     }
-    // Detent ticks (positions set imperatively in _syncDetents:
-    // delegate bindings to outer ids are the Qt 6.4 unbound-inline
-    // heap bug class, see DESIGN_ALIGNMENT_ALL.md §9). The Repeater
-    // itself is Loader-built only when detents exist: most sliders
-    // have none and carried an empty Repeater for nothing.
     Loader {
         id: detentLoader
         anchors.fill: parent
         active: slider._hasDetents
         onLoaded: slider._syncDetents()
         sourceComponent: Repeater {
-            model: slider.detents
+            model: slider._tickDetents
             delegate: Rectangle {
                 id: detent
                 required property var modelData
@@ -212,13 +337,8 @@ Item {
             }
         }
     }
-    // Batch77: white thumb carried only its hairline border
-    // (Light black 0.15) on the pale grouped card (243 vs knob
-    // 255, same study wallpaper), top/bottom edge washed out.
-    // Same knobShadow underside recipe SliderLike/DeskSlider
-    // got in batch72/76, sized to the thumb, scaling with it.
-    // Disabled thumb is a near-transparent capsule: no shadow,
-    // or the ghost knob would read as a dark blob.
+    // Batch77 knob shadow recipe (see git history): disabled
+    // thumb is a near-transparent capsule, no shadow.
     Rectangle {
         width: thumb.width; height: thumb.height; radius: height / 2
         anchors.verticalCenter: parent.verticalCenter
@@ -242,35 +362,38 @@ Item {
         transformOrigin: Item.Center
     }
     // Value bubble: fades 100 ms in / 140 ms out, text is exact
-    // every frame (never waits for the spring).
-    Loader { // value bubble, built only while (fading) visible
+    // every frame (never waits for the spring). Frosted
+    // near-opaque sliderBubbleGlass so the value never ghosts
+    // on Clear glass over a bright wallpaper patch; Clear stays
+    // truly clear on chrome/sidebar, this is a readout pill.
+    Loader {
         id: bubbleLoader
         active: slider.showBubble && slider._bubbleOpacity > 0.01
-        y: -28
-        // x gated on active: the clamp re-ran on every thumb tick
-        // even while the bubble did not exist.
+        y: slider._bubbleBelow ? slider.height + 6 : -28
         x: bubbleLoader.active
            ? Math.max(0, Math.min(slider.width - bubbleLoader.width,
                                   slider._thumbCentre
                                   - bubbleLoader.width / 2)) : 0
         sourceComponent: Item {
             opacity: slider._bubbleOpacity
-            width: bubbleText.implicitWidth + 16
+            width: Math.min(slider._bubbleMaxW,
+                            bubbleText.implicitWidth + 16)
             height: 22
             // No bubble shadow (Pratik Dec 24).
             Rectangle {
                 anchors.fill: parent
                 radius: 11
-                color: Theme.menuGlass
+                color: Theme.sliderBubbleGlass
                 border.width: 1
                 border.color: Theme.hairline
             }
             Text {
                 id: bubbleText
                 anchors.centerIn: parent
-                // Cached string (same text): _format ran a second
-                // time per drag tick here on top of onValueChanged.
+                width: Math.min(implicitWidth, slider._bubbleMaxW - 16)
                 text: slider._a11yText
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
                 color: Theme.text
                 font.family: Theme.font
                 font.pixelSize: Theme.subhead
@@ -278,36 +401,47 @@ Item {
             }
         }
     }
-    // Focus ring direct (SidebarItem precedent): Loader creation
-    // on focus added a frame of latency to keyboard navigation.
     Rectangle {
         anchors.fill: parent
-        anchors.margins: -3
+        anchors.margins: -Theme.focusRingOffset
         visible: slider.activeFocus && slider.enabled
                  && Theme.keyboardNavigation
-        radius: 17
+        radius: height / 2
         color: "transparent"
-        border.width: 2
+        border.width: Math.max(1, Theme.focusRingWidth)
         border.color: Theme.focusRing
     }
 
     MouseArea {
         id: dragArea
         anchors.fill: parent
+        // Taller hit area than the 28px row (F10), same width.
+        anchors.topMargin: -6
+        anchors.bottomMargin: -6
         preventStealing: true // Flickable panes must not eat the drag
         enabled: slider.enabled
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton // right/middle fall through
         cursorShape: Qt.ArrowCursor
         onPressed: mouse => {
             Theme.noteMouseFocus()
             slider.forceActiveFocus()
             slider._dragging = true
+            slider._preDragValue = slider._value
             slider._thumbScale.setTarget(1.08)
-            // Guarded: writing response re-derives the spring's
-            // omega/zeta constants even when unchanged.
-            if (slider._bubbleO.response !== 0.10)
-                slider._bubbleO.response = 0.10
-            slider._bubbleO.setTarget(1)
-            slider._dragTo(mouse.x)
+            slider._showBubble()
+            // F6: grabbing the thumb keeps the grab offset (no
+            // centre snap); pressing the track pages toward the
+            // click, then drags relative to the press point.
+            if (Math.abs(mouse.x - slider._thumbCentre) <= 12) {
+                slider._trackDrag = false
+                slider._grabOffset = mouse.x - slider._thumbCentre
+            } else {
+                slider._trackDrag = true
+                slider._dragStartX = mouse.x
+                slider._pageToward(mouse.x)
+                slider._dragStartValue = slider._value
+            }
         }
         onPositionChanged: mouse => {
             if (dragArea.pressed)
@@ -315,31 +449,74 @@ Item {
         }
         onReleased: slider._endDrag()
         onCanceled: slider._endDrag()
+        onDoubleClicked: mouse => {
+            if (isFinite(slider.defaultValue)) {
+                slider._setValue(slider.defaultValue, false)
+                slider._showBubble()
+            }
+        }
         onWheel: wheel => {
             if (!slider.enabled)
                 return
-            var dir = wheel.angleDelta.y > 0 ? 1 : -1
-            slider._setValue(slider.value + dir * slider._step, false)
+            // F4: horizontal/zero-delta events are not ours.
+            if (wheel.angleDelta.y === 0 && wheel.pixelDelta.y === 0)
+                return
+            var fine = (wheel.modifiers & Qt.ShiftModifier)
+                    || (wheel.modifiers & Qt.AltModifier)
+            var unit = slider._step * (fine ? 0.1 : 1)
+            // Trackpad pixelDelta accumulates (40px = one step);
+            // discrete angleDelta accumulates to a 120 notch.
+            var delta = wheel.pixelDelta.y !== 0
+                ? wheel.pixelDelta.y / 40
+                : wheel.angleDelta.y / 120
+            var dir = delta > 0 ? 1 : -1
+            // At the end in that direction, let the pane scroll.
+            if (slider._atEnd(dir)) {
+                slider._wheelAccum = 0
+                return
+            }
+            slider._wheelAccum += delta
+            var steps = Math.trunc(slider._wheelAccum)
+            if (steps !== 0) {
+                slider._wheelAccum -= steps
+                slider._setValue(slider._value + steps * unit, false)
+                slider._showBubble()
+            }
+            wheel.accepted = true
         }
     }
-    // Release/cancel shared tail (was duplicated verbatim).
+    function _atEnd(dir) {
+        return dir > 0 ? slider._value >= slider._hi
+                       : slider._value <= slider._lo
+    }
+    function _pageToward(mx) {
+        var targetX = slider._thumbCentre
+        if (mx > targetX)
+            slider._setValue(slider._value + slider._pageStep, true)
+        else if (mx < targetX)
+            slider._setValue(slider._value - slider._pageStep, true)
+    }
     function _endDrag() {
         slider._dragging = false
         slider._detentHeld = NaN
-        slider._thumbScale.setTarget(1)
-        if (slider._bubbleO.response !== 0.14)
-            slider._bubbleO.response = 0.14
-        slider._bubbleO.setTarget(0)
+        slider._preDragValue = NaN
+        slider._thumbScale.setTarget(
+            dragArea.containsMouse && slider.enabled ? 1.04 : 1)
+        bubbleHide.restart()
     }
     function _dragTo(mx) {
         if (!slider.enabled) return
-        var frac = Math.max(0, Math.min(1,
-            (mx - 10) / Math.max(1, slider._trackW)))
-        var v = slider.from + frac * slider._range
-        // Magnetic detents: snap within 3 px, break free past 6 px
-        // (hysteresis so hovering on a detent never flickers).
-        // Detent math only when detents exist: most sliders have
-        // none and paid pxPerUnit + isNaN checks per drag tick.
+        var v
+        if (slider._trackDrag) {
+            var dFrac = (mx - slider._dragStartX)
+                / Math.max(1, slider._trackW)
+            v = slider._dragStartValue + dFrac * slider._range
+        } else {
+            var frac = Math.max(0, Math.min(1,
+                (mx - slider._grabOffset - 10)
+                / Math.max(1, slider._trackW)))
+            v = slider._lo + frac * slider._range
+        }
         if (!slider._hasDetents) {
             slider._setValue(v, true)
             return
@@ -352,7 +529,7 @@ Item {
                 v = slider._detentHeld
         }
         if (isNaN(slider._detentHeld)) {
-            var detents = slider.detents
+            var detents = slider._detents
             for (var i = 0; i < detents.length; ++i) {
                 if (Math.abs(v - detents[i]) * pxPerUnit <= 3) {
                     slider._detentHeld = detents[i]
@@ -363,40 +540,63 @@ Item {
         }
         slider._setValue(v, true)
     }
-    // One key handler (was three). Focus ring must return for
-    // keyboard use after mouse use (frontend117, testing118):
-    // slider was the only keyboard-operable control missing the
-    // noteFocusArrival/noteKeyboard pair Toggle/Segmented have,
-    // so Theme.keyboardNavigation stayed false and the ring
-    // never showed while arrow-keying.
     onActiveFocusChanged: if (slider.activeFocus) Theme.noteFocusArrival()
     Keys.onPressed: event => {
         Theme.noteKeyboard()
-        if (!slider.enabled) return // focus can outlive enabled
-        if (event.key === Qt.Key_Left)
-            slider._setValue(slider.value - slider._step, false)
-        else if (event.key === Qt.Key_Right)
-            slider._setValue(slider.value + slider._step, false)
-        else if (event.key === Qt.Key_PageUp)
-            slider._setValue(slider.value + slider._step * 10, false)
-        else if (event.key === Qt.Key_PageDown)
-            slider._setValue(slider.value - slider._step * 10, false)
-        else if (event.key === Qt.Key_Home)
-            slider._setValue(slider.from, false)
-        else if (event.key === Qt.Key_End)
-            slider._setValue(slider.to, false)
-        else
+        if (!slider.enabled) return
+        // F5: Esc mid-drag restores the pre-drag value.
+        if (event.key === Qt.Key_Escape && slider._dragging) {
+            if (isFinite(slider._preDragValue))
+                slider._setValue(slider._preDragValue, true)
+            slider._endDrag()
+            event.accepted = true
             return
+        }
+        var rtl = LayoutMirroring.enabled
+        if (event.key === Qt.Key_Left)
+            slider._setValue(slider._value
+                + (rtl ? slider._step : -slider._step), false)
+        else if (event.key === Qt.Key_Right)
+            slider._setValue(slider._value
+                + (rtl ? -slider._step : slider._step), false)
+        else if (event.key === Qt.Key_Up)
+            slider._setValue(slider._value + slider._step, false)
+        else if (event.key === Qt.Key_Down)
+            slider._setValue(slider._value - slider._step, false)
+        else if (event.key === Qt.Key_PageUp)
+            slider._setValue(slider._value + slider._pageStep, false)
+        else if (event.key === Qt.Key_PageDown)
+            slider._setValue(slider._value - slider._pageStep, false)
+        else if (event.key === Qt.Key_Home)
+            slider._setValue(slider._lo, false)
+        else if (event.key === Qt.Key_End)
+            slider._setValue(slider._hi, false)
+        else if (event.key === Qt.Key_Space
+                 || event.key === Qt.Key_Return
+                 || event.key === Qt.Key_Enter) {
+            slider._showBubble() // feedback, no value change
+            event.accepted = true
+            return
+        } else
+            return
+        slider._showBubble()
         event.accepted = true
+    }
+    // Hover affordance (F10): thumb grows a touch, fill deepens.
+    Connections {
+        target: dragArea
+        function onContainsMouseChanged() {
+            if (!slider._dragging && slider.enabled)
+                slider._thumbScale.setTarget(
+                    dragArea.containsMouse ? 1.04 : 1)
+        }
     }
     function stepForTest(dtMs) {
         slider._spring.stepForTest(dtMs)
         slider._thumbScale.stepForTest(dtMs)
         slider._bubbleO.stepForTest(dtMs)
     }
-    // QA hook: show bubble without a pointer (screenshots).
     function showBubbleForTest() {
         slider._bubbleO.jumpTo(1)
     }
-
 }

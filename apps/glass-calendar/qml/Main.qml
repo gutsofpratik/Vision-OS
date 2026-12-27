@@ -1304,6 +1304,7 @@ GlassWindow {
                 GlassIconButton { icon: "plus"; label: qsTr("New Event")
                     onClicked: { win.editorType = "event"; win.openNew(win.selected, "") } } } }
         GlassSegmented { id: viewSeg
+            label: qsTr("View")
             // Search open at narrow width: the centred segment
             // slid under the search pill (Dec 26 audit).
             visible: !win.searchOpen || toolbar.width >= 760
@@ -3286,7 +3287,9 @@ GlassWindow {
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.caption
                                 font.weight: Font.DemiBold }
-                            GlassSegmented { width: parent.width
+                            GlassSegmented {
+                                label: qsTr("Edit scope")
+width: parent.width
                                 options: [{ label: qsTr("This event"), value: "occurrence" },
                                           { label: qsTr("Following"), value: "following" },
                                           { label: qsTr("All events"), value: "series" }]
@@ -3892,7 +3895,9 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize } } }
             Column { width: parent.width; spacing: 6
                 SectionLabel { text: qsTr("Repeat") }
-                GlassSegmented { width: parent.width
+                GlassSegmented {
+                    label: qsTr("Repeat")
+width: parent.width
                     options: [{ label: qsTr("Never"), value: "Never" },
                               { label: qsTr("Daily"), value: "Daily" },
                               { label: qsTr("Weekly"), value: "Weekly" },
@@ -3912,7 +3917,8 @@ GlassWindow {
                         text: "" + win.repeatInterval
                         onCommitted: win.repeatInterval = parseInt(text, 10)
                         onAccepted: win.saveEvent() }
-                    GlassSegmented { equalWidths: false
+                    GlassSegmented { label: qsTr("Repeat ends")
+                        equalWidths: false
                         options: [{ label: qsTr("Ends never"), value: "Never" },
                                   { label: qsTr("On date"), value: "On date" },
                                   { label: qsTr("After"), value: "After" }]
@@ -3948,7 +3954,9 @@ GlassWindow {
                 Column { width: parent.width; spacing: 6
                          visible: win.editingOccurrenceDate.length > 0
                     SectionLabel { text: qsTr("Apply changes to") }
-                    GlassSegmented { width: parent.width
+                    GlassSegmented {
+                        label: qsTr("Edit scope")
+width: parent.width
                         options: [{ label: qsTr("This event"), value: "occurrence" },
                                   { label: qsTr("Following"), value: "following" },
                                   { label: qsTr("All events"), value: "series" }]

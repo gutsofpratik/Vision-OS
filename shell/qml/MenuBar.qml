@@ -42,10 +42,15 @@ Window {
     // submenu, so the falloff was cut hard at the surface
     // edge. 28+height+18 leaves exactly 14 under the menu
     // and 18 under a submenu; panel position/size unchanged.
+    // Tray help tag (batch1082): the tooltip pill is a window
+    // overlay below the bar, so the surface grows to hold it
+    // (28 bar + 10 gap + up to 3-line tag + margin) like menus.
+    property bool trayTipShown: false
     height: win.openMenu !== "" || menuPanel.opacity > 0.01
             ? Math.max(28 + menuPanel.height,
                        submenuPanel.opacity > 0.01
-                       ? submenuPanel.y + submenuPanel.height : 0) + 18 : 28
+                       ? submenuPanel.y + submenuPanel.height : 0) + 18
+            : win.trayTipShown ? 28 + 10 + 64 + 6 : 28
     color: "transparent"
     flags: Qt.FramelessWindowHint
     property string openMenu: ""
@@ -2020,7 +2025,9 @@ Window {
                     GlassUI.GlassTooltip {
                         text: modelData.tooltip || modelData.appName
                               || modelData.title || modelData.id || ""
-                        shown: trayHover.hovered; above: false }
+                        shown: trayHover.hovered; above: false
+                        onTipVisibleChanged:
+                            win.trayTipShown = tipVisible }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.tooltip
                         || modelData.appName || modelData.title

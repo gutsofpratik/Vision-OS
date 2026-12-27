@@ -926,7 +926,9 @@ GlassWindow {
                          anchors.horizontalCenter: parent.horizontalCenter
                          anchors.top: parent.top; anchors.topMargin: 12
                          pad: 6; implicitHeight: 44
-                GlassSegmented { equalWidths: false
+                GlassSegmented {
+                    label: qsTr("Crop aspect")
+equalWidths: false
                     anchors.verticalCenter: parent.verticalCenter
                     value: win.cropAspect
                     options: [ { label: qsTr("Free"), value: "free" },
@@ -1004,7 +1006,9 @@ GlassWindow {
                              duration: Theme.reduceMotion ? 0 : Theme.springMs
                              easing.type: Easing.OutCubic } }
                          pad: 6; implicitHeight: 44
-                GlassSegmented { id: toolSeg; equalWidths: false
+                GlassSegmented {
+                    label: qsTr("Tool")
+id: toolSeg; equalWidths: false
                     anchors.verticalCenter: parent.verticalCenter
                     value: win.tool
                     options: [ { label: qsTr("Pen"), value: "pen" },
@@ -1071,7 +1075,9 @@ GlassWindow {
                 Rectangle { visible: win.tool !== "crop"
                             width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
-                GlassSegmented { visible: win.tool !== "crop"
+                GlassSegmented {
+                    label: qsTr("Stroke width")
+visible: win.tool !== "crop"
                     equalWidths: false
                     anchors.verticalCenter: parent.verticalCenter
                     value: String(win.strokeWidth)
@@ -1420,7 +1426,9 @@ GlassWindow {
                     GlassIconButton { icon: "folder"
                         label: qsTr("Open Screenshot window")
                         onClicked: win.showMarkupWindow() } }
-                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                GlassSegmented {
+                    label: qsTr("Capture mode")
+anchors.verticalCenter: parent.verticalCenter
                     equalWidths: false
                     value: win.mode
                     options: [ { label: qsTr("Full Screen"), value: "full" },

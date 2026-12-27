@@ -1141,6 +1141,7 @@ Flickable {
             GlassSlider { visible: rw.kind === "slider"
                 width: Math.min(150, rw.width * 0.45)
                 label: rw.label
+                percentMode: "range"; defaultValue: rw.def
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
                     return rw.kind === "slider"
@@ -1155,6 +1156,7 @@ Flickable {
             GlassSlider { visible: rw.kind === "realSlider"
                 width: Math.min(150, rw.width * 0.45)
                 label: rw.label
+                percentMode: "range"
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
                     ? Math.max(0, Backend.outputVolume)
@@ -3384,6 +3386,8 @@ Flickable {
                                     anchors.rightMargin: 14; width: 180
                                     anchors.verticalCenter: parent.verticalCenter
                                     from: 0.01; to: 1
+                                    percentMode: "value"
+                                    label: qsTr("Brightness")
                                     value: light.modelData.percent / 100
                                     onMoved: v => Backend.setBrightness(
                                         light.modelData.name,
@@ -3722,7 +3726,9 @@ Flickable {
                             text: qsTr("Dark and light variant")
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize }
-                        GlassSegmented { anchors.right: parent.right
+                        GlassSegmented {
+                            label: qsTr("Dark and light variant")
+anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("Auto"), value: "auto" },

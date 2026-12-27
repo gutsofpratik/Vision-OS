@@ -457,6 +457,13 @@ int main(int argc, char** argv) {
     checkNear(vapourPressureDeficitKpa(25.0, 100.0), 0.0, 1e-9,
               "vpd saturated zero");
     check(!vapourPressureDeficitKpa(25.0, 0.0), "vpd zero RH invalid");
+    // batch1113: second-batch formulas keep batch428's optional
+    // contract -- Magnus poles / sub-absolute-zero / overflow
+    // omit the metric, never inf or a below-absolute-zero value.
+    check(!vapourPressureDeficitKpa(-240.0, 50.0),
+          "batch1113 vpd below Magnus pole absent");
+    check(!vapourPressureDeficitKpa(-300.0, 50.0),
+          "batch1113 vpd sub-absolute-zero absent");
     checkEq(vpdWord(0.2), QStringLiteral("Low drying demand"),
             "vpd word low");
     checkEq(vpdWord(2.5),
@@ -468,6 +475,10 @@ int main(int argc, char** argv) {
     check(fp && *fp > -10.0 && *fp < -8.0, "frost point -10 dew");
     check(!frostPointC(2.0), "frost point warm dew absent");
     check(!frostPointC(nan), "frost point NaN");
+    check(!frostPointC(-250.0),
+          "batch1113 frost point below Magnus pole absent");
+    check(!frostPointC(-300.0),
+          "batch1113 frost point sub-absolute-zero absent");
 
     // Gust factor / gustiness.
     checkNear(gustFactor(20.0, 36.0), 1.8, 1e-9, "gust factor");
@@ -484,10 +495,18 @@ int main(int argc, char** argv) {
     check(densityAltitudeM(850.0, 30.0).value_or(0) > 1800.0,
           "density altitude hot and high");
     check(!densityAltitudeM(100.0, 20.0), "density altitude bad press");
+    check(!densityAltitudeM(1013.25, 1e308),
+          "batch1113 density altitude overflow absent");
+    check(!densityAltitudeM(1013.25, -300.0),
+          "batch1113 density altitude sub-absolute-zero absent");
 
     // Diurnal range.
     checkNear(diurnalRangeC(34.0, 21.0), 13.0, 1e-9, "diurnal range");
     check(!diurnalRangeC(20.0, 25.0), "diurnal hi<lo absent");
+    check(!diurnalRangeC(1e308, -1e308),
+          "batch1113 diurnal overflow absent");
+    check(!diurnalRangeC(-200.0, -300.0),
+          "batch1113 diurnal sub-absolute-zero absent");
     checkEq(diurnalRangeWord(13.0),
             QStringLiteral("Large day–night swing"), "diurnal word");
 

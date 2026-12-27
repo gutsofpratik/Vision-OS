@@ -357,7 +357,9 @@ re-read confirmed with verbatim tool errors:
   (49-vision-admin.rules: system-preference action families /
   pkexec pacman, AUTH_ADMIN_KEEP; off restores defaults);
   Allow accessories writes USB `authorized_default` (new
-  devices only).
+  devices only); Deny (and Lockdown's USB half) also installs
+  `99-vision-usb-accessories.rules` so it survives a restart
+  instead of resetting to Allow at boot.
 - **Users**: Add User / Change Password sheets are live — one
   pkexec (`useradd`/`chpasswd`, secret in a 0600 temp file,
   never argv, deleted either way), confirmed by `getent`

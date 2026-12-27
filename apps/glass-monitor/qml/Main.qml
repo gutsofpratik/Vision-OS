@@ -692,7 +692,9 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    width: 148; elide: Text.ElideRight
                    font.pixelSize: Theme.callout } }
-        GlassSegmented { anchors.horizontalCenter: parent.horizontalCenter
+        GlassSegmented {
+            label: qsTr("View")
+anchors.horizontalCenter: parent.horizontalCenter
                          anchors.verticalCenter: parent.verticalCenter
                          value: win.tab
                          options: [ { label: qsTr("CPU"), value: "cpu" },

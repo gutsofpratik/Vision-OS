@@ -634,9 +634,18 @@ private:
             // Short write (full disk): never rename a truncated
             // temp over the fired/snooze state -- cancel and keep
             // the previous state byte-exact (backend118).
-            if (f.write(bytes) == bytes.size())
-                f.commit();
-            else
+            if (f.write(bytes) == bytes.size()) {
+                // Security batch1060: remindd-state.json (fired
+                // reminder ids/times, snoozes) saves owner-only
+                // (0600) like the app stores, not default-umask
+                // 0644 readable by other local accounts.
+                f.setPermissions(QFileDevice::ReadOwner
+                                 | QFileDevice::WriteOwner);
+                if (f.commit())
+                    QFile::setPermissions(
+                        statePath(), QFileDevice::ReadOwner
+                                         | QFileDevice::WriteOwner);
+            } else
                 f.cancelWriting();
         }
     }

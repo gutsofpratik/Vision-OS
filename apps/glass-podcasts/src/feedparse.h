@@ -51,6 +51,15 @@
 // or empty; all-empty notes carry no summary key, so QML hides
 // the row instead of showing a blank one.
 #include <QHash>
+//  - Dublin Core <dc:date>/<dcterms:date> (batch1103) is a
+//    publication date: it fills in under pubDate/published
+//    (which win in any order) and over <updated>, so a feed
+//    carrying only dc:date -- the RSS 1.0 standard, also
+//    emitted by RSS 2.0 generators -- still dates its episodes
+//    instead of showing none. A <date> in any other (or no)
+//    namespace is not read.
+// Episode cap (100), title-required, summary strip/truncate and
+// first-summary-wins are unchanged. Harness NOT VM.
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
@@ -231,6 +240,7 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
     bool inItem = false;
     QVariantMap ep;
     QString publishedDate;
+    QString dcDate;
     QString updatedDate;
     int audioRank = 0;
     // Offer one enclosure as the episode audio: only a strictly
@@ -270,6 +280,7 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                 inItem = true;
                 ep.clear();
                 publishedDate.clear();
+                dcDate.clear();
                 updatedDate.clear();
                 epFallbackTitle.clear();
                 epFallbackSummary.clear();
@@ -330,6 +341,19 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                     publishedDate = cleanText(
                         xml.readElementText().trimmed(), 128);
                 continue;
+            } else if (name == QStringLiteral("date") && inItem
+                       && (xml.namespaceUri()
+                               == QStringLiteral(
+                                      "http://purl.org/dc/elements/1.1/")
+                           || xml.namespaceUri()
+                               == QStringLiteral(
+                                      "http://purl.org/dc/terms/"))) {
+                // batch1103: dc:date/dcterms:date, matched by
+                // namespace -- the local name alone is "date",
+                // which foreign vocabularies also use.
+                if (dcDate.isEmpty())
+                    dcDate = xml.readElementText().trimmed();
+                continue;
             } else if (name == QStringLiteral("updated") && inItem) {
                 if (updatedDate.isEmpty())
                     updatedDate = cleanText(
@@ -384,7 +408,8 @@ inline Result parse(const QByteArray& body, const QUrl& feedUrl) {
                 && inItem) {
                 inItem = false;
                 const QString date = !publishedDate.isEmpty()
-                    ? publishedDate : updatedDate;
+                    ? publishedDate
+                    : !dcDate.isEmpty() ? dcDate : updatedDate;
                 if (!date.isEmpty())
                     ep[QStringLiteral("date")] = date;
                 if (ep.value(QStringLiteral("title"))

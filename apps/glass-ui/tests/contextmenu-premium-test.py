@@ -60,14 +60,14 @@ check("anchors.leftMargin: 5; anchors.rightMargin: 5" not in menu,
       "per-row highlight rects gone")
 check("Behavior on opacity" in menu, "pill/panel fade behaviour")
 # separators label-aligned
-check("anchors.leftMargin: root._labelX" in menu,
+check("anchors.leftMargin: root._rtl ? 10 : root._labelX" in menu,
       "separator aligns to label column")
-check("anchors.leftMargin: root._subLabelX" in menu,
+check("anchors.leftMargin: root._rtl ? 10 : root._subLabelX" in menu,
       "submenu separator aligns to label column")
 # icon/check/chevron/shortcut grammar
-check("x: root._labelX - 25; width: 16; height: 16" in menu,
+check(": root._labelX - 25" in menu and "width: 16; height: 16" in menu,
       "16px leading icon column")
-check('name: row._hasSub ? "chevron-right" : ""' in menu,
+check('"chevron-right"' in menu and '"chevron-left"' in menu,
       "submenu chevron drawn")
 check("font.pixelSize: Theme.subhead" in menu,
       "shortcut tail quiet subhead")

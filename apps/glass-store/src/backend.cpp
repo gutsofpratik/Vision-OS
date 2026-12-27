@@ -2,6 +2,7 @@
 #include "permedit.h"
 #include "fulldiskprivacy.h"
 #include "compatroute.h"
+#include "installgate.h"
 #include "trustedexe.h"
 #include "storeqa.h"
 #include <QSysInfo>
@@ -2146,6 +2147,93 @@ void StoreBackend::dryRun(const QString& remote, const QString& appId) {
          QStringLiteral("--noninteractive"), remote, appId},
         QStringLiteral("dry run of %1 from %2").arg(appId, remote));
 }
+bool StoreBackend::flatpakInstallGateAllows(const QString& what,
+                                            bool mayPrompt) {
+    // Fixed system paths, exactly where Settings writes the
+    // rules; no env override (a leaked session env must not
+    // point the gate at an empty file and ungate installs).
+    auto readRule = [](const QString& path, bool& unreadable) {
+        QFile f(path);
+        if (!f.exists()) { unreadable = false; return QString(); }
+        if (!f.open(QIODevice::ReadOnly)) {
+            unreadable = true; return QString();
+        }
+        unreadable = false;
+        return QString::fromUtf8(f.readAll());
+    };
+    bool askUnreadable = false, storeUnreadable = false;
+    const QString askText = readRule(
+        QStringLiteral("/etc/polkit-1/rules.d/"
+                       "49-vision-ask-to-buy.rules"),
+        askUnreadable);
+    const QString storeText = readRule(
+        QStringLiteral("/etc/polkit-1/rules.d/"
+                       "47-vision-store.rules"),
+        storeUnreadable);
+    if (askUnreadable || storeUnreadable) {
+        // Fail closed: a restriction file that exists but
+        // cannot be read is not proof installs are allowed.
+        m_status = QStringLiteral(
+            "A Settings restriction rule exists but could not be "
+            "read, so %1 was not attempted.").arg(what);
+        emit changed(); return false;
+    }
+    switch (StoreInstallGate::decide(askText.toStdString(),
+                                     storeText.toStdString())) {
+    case StoreInstallGate::Decision::Allow:
+        return true;
+    case StoreInstallGate::Decision::DenyStoreContentNone:
+        m_status = QStringLiteral(
+            "Allowed store content is set to None in Settings "
+            "(Screen Time > Content & Privacy Restrictions), "
+            "so %1 was refused.").arg(what);
+        emit changed(); return false;
+    case StoreInstallGate::Decision::NeedAdminApproval:
+        break;
+    }
+    if (!mayPrompt) {
+        m_status = QStringLiteral(
+            "Ask to buy is on in Settings, so %1 needs "
+            "administrator approval; retry it manually to "
+            "approve.").arg(what);
+        emit changed(); return false;
+    }
+    const QString pk = pkexecPath();
+    const QString trueExe = trustedExe(QStringLiteral("true"));
+    if (pk.isEmpty() || trueExe.isEmpty()) {
+        m_status = QStringLiteral(
+            "Ask to buy is on in Settings, but pkexec was not "
+            "found in a trusted system directory, so %1 was "
+            "not attempted.").arg(what);
+        emit changed(); return false;
+    }
+    m_status = QStringLiteral(
+        "Ask to buy is on: administrator approval is needed "
+        "for %1…").arg(what);
+    emit changed();
+    // Approval only: pkexec true runs nothing as root beyond
+    // the no-op; the install itself stays the --user lane.
+    // Synchronous like the other short captures, with room to
+    // type a password; a dismissed prompt refuses the install.
+    QProcess proc;
+    proc.setProcessEnvironment(sanitizedPkexecEnv());
+    proc.start(pk, {trueExe});
+    if (!proc.waitForFinished(120000)) {
+        proc.kill(); proc.waitForFinished(1000);
+        m_status = QStringLiteral(
+            "Administrator approval for %1 timed out; nothing "
+            "was installed.").arg(what);
+        emit changed(); return false;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit
+        || proc.exitCode() != 0) {
+        m_status = QStringLiteral(
+            "Administrator approval for %1 was not given; "
+            "nothing was installed.").arg(what);
+        emit changed(); return false;
+    }
+    return true;
+}
 void StoreBackend::install(const QString& remote, const QString& appId) {
     if (refuseIfMasterOff()) return;
     if (remote.isEmpty()) {
@@ -2154,6 +2242,9 @@ void StoreBackend::install(const QString& remote, const QString& appId) {
     }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (!flatpakInstallGateAllows(
+            QStringLiteral("install of %1").arg(appId), true))
+        return;
     m_pendingJobKind = QStringLiteral("install");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
@@ -2336,7 +2427,13 @@ void StoreBackend::routeFile(const QString& rawPath) {
         // Explicit user action: no metered/offline pre-gate
         // (Pratik Dec 20: useless safety checks hata do). The
         // metered pause still applies to automatic queued
-        // retries in processQueue().
+        // retries in processQueue(). The Ask to buy /
+        // store-content gate (batch1095) is not a safety
+        // check of that kind: it is the restriction itself.
+        if (!flatpakInstallGateAllows(
+                QStringLiteral("install of %1")
+                    .arg(QFileInfo(path).fileName()), true))
+            return;
         run({QStringLiteral("install"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), path},
             QStringLiteral("install of %1").arg(QFileInfo(path).fileName()));
@@ -2575,6 +2672,9 @@ void StoreBackend::reinstallApp(const QString& source, const QString& remote, co
         }
         QString err;
         if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+        if (!flatpakInstallGateAllows(
+                QStringLiteral("install of %1").arg(appId), true))
+            return;
         m_pendingJobKind = QStringLiteral("install");
         m_pendingJobSource = source; m_pendingJobRemote = remote;
         m_pendingJobAppId = appId;
@@ -3522,6 +3622,16 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
             m_status = QStringLiteral("Queued Flatpak install of %1 has no known remote — not guessing one; remove it and search again.").arg(appId);
             emit changed(); return false;
         }
+        // Batch1095 gate on replay too: a restriction turned
+        // on after queueing binds the retry. Automatic retries
+        // never pop the approval prompt (mayPrompt only on a
+        // manual retry); refusal parks the item as failed.
+        if (!flatpakInstallGateAllows(
+                QStringLiteral("install of %1").arg(appId),
+                m_queueManualRetry)) {
+            m_activeQueueId.clear(); m_pendingJobKind.clear();
+            return false;
+        }
         run({QStringLiteral("install"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), remote, appId},
             QStringLiteral("install of %1 from %2 (queued retry)").arg(appId, remote));
@@ -3651,7 +3761,21 @@ void StoreBackend::retryQueued(const QString& id) {
         item[QStringLiteral("attempts")] = 0; // manual retry resets backoff
         item[QStringLiteral("nextRetryAt")] = 0; // ...and any backoff
         v = item; saveQueue();
-        startQueued(item);
+        // Manual retry may prompt for Ask to buy approval
+        // (batch1095); automatic retries may not.
+        m_queueManualRetry = true;
+        const bool started = startQueued(item);
+        m_queueManualRetry = false;
+        if (!started && !m_busy) {
+            // Park like processQueue does, or the 5s timer
+            // would retry a refused install forever.
+            item[QStringLiteral("state")] = QStringLiteral("failed");
+            item[QStringLiteral("nextRetryAt")] = 0;
+            if (item.value(QStringLiteral("lastError"))
+                    .toString().isEmpty())
+                item[QStringLiteral("lastError")] = m_status;
+            v = item; saveQueue();
+        }
         emit changed();
         return;
     }

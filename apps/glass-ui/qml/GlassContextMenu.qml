@@ -70,6 +70,18 @@ Item {
     visible: root._shown || root._panelOpacity > 0.01
     anchors.fill: parent
     z: 20000
+    // F7/F8 (batch1067): RTL mirrors geometry/chevron/arrows
+    // below; the surface announces as a menu, not a plain item.
+    readonly property bool _rtl:
+        Qt.application.layoutDirection === Qt.RightToLeft
+    Accessible.role: Accessible.PopupMenu
+    // F5: real text measurement (CJK/emoji/caps under-measured
+    // by char counts and elided despite room).
+    TextMetrics { id: labelMetrics
+        font.family: Theme.font; font.pixelSize: Theme.fontSize }
+    TextMetrics { id: tailMetrics
+        font.family: Theme.font; font.pixelSize: Theme.subhead
+        font.letterSpacing: 0.3 }
 
     readonly property int rowHeight: Theme.menuRow
     // Label column x shared by every row (was a hasGlyph ternary
@@ -85,9 +97,67 @@ Item {
     // model itself is replaced: three readonly bindings used to
     // re-loop the model independently on every model change.
     property var _metrics: root._computeMetrics()
+    Component.onCompleted: root._metrics = root._computeMetrics()
     onModelChanged: {
         root._metrics = root._computeMetrics()
         if (root._subParent >= 0) root.closeSubmenu()
+        root._typeBuffer = ""
+        // F10 revalidate: highlight must not point past the new
+        // end / at a separator / at a disabled row, and panel
+        // geometry reclamps to the new size.
+        if (root.currentIndex >= 0
+                && !root.entryEnabled(root.currentIndex))
+            root.currentIndex = -1
+        if (root._shown) root._reclampPanel()
+    }
+    onWidthChanged: if (root._shown) root._reclampPanel()
+    onHeightChanged: if (root._shown) root._reclampPanel()
+    function _reclampPanel() {
+        const rw = root.width > 0 ? root.width
+                 : (Window.window ? Window.window.width : 0)
+        const rh = root.height > 0 ? root.height
+                 : (Window.window ? Window.window.height : 0)
+        if (rw > 0) root._panelX = Math.max(4, Math.min(
+            root._panelX, Math.max(4, rw - root._panelWidth - 4)))
+        if (rh > 0) root._panelY = Math.max(4, Math.min(
+            root._panelY, Math.max(4, rh - root._panelHeight - 4)))
+    }
+    // F4: never wider/taller than the window (8px margins);
+    // a <368px window used to spill panel+tail past the edge.
+    readonly property int _panelWidth: root.width > 8
+        ? Math.min(root.menuWidth, root.width - 8) : root.menuWidth
+    readonly property int _panelHeight: root.height > 8
+        ? Math.min(root.menuHeight, root.height - 8) : root.menuHeight
+    readonly property int _subPanelWidth: root.width > 8
+        ? Math.min(root._subMetrics.width, root.width - 8)
+        : root._subMetrics.width
+    readonly property int _subPanelHeight: root.height > 8
+        ? Math.min(root._subMetrics.height, root.height - 8)
+        : root._subMetrics.height
+    // F10 type-select buffer (timed, normalised).
+    property string _typeBuffer: ""
+    property real _typeAt: 0
+    function _normType(t) {
+        return String(t).trim().toLowerCase()
+            .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+            .replace(/^[^a-z0-9]+/, "")
+    }
+    function _triggerId(entries, metrics, i) {
+        const e = entries[i]
+        if (e.id !== undefined) return String(e.id)
+        // F5: duplicate id-less labels trigger distinguishably.
+        return metrics.displays && metrics.displays[i]
+            ? metrics.displays[i] : String(e.label)
+    }
+    function _rowAt(entries, y) {
+        let acc = 0
+        for (let i = 0; i < entries.length; ++i) {
+            const h = (entries[i] && entries[i].separator)
+                ? 9 : root.rowHeight
+            if (y >= acc && y < acc + h) return i
+            acc += h
+        }
+        return -1
     }
     readonly property bool hasGlyph: root._metrics.hasGlyph
     readonly property int menuWidth: root._metrics.width
@@ -118,25 +188,40 @@ Item {
         // Type-select first letters cached in the same walk: the
         // key handler used to charAt+toLowerCase every label on
         // every keystroke.
-        const firsts = []
+        const firsts = [], norms = [], displays = []
+        const seen = {}
+        let hasEnabled = false
         for (let i = 0; i < model.length; ++i) {
             const e = model[i]
             h += (e && e.separator) ? 9 : root.rowHeight
-            if (!e) continue
-            if (e.glyph || e.icon) glyph = true
-            if (e.checked) checked = true
-            if (!e.label) continue
+            if (!e || e.separator || !e.label) continue
             labelled = true
-            firsts[i] = e.label.charAt(0).toLowerCase()
-            let need = (checked ? 26 : 12) + e.label.length * 7.2 + 16
+            if (e.enabled !== false) hasEnabled = true
+            const label = String(e.label)
+            norms[i] = root._normType(label)
+            firsts[i] = norms[i].charAt(0)
+            // F5 duplicate labels display (and trigger) as (2)/(3).
+            seen[label] = (seen[label] || 0) + 1
+            displays[i] = seen[label] > 1
+                ? label + " (" + seen[label] + ")" : label
+            labelMetrics.text = displays[i]
+            let need = (checked ? 26 : 12)
+                     + labelMetrics.advanceWidth + 16
             // Submenu rows trade the shortcut tail for the chevron.
+            // Measure the PAINTED tail: why when disabled, else
+            // shortcut (a long why used to be measured as the
+            // short shortcut and clipped).
             const hasSub = !!(e.submenu && e.submenu.length)
             const tail = hasSub ? ""
-                       : (e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
-                          ? String(e.why) : ""))
-            if (tail.length) need += tail.length * 6.8 + 20
-            else if (hasSub) need += 22 // chevron + right margin
+                          ? String(e.why)
+                       : (e.enabled !== false
+                          && e.shortcut !== undefined
+                          ? String(e.shortcut) : ""))
+            if (tail.length) {
+                tailMetrics.text = tail
+                need += Math.min(tailMetrics.advanceWidth, 140) + 20
+            } else if (hasSub) need += 22 // chevron + right margin
             if (need > w) w = need
         }
         if (glyph) w += 28 // leading-glyph column, when present
@@ -144,8 +229,10 @@ Item {
         // adding 28 to the floored width widened short menus.
         w = Math.max(150, floorW, w)
         return { hasGlyph: glyph, hasChecked: checked,
+                 hasEnabled: hasEnabled, labelled: labelled,
                  width: Math.min(Math.ceil(w), Math.max(368, floorW)),
-                 height: h, firsts: firsts }
+                 height: h, firsts: firsts, norms: norms,
+                 displays: displays }
     }
     // Panel geometry lives on root so the panel tree itself can be
     // Loader-built on first open (below) and destroyed after exit.
@@ -156,6 +243,9 @@ Item {
         menuLoader.item ? menuLoader.item.panelOpacity : 0
 
     function openAt(x, y) {
+        // F6: macOS never presents an empty / separators-only /
+        // all-disabled menu (blank panel, no reachable row).
+        if (!root._metrics.hasEnabled) return
         // root may not be laid out yet when opened from
         // Component.onCompleted (width 0 clamps every menu to x=4);
         // fall back to the window size, which is already known.
@@ -163,7 +253,7 @@ Item {
                  : (Window.window ? Window.window.width : 0)
         const rh = root.height > 0 ? root.height
                  : (Window.window ? Window.window.height : 0)
-        const mw = root.menuWidth, mh = root.menuHeight
+        const mw = root._panelWidth, mh = root._panelHeight
         root._panelX = Math.max(4, Math.min(x, rw - mw - 4))
         root._panelY = Math.max(4, Math.min(y, rh - mh - 4))
         // Scale out of the corner nearest the requested anchor point.
@@ -173,6 +263,7 @@ Item {
             ? (right ? Item.BottomRight : Item.BottomLeft)
             : (right ? Item.TopRight : Item.TopLeft)
         root.currentIndex = -1
+        root._typeBuffer = ""
         root._spaceArmed = false
         root.closeSubmenu()
         root._shown = true
@@ -227,7 +318,7 @@ Item {
         const e = root.model[i]
         root.closeSubmenu()
         root._shown = false
-        root.triggered(i, e.id !== undefined ? String(e.id) : String(e.label))
+        root.triggered(i, root._triggerId(root.model, root._metrics, i))
     }
 
     // ---- Submenu (one level; see header) ----
@@ -274,18 +365,26 @@ Item {
             return
         root._pendingSub = -1; subHoverTimer.stop()
         const entries = root.model[i].submenu
+        const subMetrics = root._computeMetrics(entries, 0)
+        if (!subMetrics.hasEnabled) return // F6, as openAt
         root._subModel = entries
-        root._subMetrics = root._computeMetrics(entries, 0)
+        root._subMetrics = subMetrics
         const rw = root.width > 0 ? root.width
                  : (Window.window ? Window.window.width : 0)
         const rh = root.height > 0 ? root.height
                  : (Window.window ? Window.window.height : 0)
-        const sw = root._subMetrics.width, sh = root._subMetrics.height
+        const sw = root._subPanelWidth, sh = root._subPanelHeight
         // Beside the parent, overlapping its hairline by 6; flip to
         // the left when the right side would leave the window.
-        let x = root._panelX + root.menuWidth - 6
-        let flipped = false
-        if (x + sw > rw - 4) { x = root._panelX - sw + 6; flipped = true }
+        // F7: submenu opens toward the reading direction.
+        let x = root._rtl ? root._panelX - sw + 6
+                          : root._panelX + root._panelWidth - 6
+        let flipped = root._rtl
+        if (!root._rtl && x + sw > rw - 4) {
+            x = root._panelX - sw + 6; flipped = true
+        } else if (root._rtl && x < 4) {
+            x = root._panelX + root._panelWidth - 6; flipped = false
+        }
         root._subX = Math.max(4, Math.min(x, Math.max(4, rw - sw - 4)))
         // First submenu row aligns with the parent row (both panels
         // carry the same 6px content margin, hence rowTop - 6).
@@ -314,6 +413,16 @@ Item {
             }
         }
     }
+    // F3: PageUp/PageDown page by the visible row count.
+    function page(dir, inSub) {
+        const ph = inSub ? root._subPanelHeight : root._panelHeight
+        const visible = Math.max(1,
+            Math.floor((ph - 12) / root.rowHeight))
+        for (let n = 0; n < visible; ++n) {
+            if (inSub) root.moveSub(dir)
+            else { root.move(dir); root.syncSubAfterParentNav() }
+        }
+    }
     function activateSub(j) {
         if (!root._shown || root._subParent < 0) return
         const e = root._subModel[j]
@@ -321,8 +430,8 @@ Item {
         const parent = root._subParent
         root.closeSubmenu()
         root._shown = false
-        root.triggered(parent,
-                       e.id !== undefined ? String(e.id) : String(e.label))
+        root.triggered(parent, root._triggerId(
+            root._subModel, root._subMetrics, j))
     }
     // Keyboard moved the parent highlight while a submenu is open:
     // follow it (switch submenu / close on a leaf), mac-style.
@@ -397,12 +506,30 @@ Item {
             event.accepted = true
         } else if (modified) {
             event.accepted = true
-        } else if (event.key === Qt.Key_Left) {
+        } else if (event.key === Qt.Key_Tab
+                   || event.key === Qt.Key_Backtab) {
+            // F3: Tab is trapped as movement while shown; it
+            // must never focus controls behind the open menu.
+            root._spaceArmed = false
+            const dir = (event.key === Qt.Key_Backtab
+                || (event.modifiers & Qt.ShiftModifier)) ? -1 : 1
+            if (inSub) root.moveSub(dir)
+            else { root.move(dir); root.syncSubAfterParentNav() }
+            event.accepted = true
+        } else if (event.key === Qt.Key_PageDown
+                   || event.key === Qt.Key_PageUp) {
+            root._spaceArmed = false
+            root.page(event.key === Qt.Key_PageDown ? 1 : -1, inSub)
+            event.accepted = true
+        } else if (event.key === (root._rtl ? Qt.Key_Right
+                                            : Qt.Key_Left)) {
+            // F7: back-arrow closes the submenu (mirrored in RTL).
             root._spaceArmed = false
             if (root._subParent >= 0) {
                 root.closeSubmenu(); event.accepted = true
             }
-        } else if (event.key === Qt.Key_Right) {
+        } else if (event.key === (root._rtl ? Qt.Key_Left
+                                            : Qt.Key_Right)) {
             root._spaceArmed = false
             if (!inSub && root.entryEnabled(root.currentIndex)
                     && root.hasSubmenu(root.currentIndex)) {
@@ -452,23 +579,40 @@ Item {
             event.accepted = true
         } else if (event.text.length === 1) { // type-select
             root._spaceArmed = false
-            const ch = event.text.toLowerCase()
-            const firsts = inSub ? root._subMetrics.firsts
-                                 : root._metrics.firsts
-            const m = inSub ? root._subModel : root.model
-            const len = m.length
-            const from = inSub ? root._subIndex : root.currentIndex
-            for (let n = 1; n <= len; ++n) {
-                const i = (from + n) % len
-                const e = m[i]
-                if (e && !e.separator && e.enabled !== false
-                        && firsts[i] === ch) {
-                    if (inSub) root._subIndex = i
-                    else {
-                        root.currentIndex = i
-                        root.syncSubAfterParentNav()
+            // F10: timed multi-char buffer over normalised
+            // labels ("sort" vs "save"); repeating one letter
+            // cycles, as before.
+            const ch = root._normType(event.text)
+            if (ch.length) {
+                const now = Date.now()
+                root._typeBuffer = (now - root._typeAt > 800)
+                    ? ch : root._typeBuffer + ch
+                root._typeAt = now
+                const buf = root._typeBuffer
+                const cycle = buf.length > 1
+                    && buf.split("").every(c => c === buf.charAt(0))
+                const needle = cycle ? buf.charAt(0) : buf
+                const norms = inSub ? root._subMetrics.norms
+                                    : root._metrics.norms
+                const m = inSub ? root._subModel : root.model
+                const len = m.length
+                const from = inSub ? root._subIndex
+                                   : root.currentIndex
+                const start = (buf.length > 1 && !cycle && from >= 0)
+                    ? 0 : 1
+                for (let n = start; n <= len; ++n) {
+                    const i = ((from + n) % len + len) % len
+                    const e = m[i]
+                    if (e && !e.separator && e.enabled !== false
+                            && norms[i]
+                            && norms[i].indexOf(needle) === 0) {
+                        if (inSub) root._subIndex = i
+                        else {
+                            root.currentIndex = i
+                            root.syncSubAfterParentNav()
+                        }
+                        break
                     }
-                    break
                 }
             }
             event.accepted = true
@@ -510,20 +654,25 @@ Item {
             // Click-away dismiss (transparent catcher, no dim).
             // Wheel never dismisses (batch377/batch158): a long
             // menu scrolls in its Flickable, elsewhere inert.
-            MouseArea { anchors.fill: parent; enabled: root._shown
+            // F9: catcher stays live through the exit fade so
+            // the second click of a double-click is swallowed,
+            // not delivered to the control behind the panel.
+            MouseArea { anchors.fill: parent
+                        enabled: root._shown
+                            || root._panelOpacity > 0.01
                         acceptedButtons: Qt.LeftButton
                             | Qt.RightButton | Qt.MiddleButton
-                        onClicked: root.close() }
+                        onClicked: if (root._shown) root.close() }
             // No menu shadow (Pratik Dec 24): rim/hairline
             // only, mac glass menu sits shadowless.
             GlassPanel {
                 id: panel
                 x: root._panelX; y: root._panelY
-                width: root.menuWidth
+                width: root._panelWidth
                 // Long menus scroll inside the window instead of
                 // clipping off both ends (20-item menu, small window).
-                height: Math.min(root.menuHeight,
-                                 Math.max(120, root.height - 8))
+                height: root._panelHeight
+                Accessible.role: Accessible.PopupMenu
                 enabled: root._shown
                 radius: Theme.radiusMenu
                 color: root.panelColor
@@ -565,7 +714,9 @@ Item {
                     contentHeight: menuCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
                     function ensureVisible(i) {
-                        const y = i * root.rowHeight
+                        // F2: separators are 9px, rows 28px;
+                        // i*rowHeight over-scrolled per separator.
+                        const y = root._rowOffset(root.model, i)
                         if (y < menuFlick.contentY)
                             menuFlick.contentY = y
                         else if (y + root.rowHeight
@@ -595,8 +746,11 @@ Item {
                     // (JS object walks) on every panel resize/hover.
                     readonly property bool _sep: !!row.modelData.separator
                     readonly property string _label:
-                        row.modelData.label !== undefined
-                        ? String(row.modelData.label) : ""
+                        root._metrics.displays
+                        && root._metrics.displays[row.index]
+                        ? root._metrics.displays[row.index]
+                        : (row.modelData.label !== undefined
+                           ? String(row.modelData.label) : "")
                     readonly property bool _danger: !!row.modelData.danger
                     readonly property bool _checked: !!row.modelData.checked
                     readonly property bool _hasSub:
@@ -624,8 +778,8 @@ Item {
                     readonly property string tail: row.enabledRow
                         ? row._shortcutText : row._whyText
                     readonly property bool hasTail: !row._sep && !row._hasSub
-                        && (row._hasShortcut
-                            || (!row.enabledRow && row._hasWhy))
+                        && (row.enabledRow ? row._hasShortcut
+                                           : row._hasWhy)
                     // One compare per row per hover move: highlight,
                     // check, glyph, label and tail bindings each
                     // re-ran currentIndex === index (5N evaluations
@@ -642,15 +796,16 @@ Item {
                         // across the glyph gutter
                         visible: row._sep
                         anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: root._labelX
-                        anchors.rightMargin: 10
+                        anchors.leftMargin: root._rtl ? 10 : root._labelX
+                        anchors.rightMargin: root._rtl ? root._labelX : 10
                         anchors.verticalCenter: parent.verticalCenter
                         height: 1; color: Theme.hairline
                     }
                     // Highlight is the panel's single pill.
                     GlassIcon { // checkmark, drawn never unicode
                         visible: row._checked
-                        x: 6; width: 14; height: 14
+                        x: root._rtl ? panel.width - 20 : 6
+                        width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._checked ? "check" : ""
                         opacity: row.enabledRow ? 1
@@ -660,7 +815,9 @@ Item {
                     }
                     GlassIcon { // leading glyph, drawn (icon entries)
                         visible: !row._sep && row._icon.length > 0
-                        x: root._labelX - 25; width: 16; height: 16
+                        x: root._rtl ? panel.width - root._labelX + 9
+                                     : root._labelX - 25
+                        width: 16; height: 16
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._icon
                         opacity: row._current && row.enabledRow ? 1
@@ -673,9 +830,12 @@ Item {
                         textFormat: Text.PlainText
                         visible: !row._sep && row._icon.length === 0
                                  && row._glyph.length > 0
-                        x: root._labelX - 28; width: 24
+                        x: root._rtl ? panel.width - root._labelX + 4
+                                     : root._labelX - 28
+                        width: 24
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -688,13 +848,17 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         visible: !row._sep
-                        x: root._labelX
+                        x: root._rtl
+                           ? panel.width - root._labelX - width : root._labelX
                         anchors.verticalCenter: parent.verticalCenter
-                        width: panel.width - root._labelX - 12
+                        width: Math.max(0, panel.width - root._labelX - 12
                                - (row.hasTail
-                                  ? tailText.implicitWidth + 14
-                                  : (row._hasSub ? 20 : 0))
+                                  ? tailText.width + 14
+                                  : (row._hasSub ? 20 : 0)))
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        horizontalAlignment: root._rtl
+                            ? Text.AlignRight : Text.AlignLeft
                         text: row._sep ? "" : row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1
@@ -706,8 +870,13 @@ Item {
                     Text { id: tailText // shortcut / why-disabled
                         textFormat: Text.PlainText
                         visible: row.hasTail
-                        anchors.right: parent.right; anchors.rightMargin: 12
+                        x: root._rtl ? 12
+                                     : parent.width - 12 - width
+                        width: Math.min(implicitWidth,
+                                        panel.width * 0.38)
                         anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: row.hasTail ? row.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -722,10 +891,12 @@ Item {
                     GlassIcon { // submenu chevron, drawn (chevron-right,
                         // same glyph GlassChevron rotates)
                         visible: row._hasSub
-                        anchors.right: parent.right; anchors.rightMargin: 8
+                        x: root._rtl ? 8 : parent.width - 21
                         width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
-                        name: row._hasSub ? "chevron-right" : ""
+                        name: row._hasSub
+                            ? (root._rtl ? "chevron-left"
+                                         : "chevron-right") : ""
                         opacity: row._current && row.enabledRow ? 1
                                : row.enabledRow ? 0.72
                                : Theme.menuDisabledOpacity
@@ -734,17 +905,54 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        // No hover delivery on separator/disabled rows:
-                        // onEntered only ever selects enabled rows.
                         hoverEnabled: row.enabledRow
-                        enabled: !row._sep
+                        enabled: !row._sep && root._shown
                         acceptedButtons: Qt.LeftButton
                             | Qt.RightButton | Qt.MiddleButton
                         cursorShape: Qt.ArrowCursor
-                        onEntered: if (row.enabledRow) root.hoverParent(row.index)
-                        // Right/middle dismiss, never invoke (mac).
-                        onClicked: mouse => mouse.button === Qt.LeftButton
-                            ? root.clickParent(row.index) : root.close()
+                        // F9 press-drag-release tracking (mac):
+                        // press, drag to a row, release selects;
+                        // drag-off the panel cancels.
+                        property bool _pressing: false
+                        onEntered: if (row.enabledRow && !pressed)
+                            root.hoverParent(row.index)
+                        onPressed: mouse => {
+                            if (mouse.button === Qt.LeftButton
+                                    && row.enabledRow) {
+                                _pressing = true
+                                root.hoverParent(row.index)
+                            }
+                        }
+                        onPositionChanged: mouse => {
+                            if (!_pressing) return
+                            const pt = row.mapToItem(panel,
+                                mouse.x, mouse.y)
+                            const j = root._rowAt(root.model,
+                                pt.y - 6 + menuFlick.contentY)
+                            if (j >= 0 && root.entryEnabled(j))
+                                root.hoverParent(j)
+                        }
+                        onReleased: mouse => {
+                            if (!_pressing
+                                    || mouse.button !== Qt.LeftButton)
+                                return
+                            _pressing = false
+                            const pt = row.mapToItem(panel,
+                                mouse.x, mouse.y)
+                            if (pt.x < 0 || pt.y < 0
+                                    || pt.x > panel.width
+                                    || pt.y > panel.height) return
+                            if (root.entryEnabled(root.currentIndex))
+                                root.clickParent(root.currentIndex)
+                        }
+                        // Right/middle dismiss on enabled rows,
+                        // never invoke; on a disabled row every
+                        // button keeps the menu open (uniform).
+                        onClicked: mouse => {
+                            if (!row.enabledRow) return
+                            if (mouse.button !== Qt.LeftButton)
+                                root.close()
+                        }
                     }
                     Accessible.role: row._sep ? Accessible.Separator
                                               : Accessible.MenuItem
@@ -754,8 +962,10 @@ Item {
                     Accessible.checkable:
                         row.modelData.checked !== undefined
                     Accessible.checked: row._checked
-                    Accessible.focusable: !row._sep
-                    Accessible.onPressAction: root.activate(row.index)
+                    Accessible.focusable: row.enabledRow
+                    Accessible.selected: row._current
+                    Accessible.onPressAction:
+                        if (row.enabledRow) root.activate(row.index)
                 }
             }
                 }
@@ -769,9 +979,9 @@ Item {
             GlassPanel {
                 id: subPanel
                 x: root._subX; y: root._subY
-                width: root._subMetrics.width
-                height: Math.min(root._subMetrics.height,
-                                 Math.max(120, root.height - 8))
+                width: root._subPanelWidth
+                height: root._subPanelHeight
+                Accessible.role: Accessible.PopupMenu
                 visible: root._subParent >= 0 || opacity > 0.01
                 enabled: root._subParent >= 0
                 radius: Theme.radiusMenu
@@ -816,7 +1026,7 @@ Item {
                     contentHeight: subCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
                     function ensureVisible(i) {
-                        const y = i * root.rowHeight
+                        const y = root._rowOffset(root._subModel, i)
                         if (y < subFlick.contentY)
                             subFlick.contentY = y
                         else if (y + root.rowHeight
@@ -846,12 +1056,19 @@ Item {
                     // (JS object walks) on every panel resize/hover.
                     readonly property bool _sep: !!subRow.modelData.separator
                     readonly property string _label:
-                        subRow.modelData.label !== undefined
-                        ? String(subRow.modelData.label) : ""
+                        root._subMetrics.displays
+                        && root._subMetrics.displays[subRow.index]
+                        ? root._subMetrics.displays[subRow.index]
+                        : (subRow.modelData.label !== undefined
+                           ? String(subRow.modelData.label) : "")
                     readonly property bool _danger: !!subRow.modelData.danger
                     readonly property bool _checked: !!subRow.modelData.checked
                     readonly property bool _hasSub: false // one level:
                         // a submenu entry's own submenu is not opened
+                    // F8: AT still hears a nested submenu exists.
+                    readonly property bool _atHasSub:
+                        !!(subRow.modelData.submenu
+                           && subRow.modelData.submenu.length)
                     readonly property string _glyph:
                         subRow.modelData.glyph !== undefined
                         ? String(subRow.modelData.glyph) : ""
@@ -874,8 +1091,8 @@ Item {
                     readonly property string tail: subRow.enabledRow
                         ? subRow._shortcutText : subRow._whyText
                     readonly property bool hasTail: !subRow._sep && !subRow._hasSub
-                        && (subRow._hasShortcut
-                            || (!subRow.enabledRow && subRow._hasWhy))
+                        && (subRow.enabledRow ? subRow._hasShortcut
+                                           : subRow._hasWhy)
                     // One compare per row per hover move: highlight,
                     // check, glyph, label and tail bindings each
                     // re-ran currentIndex === index (5N evaluations
@@ -890,15 +1107,16 @@ Item {
                     Rectangle { // separator, label-aligned
                         visible: subRow._sep
                         anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: root._subLabelX
-                        anchors.rightMargin: 10
+                        anchors.leftMargin: root._rtl ? 10 : root._subLabelX
+                        anchors.rightMargin: root._rtl ? root._subLabelX : 10
                         anchors.verticalCenter: parent.verticalCenter
                         height: 1; color: Theme.hairline
                     }
                     // Highlight is the panel's single pill.
                     GlassIcon { // checkmark, drawn never unicode
                         visible: subRow._checked
-                        x: 6; width: 14; height: 14
+                        x: root._rtl ? subPanel.width - 20 : 6
+                        width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._checked ? "check" : ""
                         opacity: subRow.enabledRow ? 1
@@ -908,7 +1126,9 @@ Item {
                     }
                     GlassIcon { // leading glyph, drawn (icon entries)
                         visible: !subRow._sep && subRow._icon.length > 0
-                        x: root._subLabelX - 25; width: 16; height: 16
+                        x: root._rtl ? subPanel.width - root._subLabelX + 9
+                                     : root._subLabelX - 25
+                        width: 16; height: 16
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._icon
                         opacity: subRow._current && subRow.enabledRow ? 1
@@ -921,8 +1141,12 @@ Item {
                         textFormat: Text.PlainText
                         visible: !subRow._sep && subRow._icon.length === 0
                                  && subRow._glyph.length > 0
-                        x: root._subLabelX - 28; width: 24
+                        x: root._rtl ? subPanel.width - root._subLabelX + 4
+                                     : root._subLabelX - 28
+                        width: 24
                         anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: subRow._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -935,13 +1159,17 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         visible: !subRow._sep
-                        x: root._subLabelX
+                        x: root._rtl
+                           ? subPanel.width - root._subLabelX - width : root._subLabelX
                         anchors.verticalCenter: parent.verticalCenter
-                        width: subPanel.width - root._subLabelX - 12
+                        width: Math.max(0, subPanel.width - root._subLabelX - 12
                                - (subRow.hasTail
-                                  ? subTailText.implicitWidth + 14
-                                  : (subRow._hasSub ? 20 : 0))
+                                  ? subTailText.width + 14
+                                  : (subRow._hasSub ? 20 : 0)))
                         elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        horizontalAlignment: root._rtl
+                            ? Text.AlignRight : Text.AlignLeft
                         text: subRow._sep ? "" : subRow._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: subRow.enabledRow ? 1
@@ -953,8 +1181,13 @@ Item {
                     Text { id: subTailText // shortcut / why-disabled
                         textFormat: Text.PlainText
                         visible: subRow.hasTail
-                        anchors.right: parent.right; anchors.rightMargin: 12
+                        x: root._rtl ? 12
+                                     : parent.width - 12 - width
+                        width: Math.min(implicitWidth,
+                                        subPanel.width * 0.38)
                         anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
                         text: subRow.hasTail ? subRow.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -969,10 +1202,12 @@ Item {
                     GlassIcon { // submenu chevron, drawn (chevron-right,
                         // same glyph GlassChevron rotates)
                         visible: subRow._hasSub
-                        anchors.right: parent.right; anchors.rightMargin: 8
+                        x: root._rtl ? 8 : parent.width - 21
                         width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
-                        name: subRow._hasSub ? "chevron-right" : ""
+                        name: subRow._hasSub
+                            ? (root._rtl ? "chevron-left"
+                                         : "chevron-right") : ""
                         opacity: subRow._current && subRow.enabledRow ? 1
                                : subRow.enabledRow ? 0.72
                                : Theme.menuDisabledOpacity
@@ -981,27 +1216,63 @@ Item {
                     }
                     MouseArea {
                         anchors.fill: parent
-                        // No hover delivery on separator/disabled rows:
-                        // onEntered only ever selects enabled rows.
                         hoverEnabled: subRow.enabledRow
-                        enabled: !subRow._sep
+                        enabled: !subRow._sep && root._subParent >= 0
                         acceptedButtons: Qt.LeftButton
                             | Qt.RightButton | Qt.MiddleButton
                         cursorShape: Qt.ArrowCursor
-                        onEntered: if (subRow.enabledRow) root.hoverSub(subRow.index)
-                        onClicked: mouse => mouse.button === Qt.LeftButton
-                            ? root.activateSub(subRow.index) : root.close()
+                        property bool _pressing: false
+                        onEntered: if (subRow.enabledRow && !pressed)
+                            root.hoverSub(subRow.index)
+                        onPressed: mouse => {
+                            if (mouse.button === Qt.LeftButton
+                                    && subRow.enabledRow) {
+                                _pressing = true
+                                root.hoverSub(subRow.index)
+                            }
+                        }
+                        onPositionChanged: mouse => {
+                            if (!_pressing) return
+                            const pt = subRow.mapToItem(subPanel,
+                                mouse.x, mouse.y)
+                            const j = root._rowAt(root._subModel,
+                                pt.y - 6 + subFlick.contentY)
+                            const e = root._subModel[j]
+                            if (j >= 0 && e && !e.separator
+                                    && e.enabled !== false)
+                                root.hoverSub(j)
+                        }
+                        onReleased: mouse => {
+                            if (!_pressing
+                                    || mouse.button !== Qt.LeftButton)
+                                return
+                            _pressing = false
+                            const pt = subRow.mapToItem(subPanel,
+                                mouse.x, mouse.y)
+                            if (pt.x < 0 || pt.y < 0
+                                    || pt.x > subPanel.width
+                                    || pt.y > subPanel.height) return
+                            root.activateSub(root._subIndex)
+                        }
+                        onClicked: mouse => {
+                            if (!subRow.enabledRow) return
+                            if (mouse.button !== Qt.LeftButton)
+                                root.close()
+                        }
                     }
                     Accessible.role: subRow._sep
                         ? Accessible.Separator : Accessible.MenuItem
                     Accessible.name: subRow._sep ? "" : subRow._label
                     Accessible.description: root._atDescription(
-                        subRow.modelData, subRow._hasSub)
+                        subRow.modelData, subRow._atHasSub)
                     Accessible.checkable:
                         subRow.modelData.checked !== undefined
                     Accessible.checked: subRow._checked
-                    Accessible.focusable: !subRow._sep
-                    Accessible.onPressAction: root.activateSub(subRow.index)
+                    Accessible.focusable: subRow.enabledRow
+                    Accessible.selected: subRow._current
+                    Accessible.onPressAction:
+                        if (subRow.enabledRow)
+                            root.activateSub(subRow.index)
                 }
             }
                 }

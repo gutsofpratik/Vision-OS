@@ -958,13 +958,8 @@ GlassWindow {
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
         // Traffic lights live inside the sidebar while it is
         // shown; hidden sidebar needs its own cluster (x=16).
-        TrafficLights { visible: !win.sidebarOpen
-                        anchors.left: parent.left
-                        anchors.leftMargin: -68
-                        anchors.verticalCenter: parent.verticalCenter
-                        onCloseClicked: win.close()
-                        onMinimiseClicked: win.showMinimized()
-                        onZoomClicked: win.toggleMaximised() }
+        // batch1102: standalone cluster below is the one
+        // sidebar-closed cluster (toolbar copy overlapped it).
         // No app-title header (mac grammar: the list title below
         // is the title); overdue count only, quiet, when nonzero.
         Row { anchors.right: parent.right; anchors.rightMargin: 54
@@ -2729,6 +2724,7 @@ GlassWindow {
                                 Accessible.role: Accessible.AlertMessage
                                 Accessible.name: text }
                             GlassSegmented {
+                                label: qsTr("Due date")
                                 anchors.left: parent.left
                                 anchors.leftMargin: 10
                                 width: parent.width - 20
@@ -2851,6 +2847,7 @@ GlassWindow {
                     GroupedSection { title: qsTr("Priority")
                         Item { width: parent.width; height: 48
                             GlassSegmented {
+                                label: qsTr("Priority")
                                 anchors.left: parent.left
                                 anchors.leftMargin: 10
                                 width: parent.width - 20

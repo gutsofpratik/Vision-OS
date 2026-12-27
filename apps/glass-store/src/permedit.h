@@ -75,9 +75,22 @@ inline QStringList overrideArgs(const QString& appId, const QString& key,
     if (key == QStringLiteral("network"))
         flag = on ? QStringLiteral("--share=network")
                   : QStringLiteral("--unshare=network");
-    else if (key == QStringLiteral("home"))
-        flag = on ? QStringLiteral("--filesystem=home")
-                  : QStringLiteral("--nofilesystem=home");
+    else if (key == QStringLiteral("home")) {
+        if (on) flag = QStringLiteral("--filesystem=home");
+        else
+            // batch1083: "~" is Flatpak's alias for the whole
+            // home directory and "~/"/"home/" name the same
+            // directory, each its own entry. Revoking only the
+            // "home" spelling left an alias grant standing while
+            // the sheet read the door closed, so OFF revokes
+            // every spelling.
+            return {QStringLiteral("override"),
+                    QStringLiteral("--user"),
+                    QStringLiteral("--nofilesystem=home"),
+                    QStringLiteral("--nofilesystem=~"),
+                    QStringLiteral("--nofilesystem=~/"),
+                    QStringLiteral("--nofilesystem=home/"), appId};
+    }
     else if (key == QStringLiteral("host"))
         flag = on ? QStringLiteral("--filesystem=host")
                   : QStringLiteral("--nofilesystem=host");
@@ -110,7 +123,9 @@ inline bool effectiveState(const QString& keyfile, const QString& key) {
     if (!isToggleKey(key)) return false;
     QString section;
     bool state = false;
-    bool homeState = false, hostState = false;
+    bool homeState = false, tildeState = false,
+         tildeSlashState = false, homeSlashState = false,
+         hostState = false;
     for (const QString& rawLine : keyfile.split(QLatin1Char('\n'))) {
         const QString line = rawLine.trimmed();
         if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
@@ -137,6 +152,12 @@ inline bool effectiveState(const QString& keyfile, const QString& key) {
             if (name == QStringLiteral("filesystems")) {
                 if (path == QStringLiteral("home"))
                     homeState = !removed;
+                else if (path == QStringLiteral("~"))
+                    tildeState = !removed;
+                else if (path == QStringLiteral("~/"))
+                    tildeSlashState = !removed;
+                else if (path == QStringLiteral("home/"))
+                    homeSlashState = !removed;
                 else if (path == QStringLiteral("host"))
                     hostState = !removed;
             }
@@ -154,7 +175,9 @@ inline bool effectiveState(const QString& keyfile, const QString& key) {
             if (hit) state = !removed;
         }
     }
-    if (key == QStringLiteral("home")) return homeState || hostState;
+    if (key == QStringLiteral("home"))
+        return homeState || tildeState || tildeSlashState
+            || homeSlashState || hostState;
     if (key == QStringLiteral("host")) return hostState;
     return state;
 }

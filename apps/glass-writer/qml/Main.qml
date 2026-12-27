@@ -255,7 +255,8 @@ GlassWindow {
     GlassPanel {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; radius: 0; z: 2
-        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
+        TrafficLights { documentModified: win.dirty
+                        anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()

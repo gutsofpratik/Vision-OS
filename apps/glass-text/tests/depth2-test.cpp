@@ -86,6 +86,28 @@ int main(int argc, char** argv) {
                                 "if (x == y)\nplain"),
           "align equals column");
 
+    // Compound/comparison/arrow operators are not assignments:
+    // aligning on their '=' would split them ("> =", "+ =",
+    // ": =", "= >") and corrupt the code. Such lines stay
+    // untouched and do not widen the assignment column; a real
+    // assignment later on the same line still aligns.
+    QString ops = QStringLiteral(
+        "a = 1\nlongname=2\nif (a >= b) go();\n"
+        "count += 1\nx := 3\nfn => 4\nif (a != b) go();\n"
+        "if (a <= b) { c = 5; }");
+    r = op(ops, QStringLiteral("align-equals"));
+    check(applied(ops, r)
+              == QStringLiteral(
+                     "a               = 1\nlongname        = 2\n"
+                     "if (a >= b) go();\ncount += 1\nx := 3\n"
+                     "fn => 4\nif (a != b) go();\n"
+                     "if (a <= b) { c = 5; }"),
+          "align equals leaves compound operators whole");
+    QString onlyOps = QStringLiteral("a >= b\nc += 1\nd => e");
+    r = op(onlyOps, QStringLiteral("align-equals"));
+    check(applied(onlyOps, r) == onlyOps,
+          "align equals with no assignment changes nothing");
+
     // Shuffle is a permutation and seed-deterministic.
     QString many = QStringLiteral("1\n2\n3\n4\n5\n6\n7\n8");
     auto sh1 = op(many, QStringLiteral("shuffle-lines"), 0, 0, 42);

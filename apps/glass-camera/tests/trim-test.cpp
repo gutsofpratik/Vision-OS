@@ -169,6 +169,29 @@ int main(int argc, char** argv) {
               == 1.0, "progress clamps at 1");
     check(progressFraction(QStringLiteral("out_time_us=1"), 0) == -1.0,
           "unknown total: no invented progress");
+    // Backend batch1078: ffmpeg emits out_time_us=N/A before it
+    // knows the output time; a malformed/overflowing value is
+    // "no usable out_time" (-1), never 0% resetting the bar.
+    check(progressFraction(QStringLiteral("out_time_us=N/A"), 2500)
+              == -1.0,
+          "out_time_us=N/A ignored, not 0 percent");
+    check(progressFraction(QStringLiteral("out_time_ms=N/A"), 2500)
+              == -1.0,
+          "out_time_ms=N/A ignored, not 0 percent");
+    check(progressFraction(QStringLiteral("out_time_us="), 2500)
+              == -1.0,
+          "empty out_time ignored, not 0 percent");
+    check(progressFraction(
+              QStringLiteral("out_time_us=1250000junk"), 2500)
+              == -1.0,
+          "trailing junk out_time ignored, not 0 percent");
+    check(progressFraction(
+              QStringLiteral("out_time_us=99999999999999999999"),
+              2500) == -1.0,
+          "overflowing out_time ignored, not 0 percent");
+    check(progressFraction(QStringLiteral("out_time_us=0"), 2500)
+              == 0.0,
+          "real zero out_time still reads 0 percent");
 
     // Error tail + summary.
     check(errorTail(QStringLiteral("line1\n  real error  \n\n"))

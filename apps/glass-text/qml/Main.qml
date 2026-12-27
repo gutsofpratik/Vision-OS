@@ -1511,7 +1511,8 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
-        TrafficLights { visible: !win.sidebarOpen;
+        TrafficLights { visible: !win.sidebarOpen
+                        documentModified: !!(win.doc && win.doc.dirty);
                         anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
@@ -1599,6 +1600,7 @@ GlassWindow {
                     Column { id: sideCol; width: parent.width; spacing: 16
                         Item { width: parent.width; height: 28
                             TrafficLights {
+                                documentModified: !!(win.doc && win.doc.dirty)
                                 anchors.left: parent.left
                                 anchors.leftMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter

@@ -1,6 +1,7 @@
 #include "personalinputbackend.h"
 #include "procinput.h"  // batch501
 #include "passkeyprivacy.h"
+#include "bluetoothsharing.h"
 #include "glasswallpaper.h"
 #include "settingsfixturegate.h"
 #include <QDateTime>
@@ -6020,12 +6021,13 @@ void PersonalInputBackend::setReceiveFrom(const QString& label) {
     // the controller flag. Both halves are set every time so
     // the three labels stay mutually exclusive, and any tool
     // failure is reported verbatim instead of snapping back.
+    // batch1085: enable/disable --now, never bare start/stop
+    // -- runtime-only meant No One resurrected at next
+    // sign-in when obex was enabled, and Contacts/Everyone
+    // vanished when it was not.
     QString out;
     if (!runTool(QStringLiteral("systemctl"),
-                 {QStringLiteral("--user"),
-                  noOne ? QStringLiteral("stop")
-                        : QStringLiteral("start"),
-                  QStringLiteral("obex")},
+                 GlassBluetoothSharing::systemctlArgs(!noOne),
                  out)) {
         fail(tr("Bluetooth file receiving could not be turned "
                 "%1: %2")

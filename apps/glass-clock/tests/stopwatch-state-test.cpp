@@ -67,6 +67,22 @@ int main(int argc, char** argv) {
               && laps.at(0).toMap().value("total").toDouble() == 40000
               && m.value("lapStartMs").toDouble() == 40000,
           "junk/out-of-order laps dropped");
+    // Batch1108: a stored lap duration that contradicts its
+    // totals is not shown verbatim. Totals are authoritative
+    // (lapStartMs already derives from the newest total), so
+    // each lap is total minus the next older total; the oldest
+    // lap is its total. Here 65000/30000 means laps 35000 and
+    // 30000, whatever the stored lap fields claim.
+    m = StopwatchState::make(
+        false, 90000, 0, 65000,
+        QVariantList{QVariantMap{{"lap", 1000.0}, {"total", 65000.0}},
+                     QVariantMap{{"lap", 29999.0}, {"total", 30000.0}}},
+        now);
+    laps = m.value("laps").toList();
+    check(laps.size() == 2
+              && laps.at(0).toMap().value("lap").toDouble() == 35000
+              && laps.at(1).toMap().value("lap").toDouble() == 30000,
+          "batch1108 lap durations derive from totals");
     // Negative elapsed clamps; reset-shaped state stays empty.
     m = StopwatchState::make(false, -100, 0, 0, {}, now);
     check(elapsed(m) == 0 && m.value("laps").toList().isEmpty(),

@@ -26,6 +26,77 @@ Sniffed hit(const char* mime, const char* kind) {
     return {QString::fromLatin1(mime), QString::fromLatin1(kind)};
 }
 
+// Batch1118: an Ogg container is not inherently ambiguous —
+// the first packet of each beginning-of-stream (BOS) page
+// carries a codec identification header. Walk the BOS pages
+// that fit whole in the head (they come first in a multiplexed
+// group; the first non-BOS or incomplete page ends the walk)
+// and claim a Kind only when every BOS stream in the head is
+// a known codec of one Kind. A multiplexed audio+video file,
+// an unknown codec, or a truncated/mid-stream first page
+// keeps the honest application/ogg with no Kind claim. The
+// Skeleton "fishead" stream is metadata, not media, so it
+// neither claims nor blocks the media stream beside it.
+Sniffed sniffOgg(const QByteArray& head) {
+    const Sniffed fallback{QStringLiteral("application/ogg"),
+                           QString()};
+    Sniffed claimed;
+    qsizetype at = 0;
+    for (int page = 0; page < 16; ++page) {
+        // Page header: "OggS", version, type, granule (8),
+        // serial (4), sequence (4), CRC (4), segment count.
+        if (head.size() - at < 27
+                || head.mid(at, 4) != QByteArray("OggS", 4)
+                || head.at(at + 4) != '\0')
+            break;
+        const bool bos = uchar(head.at(at + 5)) & 0x02;
+        if (!bos) break;
+        const int segments = uchar(head.at(at + 26));
+        if (head.size() - at < 27 + segments) break;
+        qsizetype payload = 0;
+        qsizetype packet = 0; // first packet, if it ends here
+        bool packetComplete = false;
+        for (int i = 0; i < segments; ++i) {
+            const int len = uchar(head.at(at + 27 + i));
+            payload += len;
+            if (!packetComplete) {
+                packet += len;
+                packetComplete = len < 255;
+            }
+        }
+        const qsizetype bodyAt = at + 27 + segments;
+        if (head.size() - bodyAt < payload || !packetComplete)
+            break; // truncated page, or packet spans pages
+        const QByteArray id = head.mid(bodyAt, packet);
+        Sniffed stream;
+        if (startsWith(id, "\x01vorbis"))
+            stream = hit("audio/vorbis", "Audio");
+        else if (startsWith(id, "OpusHead"))
+            stream = hit("audio/opus", "Audio");
+        else if (startsWith(id, "Speex   "))
+            stream = hit("audio/x-speex", "Audio");
+        else if (startsWith(id, "\x7f" "FLAC"))
+            stream = hit("audio/flac", "Audio");
+        else if (startsWith(id, "\x80theora"))
+            stream = hit("video/x-theora", "Video");
+        else if (startsWith(id, "fishead\0")) {
+            at = bodyAt + payload;
+            continue; // Skeleton metadata stream
+        } else {
+            return fallback; // unknown codec: no Kind claim
+        }
+        if (claimed.kind.isEmpty()) {
+            claimed = stream;
+        } else if (claimed.kind != stream.kind) {
+            return fallback; // multiplexed audio+video
+        } else if (claimed.mime != stream.mime) {
+            claimed.mime = fallback.mime; // one Kind, many codecs
+        }
+        at = bodyAt + payload;
+    }
+    return claimed.kind.isEmpty() ? fallback : claimed;
+}
+
 } // namespace
 
 bool isGenericKind(const QString& kind) {
@@ -115,8 +186,7 @@ Sniffed sniff(const QByteArray& head) {
     if (startsWith(head, "RIFF") && at(head, 8, "WAVE"))
         return hit("audio/x-wav", "Audio");
     if (startsWith(head, "OggS"))
-        // Audio or video inside — mime only, no Kind claim.
-        return {QStringLiteral("application/ogg"), QString()};
+        return sniffOgg(head);
     // Video: EBML header, DocType string names the flavour.
     if (startsWith(head, "\x1a\x45\xdf\xa3")) {
         if (head.left(64).contains("webm"))

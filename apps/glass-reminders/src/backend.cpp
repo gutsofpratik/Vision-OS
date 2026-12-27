@@ -147,7 +147,23 @@ bool saveList(const QString& name, const QVariantList& list) {
         f.cancelWriting();
         return false;
     }
-    return f.commit();
+    // Security batch1060: reminders.json (titles, notes, due
+    // dates, locations), reminder-lists.json and
+    // reminder-smartlists.json are private. QSaveFile with no
+    // permissions set landed default-umask (0644), readable
+    // by other local accounts wherever the home directory is
+    // traversable; Messages (batch1025), Contacts (batch1030),
+    // Calendar (batch1035), Mail (batch1040) and Browser
+    // (batch1045) already save 0600. Set owner-only on the
+    // open temp so the renamed store is 0600 from birth (a
+    // pre-existing loose store tightens on this save), and
+    // again after commit in case the rename kept old modes.
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (!f.commit()) return false;
+    QFile::setPermissions(path, QFileDevice::ReadOwner
+                                    | QFileDevice::WriteOwner);
+    return true;
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
@@ -1798,13 +1814,58 @@ QString RemindersBackend::describeSmartList(const QString& id) const {
     return parts.join(QStringLiteral(" · "));
 }
 
+// Backend batch1073: search matched the whole query as one
+// substring of one field, case-insensitively only -- "cafe" never
+// found "Café", "budget report" (title + notes) found nothing.
+// Fold case + Latin diacritics (combining marks after Latin bases
+// only, so Hindi/Thai marks survive) and require every query word
+// to match some visible field, in any order.
+static QString reminderSearchKey(const QString& in) {
+    const QString decomposed =
+        in.toCaseFolded().normalized(QString::NormalizationForm_D);
+    QString out;
+    out.reserve(decomposed.size());
+    ushort lastBase = 0;
+    for (const QChar c : decomposed) {
+        const QChar::Category cat = c.category();
+        if (cat == QChar::Mark_NonSpacing
+            || cat == QChar::Mark_SpacingCombining
+            || cat == QChar::Mark_Enclosing) {
+            const bool latinBase =
+                (lastBase >= 0x41 && lastBase <= 0x5a)
+                || (lastBase >= 0x61 && lastBase <= 0x7a)
+                || (lastBase >= 0xc0 && lastBase <= 0x24f)
+                || (lastBase >= 0x1e00 && lastBase <= 0x1eff)
+                || (lastBase >= 0xff21 && lastBase <= 0xff5a);
+            if (!latinBase) out += c;
+            continue;
+        }
+        lastBase = c.unicode();
+        switch (c.unicode()) {
+        case 0x00e6: out += QStringLiteral("ae"); break; // æ
+        case 0x0153: out += QStringLiteral("oe"); break; // œ
+        case 0x00df: out += QStringLiteral("ss"); break; // ß
+        case 0x00f8: out += QLatin1Char('o'); break;     // ø
+        case 0x0111: out += QLatin1Char('d'); break;     // đ
+        case 0x0142: out += QLatin1Char('l'); break;     // ł
+        case 0x00fe: out += QStringLiteral("th"); break; // þ
+        case 0x00f0: out += QLatin1Char('d'); break;     // ð
+        case 0x0131: out += QLatin1Char('i'); break;     // ı
+        default: out += c; break;
+        }
+    }
+    return out;
+}
+
 QVariantList RemindersBackend::filtered(const QString& mode,
                                         const QString& listId,
                                         const QString& query) const {
     if (!remindersMasterOn() || !ensureLoaded()) return {};
     const QDateTime now = QDateTime::currentDateTime();
     const QString today = QDate::currentDate().toString(Qt::ISODate);
-    const QString q = query.trimmed().toLower();
+    const QStringList qTokens = reminderSearchKey(query).split(
+        QRegularExpression(QStringLiteral("\\s+")),
+        Qt::SkipEmptyParts);
     const QString wantList = listId.isEmpty() ? firstListId() : listId;
     QVariantList out;
     for (const QVariant& v : m_items) {
@@ -1822,7 +1883,18 @@ QVariantList RemindersBackend::filtered(const QString& mode,
                 break;
             }
         }
-        bool subtaskMatch = false;
+        QStringList searchFields;
+        if (!qTokens.isEmpty()) {
+            searchFields << reminderSearchKey(
+                m.value(QStringLiteral("title")).toString())
+                << reminderSearchKey(
+                       m.value(QStringLiteral("notes")).toString())
+                << reminderSearchKey(
+                       m.value(QStringLiteral("tags")).toString())
+                << reminderSearchKey(
+                       m.value(QStringLiteral("location")).toString())
+                << reminderSearchKey(listName);
+        }
         int subtaskDone = 0, subtaskFlagged = 0, subtaskOverdue = 0;
         bool subtaskToday = false, subtaskScheduled = false;
         QString subtaskNextDue;
@@ -1831,10 +1903,9 @@ QVariantList RemindersBackend::filtered(const QString& mode,
             const QVariantMap s = sv.toMap();
             const bool sDone = s.value(QStringLiteral("done")).toBool();
             if (sDone) ++subtaskDone;
-            if (!q.isEmpty()
-                && s.value(QStringLiteral("title")).toString()
-                       .toLower().contains(q))
-                subtaskMatch = true;
+            if (!qTokens.isEmpty())
+                searchFields << reminderSearchKey(
+                    s.value(QStringLiteral("title")).toString());
             if (sDone) continue;
             if (s.value(QStringLiteral("flagged")).toBool())
                 ++subtaskFlagged;
@@ -1849,13 +1920,14 @@ QVariantList RemindersBackend::filtered(const QString& mode,
                     subtaskNextDue = sdue;
             }
         }
-        if (!q.isEmpty() && !subtaskMatch
-            && !m.value(QStringLiteral("title")).toString().toLower().contains(q)
-            && !m.value(QStringLiteral("notes")).toString().toLower().contains(q)
-            && !m.value(QStringLiteral("tags")).toString().toLower().contains(q)
-            && !m.value(QStringLiteral("location")).toString().toLower().contains(q)
-            && !listName.toLower().contains(q))
-            continue;
+        bool searchOk = true;
+        for (const QString& token : qTokens) {
+            bool hit = false;
+            for (const QString& f : searchFields)
+                if (f.contains(token)) { hit = true; break; }
+            if (!hit) { searchOk = false; break; }
+        }
+        if (!searchOk) continue;
         bool keep = false;
         if (mode == QStringLiteral("today"))
             keep = !done && ((!due.isEmpty()

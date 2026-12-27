@@ -1,11 +1,21 @@
 import QtQuick
+import QtQuick.Window
 // Glass button: blue primary, red danger, translucent secondary.
 // Disabled (mac grammar): prominent fills desaturate to grey and the
 // label drops to Theme.disabledText — never a blanket opacity fade,
 // which washed the label to ~2:1 against the window body.
 // Keyboard-focusable (Tab) with neutral focus ring; Space/Return activate.
-// Press feedback is a 0.97 scale (80ms) + instant slight dim, interruptible
+// Press feedback is a 0.99 scale (80ms) + instant slight dim, interruptible
 // (Behavior retargets mid-flight); Reduce Motion removes the scale.
+// batch1097 (Testing1094 F1-F10): `enabled` is SHADOWED, not
+// Item.enabled — with the real one, disabling the button also
+// disabled its MouseArea, so clicks/wheel fell through to the row
+// or list behind it; macOS disabled buttons swallow the click.
+// The shadow keeps the area live to swallow left/right/middle/
+// wheel while _live (own + ancestor enabled/visible walk, same
+// pattern as GlassIconButton) gates activation, focus and AT.
+// Ancestor disable still kills input at the ancestor (Qt), but
+// _live then reads false so nothing here can fire.
 // Original component, no Apple/Microsoft assets.
 Rectangle {
     id: root
@@ -18,9 +28,73 @@ Rectangle {
     property bool primary: false
     property bool danger: false
     property bool small: false // round1 sheet-footer pill (24px)
-    // enabled is Item.enabled: ancestor disable propagates.
+    property bool enabled: true // shadow, see header (F1)
     signal clicked()
-    // Shared gates: prominent/focused each fed three bindings.
+    property bool _live: true
+    property bool _enabledEff: true
+    property bool _visibleEff: true
+    property bool _ready: false
+    property var _liveWatched: []
+    property double _lastActivateMs: 0
+    function _refreshLive() {
+        var en = root.enabled, vis = root.visible, it = root.parent
+        while (it) {
+            if (!it.enabled) en = false
+            if (!it.visible) vis = false
+            it = it.parent
+        }
+        root._enabledEff = en; root._visibleEff = vis
+        root._live = en && vis
+    }
+    function _rewireLive() {
+        for (var n = 0; n < root._liveWatched.length; n++) {
+            root._liveWatched[n].visibleChanged
+                .disconnect(root._refreshLive)
+            root._liveWatched[n].enabledChanged
+                .disconnect(root._refreshLive)
+        }
+        root._liveWatched = []
+        var it = root
+        while (it) {
+            it.visibleChanged.connect(root._refreshLive)
+            it.enabledChanged.connect(root._refreshLive)
+            root._liveWatched.push(it)
+            it = it.parent
+        }
+        root._refreshLive()
+    }
+    // One commit path for mouse/Space/Return/AT (F2): a held
+    // Space + Return, mouse-hold + Space, or a fast double-click
+    // is ONE gesture, never two clicked() for destructive or
+    // default actions. 250ms debounce covers double-click/AT spam.
+    function _activate() {
+        if (!root._live) return
+        var now = Date.now()
+        if (now - root._lastActivateMs < 250) return
+        root._lastActivateMs = now
+        root.clicked()
+    }
+    on_LiveChanged: {
+        if (!root._live) {
+            root._spaceHeld = false
+            // Hidden focused button must leave the focus chain
+            // (F3); disabled-but-visible keeps focus so its Keys
+            // handler swallows Space/Return instead of firing
+            // the dialog default behind it.
+            if (root._ready && !root._visibleEff && root.activeFocus)
+                root.focus = false
+        }
+    }
+    onParentChanged: if (root._ready) root._rewireLive()
+    Component.onCompleted: { root._rewireLive(); root._ready = true }
+    Component.onDestruction: {
+        for (var n = 0; n < root._liveWatched.length; n++) {
+            root._liveWatched[n].visibleChanged
+                .disconnect(root._refreshLive)
+            root._liveWatched[n].enabledChanged
+                .disconnect(root._refreshLive)
+        }
+    }
     readonly property bool _prominent: root.primary || root.danger
     // Live gate (batch447 F3): hidden/opacity-0 ancestor (sheet
     // faded out) must not stay clickable/keyable/AT-pressable or
@@ -38,6 +112,10 @@ Rectangle {
                         root._spaceHeld = false
                         if (root.activeFocus) root.focus = false
                     }
+    readonly property bool _windowActive: !Window.window
+                                          || Window.window.active
+    readonly property bool _hover: root._live && root._windowActive
+                                   && area.containsMouse
     readonly property bool _focused: root.activeFocus && root._live
                                      && Theme.keyboardNavigation
     // mac press grammar: drag off a held button un-highlights it
@@ -46,28 +124,27 @@ Rectangle {
     property bool _spaceHeld: false
     readonly property bool _pressed: root._live
         && ((area.pressed && area.containsMouse) || root._spaceHeld)
-    implicitWidth: text.implicitWidth + (root.small ? 24 : 30)
+    // Long labels cap instead of pushing siblings off-window (F6);
+    // fixed-width callers elide and the tooltip recovers full text.
+    implicitWidth: Math.min(labelText.implicitWidth, 320)
+                   + (root.small ? 24 : 30)
     implicitHeight: root.small ? Theme.buttonHSmall : Theme.buttonH
-    radius: Theme.radiusButton
+    radius: Math.min(Theme.radiusButton, root.height / 2)
     opacity: 1 // press = darken below, not fade+shrink (mac grammar)
     scale: root._pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-    color: !root.enabled ? (root._prominent ? Theme.disabledFill
-                                                           : Theme.disabledCapsule)
+    color: !root._enabledEff ? (root._prominent ? Theme.disabledFill
+                                                : Theme.disabledCapsule)
+         : !root._windowActive && root._prominent ? Theme.disabledFill
          : root.danger ? (root._pressed ? Qt.darker(Theme.danger, 1.18)
-                          : area.containsMouse ? Qt.lighter(Theme.danger, 1.12)
+                          : root._hover ? Qt.lighter(Theme.danger, 1.12)
                           : Theme.danger)
          : root.primary ? (root._pressed ? Qt.darker(Theme.appAccentFill, 1.18)
-                          : area.containsMouse ? Qt.lighter(Theme.appAccentFill, 1.12)
+                          : root._hover ? Qt.lighter(Theme.appAccentFill, 1.12)
                           : Theme.appAccentFill)
          : root._pressed ? Theme.sidebarSelectionHover
-         : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
-    // Ring contrasts with the fill it sits on: accent ring on an
-    // accent button was invisible (dialog default button).
-    border.color: root._focused
-        ? (root._prominent ? (Theme.dark ? "white" : "#1c1c20")
-                           : Theme.focusRing)
-        : Theme.hairline
-    border.width: root._focused ? 2 : 1
+         : (root._hover ? Theme.buttonCapsuleHover : Theme.buttonCapsule)
+    border.color: Theme.hairline
+    border.width: 1
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
@@ -79,67 +156,128 @@ Rectangle {
         if (root.activeFocus) Theme.noteFocusArrival()
         else root._spaceHeld = false // focus loss cancels a held Space
     }
-    onEnabledChanged: if (!root.enabled) root._spaceHeld = false
     Keys.onPressed: event => {
+        if (!root._live) { // swallow, never reach dialog default (F3)
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter
+                    || event.key === Qt.Key_Escape)
+                event.accepted = true
+            return
+        }
         Theme.noteKeyboard()
-        if (!root._live) return
         if (event.key === Qt.Key_Escape && root._spaceHeld) {
             root._spaceHeld = false; event.accepted = true; return
         }
         if (event.key === Qt.Key_Space) {
-            if (!event.isAutoRepeat) root._spaceHeld = true
+            // Mouse already held: same gesture, no second commit.
+            if (!event.isAutoRepeat && !area.pressed)
+                root._spaceHeld = true
             event.accepted = true
         } else if (event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
-            if (!event.isAutoRepeat) root.clicked()
+            if (!event.isAutoRepeat) {
+                root._spaceHeld = false // Return commits the gesture
+                root._activate()
+            }
             event.accepted = true
         }
     }
     Keys.onReleased: event => {
         if (event.key !== Qt.Key_Space || event.isAutoRepeat) return
-        if (root._spaceHeld && root._live) root.clicked()
+        if (root._spaceHeld && root._live) root._activate()
         root._spaceHeld = false; event.accepted = true
     }
-    // No pill shadow (Pratik Dec 24): rim/hairline only.
-    // Rim pair exists only when it can show (enabled + transparency
-    // on); disabled / Reduce Transparency buttons carry neither rect.
-    // Rim pair as direct rects (was Loader+Item+2 rects per button).
-    readonly property bool _rims: root.enabled && Theme.edgesOn
-    // Rim width shared: both strips recomputed it per resize.
-    readonly property real _rimW: root.width - Theme.specularInset * 2
-    // Rim geometry as x/width bindings: four anchor lines per rim
-    // re-evaluated on every button resize for the same inset math.
+    // No pill shadow (Pratik Dec 24): rim/hairline only. Rims stay
+    // on disabled buttons too (F10: they vanished in Clear), only
+    // Reduce Transparency removes them; geometry clamps so narrow
+    // or short buttons never get negative-width rims (F9).
+    readonly property bool _rims: Theme.edgesOn
+                                  && root.width >= 12 && root.height >= 6
+    readonly property real _rimInset: Math.min(Theme.specularInset,
+                                      Math.max(0, (root.width - 4) / 2))
+    readonly property real _rimW: Math.max(0, root.width
+                                           - root._rimInset * 2)
     Rectangle { // specular top rim, fades at corners via inset
                 visible: root._rims
-                x: Theme.specularInset; y: 1
+                x: root._rimInset; y: 1
                 width: root._rimW
                 height: 1; radius: 0.5; color: Theme.specular }
     Rectangle { // bottom rim shade
                 visible: root._rims
-                x: Theme.specularInset; y: root.height - 2
+                x: root._rimInset; y: root.height - 2
                 width: root._rimW
                 height: 1; radius: 0.5; color: Theme.rimBottom }
-    Text { textFormat: Text.PlainText; id: text; anchors.centerIn: parent; text: root.label
+    Text { id: labelText; anchors.centerIn: parent
+           // User data reaches label (bookmark titles): literal
+           // text only, never markup (F4). Newlines flatten (F6).
+           text: root.label.replace(/\s*\n\s*/g, " ")
+           textFormat: Text.PlainText
+           maximumLineCount: 1; wrapMode: Text.NoWrap
            width: Math.max(0, Math.min(implicitWidth, root.width - 16))
-           elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
-           color: root.labelColor.a > 0 ? root.labelColor
-                : !root.enabled ? Theme.disabledText
-                : root.primary ? Theme.appAccentInk
-                : root.danger ? "white" : Theme.text
+           elide: LayoutMirroring.enabled ? Text.ElideLeft
+                                           : Text.ElideRight
+           horizontalAlignment: Text.AlignHCenter
+           // Disabled/inactive wins over labelColor, danger ink
+           // wins over primary ink on the danger fill (F5).
+           color: !root._enabledEff ? Theme.disabledText
+                : !root._windowActive && root._prominent
+                      ? Theme.disabledText
+                : root.labelColor.a > 0 ? root.labelColor
+                : root.danger ? "white"
+                : root.primary ? Theme.appAccentInk : Theme.text
            font.family: Theme.font
            font.pixelSize: root.small ? Theme.callout : Theme.fontSize
            font.weight: Font.DemiBold }
+    // Focus ring outside the pill at Theme offset/width (F10);
+    // neutral, contrasts with the fill it surrounds.
+    Rectangle { anchors.fill: parent
+                anchors.margins: -Theme.focusRingOffset
+                radius: root.radius + Theme.focusRingOffset
+                color: "transparent"; z: 10
+                visible: root._focused
+                border.width: Math.max(2, Theme.focusRingWidth + 1)
+                border.color: root._prominent
+                    ? (Theme.dark ? "white" : "#1c1c20")
+                    : Theme.focusRing }
     MouseArea { id: area; anchors.fill: parent
-                preventStealing: true
-                hoverEnabled: root._live // no hover delivery while disabled
-                enabled: root._live
+                // No preventStealing (F8): a drag starting on a
+                // button inside a Flickable must scroll the list;
+                // the steal cancels the press like macOS.
+                hoverEnabled: true // track even disabled (F8:
+                                   // enable-under-cursor shows hover)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                 | Qt.MiddleButton
+                // Inverse of the press scale so the hit area does
+                // not shrink mid-press and slip edge presses (F8).
+                scale: 1 / root.scale
+                transformOrigin: Item.Center
                 cursorShape: Qt.ArrowCursor // mac: buttons keep the arrow
-                onClicked: { Theme.noteMouseFocus()
-                             if (!root.activeFocus) root.forceActiveFocus()
-                             root.clicked() } }
+                onPressed: mouse => mouse.accepted = true
+                onWheel: wheel => wheel.accepted = true
+                onClicked: mouse => {
+                    if (mouse.button !== Qt.LeftButton || !root._live
+                            || root._spaceHeld) return
+                    Theme.noteMouseFocus()
+                    if (!root.activeFocus && root.label.length > 0)
+                        root.forceActiveFocus()
+                    root._activate()
+                } }
+    GlassTooltip { text: root.label
+                   shown: area.containsMouse && labelText.truncated
+                          && root._live }
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName.length > 0
-                     ? root.accessibleName : root.label
+                     ? root.accessibleName
+                     : root.label.length > 0 ? root.label
+                                             : qsTr("Button")
     Accessible.ignored: !root._live
-    Accessible.onPressAction: if (root._live) root.clicked()
+    Accessible.focusable: root._live && root.label.length > 0
+    Accessible.description: {
+        var parts = []
+        if (root.primary) parts.push(qsTr("Default button"))
+        if (root.danger) parts.push(qsTr("Destructive"))
+        if (!root._enabledEff) parts.push(qsTr("Disabled"))
+        return parts.join(", ")
+    }
+    Accessible.onPressAction: root._activate()
 }

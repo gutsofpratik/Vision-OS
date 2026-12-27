@@ -150,6 +150,39 @@ int main(int argc, char** argv) {
         "<link rel=\"enclosure\" href=\"cover.jpg\" type=\"image/jpeg\"/>"
         "<link rel=\"enclosure\" href=\"ep.mp3\" type=\"audio/mpeg\"/>"
         "</entry></feed>");
+    // Backend batch1103: feeds whose only episode date is Dublin
+    // Core <dc:date> (the RSS 1.0 standard, also emitted by
+    // RSS 2.0 generators) showed no date at all -- the parser
+    // matched pubDate/published/updated only, and dc:date's local
+    // name is plain "date". dc:date is a publication date, so it
+    // fills in under pubDate/published (which win in any order)
+    // and over <updated>; dcterms:date is the same element in the
+    // newer namespace. A <date> in any other (or no) namespace is
+    // not a date the feed stated in a vocabulary we read.
+    const QByteArray dc = QByteArrayLiteral(
+        "<?xml version=\"1.0\"?>"
+        "<rss version=\"2.0\" "
+        "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" "
+        "xmlns:dcterms=\"http://purl.org/dc/terms/\" "
+        "xmlns:x=\"https://example.com/x/\">"
+        "<channel><title>DC Show</title>"
+        "<item><title>DC Only</title>"
+        "<dc:date>2026-01-04T00:00:00Z</dc:date></item>"
+        "<item><title>DC Then Pub</title>"
+        "<dc:date>2026-01-04T00:00:00Z</dc:date>"
+        "<pubDate>Fri, 02 Jan 2026 00:00:00 GMT</pubDate></item>"
+        "<item><title>DC Over Updated</title>"
+        "<updated>2026-01-05T00:00:00Z</updated>"
+        "<dc:date>2026-01-04T00:00:00Z</dc:date></item>"
+        "<item><title>Terms Only</title>"
+        "<dcterms:date>2026-01-06T00:00:00Z</dcterms:date></item>"
+        "<item><title>Empty Then Real</title>"
+        "<dc:date></dc:date>"
+        "<dc:date>2026-01-07T00:00:00Z</dc:date></item>"
+        "<item><title>Foreign Date</title>"
+        "<x:date>2026-01-08T00:00:00Z</x:date>"
+        "<date>2026-01-09T00:00:00Z</date></item>"
+        "</channel></rss>");
 
     QTcpServer server;
     if (!server.listen(QHostAddress::LocalHost, 0)) return 2;
@@ -165,6 +198,10 @@ int main(int argc, char** argv) {
                 : req.contains("/typed") ? typed
                 : req.contains("/content") ? contentFeed
                 : req.contains("/ns") ? ns
+        QObject::connect(s, &QTcpSocket::readyRead, [s, atom, rss, dc] {
+            const QByteArray req = s->readAll();
+            if (!req.contains("\r\n\r\n")) return;
+            const QByteArray& body = req.contains("/dc") ? dc
                 : req.contains("/rss") ? rss : atom;
             s->write("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\n"
                      "Content-Length: " + QByteArray::number(body.size())
@@ -377,6 +414,28 @@ int main(int argc, char** argv) {
                   .value(QStringLiteral("audio")).toString()
                   == base + QStringLiteral("/typedatom/ep.mp3"),
               "atom audio enclosure link beats earlier cover link");
+
+    b.openFeed(base + QStringLiteral("/dc/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000), "dc fetch finishes");
+    check(b.episodes().size() == 6, "dc six episodes");
+    if (b.episodes().size() == 6) {
+        const auto dateAt = [&b](int i) {
+            return b.episodes().at(i).toMap()
+                .value(QStringLiteral("date")).toString();
+        };
+        check(dateAt(0) == QStringLiteral("2026-01-04T00:00:00Z"),
+              "batch1103 dc:date-only episode keeps its date");
+        check(dateAt(1).startsWith(QStringLiteral("Fri, 02 Jan 2026")),
+              "batch1103 pubDate wins over earlier dc:date");
+        check(dateAt(2) == QStringLiteral("2026-01-04T00:00:00Z"),
+              "batch1103 dc:date wins over updated");
+        check(dateAt(3) == QStringLiteral("2026-01-06T00:00:00Z"),
+              "batch1103 dcterms:date-only episode keeps its date");
+        check(dateAt(4) == QStringLiteral("2026-01-07T00:00:00Z"),
+              "batch1103 empty dc:date does not block a real one");
+        check(dateAt(5).isEmpty(),
+              "batch1103 foreign/plain date is not a stated date");
+    }
 
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;

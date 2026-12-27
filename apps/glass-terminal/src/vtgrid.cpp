@@ -1342,8 +1342,41 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
     const bool priv = raw.startsWith('?');
     QVector<int> p;
     for (const QByteArray& part :
-         raw.mid(priv ? 1 : 0).split(';'))
+         raw.mid(priv ? 1 : 0).split(';')) {
+        // Backend batch1058: SGR colon subparams (ITU T.416,
+        // e.g. 38:5:196, 38:2::r:g:b, 4:3) used to fail
+        // toInt() as a whole token and land as 0 -- an SGR
+        // reset that also wiped attributes set earlier in the
+        // same sequence. Flatten the colour/underline forms
+        // applySgr already knows; any other subparam form
+        // keeps only its head value, never a reset.
+        if (finalByte == 'm' && !priv && part.contains(':')) {
+            const QList<QByteArray> sub = part.split(':');
+            const int head = sub[0].isEmpty() ? 0 : sub[0].toInt();
+            if ((head == 38 || head == 48 || head == 58)
+                && sub.size() >= 3 && sub[1] == "5") {
+                p.append(head); p.append(5);
+                p.append(sub[2].toInt());
+            } else if ((head == 38 || head == 48 || head == 58)
+                       && sub.size() >= 5 && sub[1] == "2") {
+                // 38:2:r:g:b, or with a colour-space id
+                // (usually empty): 38:2::r:g:b / 38:2:cs:r:g:b.
+                const int at = sub.size() >= 6 ? 3 : 2;
+                p.append(head); p.append(2);
+                p.append(sub[at].toInt());
+                p.append(sub[at + 1].toInt());
+                p.append(sub[at + 2].toInt());
+            } else if (head == 4) {
+                // 4:0 no underline, 4:1..5 styles; the pen
+                // only carries underline on/off.
+                p.append(sub.size() >= 2 && sub[1] == "0" ? 24 : 4);
+            } else if (head != 38 && head != 48 && head != 58) {
+                p.append(head);
+            } // malformed colour form: drop, never reset
+            continue;
+        }
         p.append(part.isEmpty() ? 0 : part.toInt());
+    }
     auto arg = [&](int i, int dflt) {
         return i < p.size() && p[i] > 0 ? p[i] : dflt;
     };

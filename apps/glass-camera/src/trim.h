@@ -198,14 +198,18 @@ inline double progressFraction(const QString& line,
                                qint64 totalMs) {
     if (totalMs <= 0) return -1.0;
     const QString t = line.trimmed();
-    qint64 us = -1;
-    if (t.startsWith(QStringLiteral("out_time_us=")))
-        us = t.mid(12).toLongLong();
-    else if (t.startsWith(QStringLiteral("out_time_ms=")))
-        us = t.mid(12).toLongLong();
-    else
+    if (!t.startsWith(QStringLiteral("out_time_us="))
+        && !t.startsWith(QStringLiteral("out_time_ms=")))
         return -1.0;
-    if (us < 0) return -1.0;
+    // Backend batch1078: ffmpeg reports out_time_us=N/A before
+    // it knows the output time, and toLongLong() without the ok
+    // flag reads that (and any malformed/overflowing value) as
+    // 0 -- a usable-looking 0% that resets the export bar
+    // instead of the -1 "no usable out_time" this returns for
+    // every other unusable line.
+    bool ok = false;
+    const qint64 us = t.mid(12).toLongLong(&ok);
+    if (!ok || us < 0) return -1.0;
     return qBound(0.0, double(us) / 1000.0 / double(totalMs), 1.0);
 }
 

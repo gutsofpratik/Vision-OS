@@ -32,6 +32,15 @@ QtObject {
             keyboardNavigation = true
     }
     function noteKeyboard() { keyboardNavigation = true }
+    // Modal overlay stack (batch1057): sheets claim a z by OPEN
+    // time, above popover (19000) / menu+dialog (20000) opened
+    // before them, below tooltip (30000). Wraps before tooltip.
+    property int _overlaySeq: 21000
+    function claimOverlayZ() {
+        _overlaySeq += 10
+        if (_overlaySeq >= 29000) _overlaySeq = 21010
+        return _overlaySeq
+    }
     // Local path -> file:// URL with each segment percent-encoded.
     // Raw "file://" + path breaks on '#', '?', '%' and spaces in
     // real filenames (photo/wallpaper/icon paths): '#' starts a
@@ -167,6 +176,13 @@ QtObject {
                                  : 0.16 + glassAlpha * 0.22)
     readonly property color glassStrong: solidGlass ? _solidPanel
         : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
+    // batch1102 TrafficLights: off/inactive disc needs a contrast
+    // floor over Clear wallpaper detail (off alone ~1.25:1 light);
+    // one inset token so clusters stop drifting app to app.
+    readonly property color trafficOff: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.45) : Qt.rgba(0, 0, 0, 0.38))
+        : (dark ? Qt.rgba(1, 1, 1, 0.32) : Qt.rgba(0, 0, 0, 0.22))
+    readonly property int trafficLightInset: 14
                                  : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
@@ -175,7 +191,24 @@ QtObject {
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
         : dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62) // shell mirror: 0.55/0.65 under 4.5:1 on bright art
-    readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
+    // Increase Contrast lifts the off track too (batch1092 F10:
+    // IC used to move hairline/focusRing only, barely changing
+    // the switch); shell mirror values otherwise.
+    readonly property color off: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.28))
+        : dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10)
+    // Switch hover step (batch1092 F10) + readable disabled
+    // switch (F7): knob is a clear grey step off the disabled
+    // track (was disabledCapsule ~1.1:1, position invisible),
+    // disabled-on keeps a muted accent so state stays readable.
+    readonly property color toggleOffHover: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.46) : Qt.rgba(0, 0, 0, 0.36))
+        : dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
+    readonly property color toggleDisabledKnob: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.78) : Qt.rgba(0, 0, 0, 0.48))
+        : dark ? Qt.rgba(1, 1, 1, 0.60) : Qt.rgba(0, 0, 0, 0.30)
+    readonly property color toggleDisabledOn: Qt.rgba(appAccent.r,
+        appAccent.g, appAccent.b, increaseContrast ? 0.62 : 0.45)
     // Disk usage bar + legend share ONE token per segment
     // (batch482, testing479 F2): the Free legend dot used to be
     // its own near-invisible grey while the free segment was
@@ -292,6 +325,16 @@ QtObject {
         ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
         : dark ? Qt.rgba(1,1,1, 0.18 + _ga40)
                : Qt.rgba(0,0,0, 0.09 + glassAlpha * 0.04)
+    // Secondary BUTTON fill (batch1097 F10): firmer step than
+    // capsule so the label stays legible over Clear wallpaper
+    // detail -- still alpha glass, no milky fill added.
+    readonly property color buttonCapsule: solidGlass ? _solidCard
+        : dark ? Qt.rgba(1,1,1, 0.17 + _ga20)
+               : Qt.rgba(0,0,0, 0.085 + glassAlpha * 0.03)
+    readonly property color buttonCapsuleHover: solidGlass
+        ? (dark ? Qt.rgba(0.24,0.24,0.24,1) : Qt.rgba(0.88,0.88,0.89,1))
+        : dark ? Qt.rgba(1,1,1, 0.23 + _ga40)
+               : Qt.rgba(0,0,0, 0.12 + glassAlpha * 0.04)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
@@ -348,7 +391,11 @@ QtObject {
     readonly property real menuDisabledOpacity:
         increaseContrast ? 0.5 : 0.38
     // Grey fill replacing accent/danger on a disabled prominent button.
-    readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
+    // IC-aware (batch1092 F10): Increase Contrast firms disabled
+    // fills instead of leaving them at the washed default.
+    readonly property color disabledFill: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.30) : Qt.rgba(0,0,0,0.20))
+        : dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
     readonly property color disabledCapsule: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.12) : Qt.rgba(0,0,0,0.10))
@@ -407,7 +454,9 @@ QtObject {
     readonly property color dangerFill: "#d92d20"
     readonly property color focusRing: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(0, 0, 0, 0.65))
-        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.30)
+        // batch1092 F10: 0.38/0.30 read ~2.1:1 on the content
+        // surface, under the 3:1 non-text floor; 0.60/0.50 clear it.
+        : dark ? Qt.rgba(1, 1, 1, 0.60) : Qt.rgba(0, 0, 0, 0.50)
     readonly property int focusRingWidth: 1
     readonly property int focusRingOffset: 3
     // Pratik Dec 23 + Dec 24: glass shadows removed, mirror
@@ -448,6 +497,18 @@ QtObject {
     // dialog, sheet and hand-rolled surfaces all follow.
     readonly property color backdrop: dark ? Qt.rgba(0, 0, 0, 0.45)
                                            : Qt.rgba(0.92, 0.92, 0.94, 0.55)
+    // Sheet material (batch1057): near-opaque for text legibility
+    // but follows Clear->Tinted (glassAlpha) instead of one slab
+    // in every mode; solid under Reduce Transparency / Increase
+    // Contrast. Backdrop likewise flattens to a near-solid wash
+    // under solidGlass instead of staying translucent.
+    readonly property color sheetPanel: solidGlass ? _solidPanel
+        : dark ? Qt.rgba(0.14, 0.14, 0.14, 0.88 + glassAlpha * 0.10)
+               : Qt.rgba(0.97, 0.97, 0.97, 0.90 + glassAlpha * 0.08)
+    readonly property color sheetBackdrop: solidGlass
+        ? (dark ? Qt.rgba(0, 0, 0, 0.72)
+                : Qt.rgba(0.92, 0.92, 0.94, 0.88))
+        : backdrop
     // Menu/popover/tooltip material: frosted near-opaque in BOTH
     // appearances (video menus 08:10 read clean over any wallpaper).
     // Clear glass is for chrome; text menus get this one shared
@@ -459,16 +520,34 @@ QtObject {
     readonly property color menuGlass: solidGlass ? _solidPanel
         : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.82)
                : Qt.rgba(0.98, 0.98, 0.99, 0.84)
+    // Help-tag material (batch1082 F6): a tooltip is a small
+    // text surface floating over arbitrary wallpaper/content,
+    // so it takes the frosted near-opaque step (0.97), not the
+    // menu alpha that ghosted its 11px label; Clear truly clear
+    // stays for chrome/sidebar. Shell Theme has the same name.
+    readonly property color tooltipGlass: solidGlass ? _solidPanel
+        : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
+               : Qt.rgba(0.98, 0.98, 0.99, 0.97)
+    // Slider value bubble (batch1087): frosted near-opaque so
+    // the readout never ghosts on Clear glass over a bright
+    // wallpaper patch; Clear stays truly clear on chrome.
+    readonly property color sliderBubbleGlass: solidGlass ? _solidPanel
+        : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.94)
+               : Qt.rgba(0.98, 0.98, 0.99, 0.94)
     // Segmented selection is NEVER blue/accent (video 13:23): a
-    // grey track with a lighter pill. Light track is a grey step
+    // grey track with a lighter pill. Light track/pill follow
+    // glassAlpha like dark: Clear is translucent, Tinted milky
+    // (batch1107 F8). Light track is a grey step
     // so the white pill reads on white content (white-on-white
     // before); dark pill is a lighter grey than its track.
     readonly property color segmentedTrack: solidGlass
         ? (dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(0,0,0,0.07))
-        : dark ? Qt.rgba(1,1,1,0.08 + _ga10) : Qt.rgba(0,0,0,0.06)
+        : dark ? Qt.rgba(1,1,1,0.08 + _ga10)
+               : Qt.rgba(0,0,0,0.03 + glassAlpha * 0.05)
     readonly property color segmentedPill: solidGlass
         ? (dark ? Qt.rgba(0.34,0.34,0.34,1) : "white")
-        : dark ? Qt.rgba(1,1,1,0.22 + glassAlpha * 0.20) : "white"
+        : dark ? Qt.rgba(1,1,1,0.22 + glassAlpha * 0.20)
+               : Qt.rgba(1,1,1,0.55 + glassAlpha * 0.45)
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
                                                          : Qt.rgba(1,1,1,0.55)
     readonly property color windowSheen: !edgesOn ? "transparent"
@@ -581,6 +660,8 @@ QtObject {
     readonly property int buttonH: 26
     readonly property int buttonHSmall: 24 // round1 small pill (sheet footers)
     readonly property int tooltipH: 24
+    readonly property int tooltipGap: 10 // anchor-to-pill gap
+    readonly property int tooltipMaxW: 480 // label wrap cap
     readonly property int iconButtonW: 34
     readonly property int iconButtonH: 28
     readonly property int iconGlyph: 17
@@ -654,6 +735,18 @@ QtObject {
                              && typeof spring.step === "function")
                              spring.step(frameTime)
         }
+    }
+    // One transient popover at a time (batch1072 F5): opening a
+    // popover closes the previously shown one, whatever opened it.
+    property var _currentPopover: null
+    function registerPopover(pop) {
+        if (_currentPopover && _currentPopover !== pop
+                && typeof _currentPopover.close === "function")
+            _currentPopover.close()
+        _currentPopover = pop
+    }
+    function unregisterPopover(pop) {
+        if (_currentPopover === pop) _currentPopover = null
     }
     readonly property int springMs: reduceMotion ? 0 : 190
     readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 70

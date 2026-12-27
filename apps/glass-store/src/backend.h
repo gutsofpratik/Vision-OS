@@ -239,6 +239,15 @@ private:
     bool m_appMgmtMaster = true;
     void run(const QStringList& args, const QString& what,
              const QString& exe = QString(), const QStringList& env = {});
+    // Install gate (security batch1095, src/installgate.h):
+    // Settings Ask to buy / store-content None are polkit rules,
+    // but the Flatpak --user lane never reaches polkit. Read
+    // the same rule files before every Flatpak install; None
+    // refuses, Ask to buy demands administrator approval
+    // (pkexec prompt, only when mayPrompt -- an automatic queue
+    // retry must never pop an admin prompt unprompted).
+    bool flatpakInstallGateAllows(const QString& what, bool mayPrompt);
+    bool m_queueManualRetry = false;
     QString m_exe, m_pacman, m_aur, m_status, m_output, m_parseOutput, m_job, m_jobExe;
     QString m_chainQuery; bool m_appendStage = false;
     // Verbatim first line of a failed Arch stage whose Flatpak

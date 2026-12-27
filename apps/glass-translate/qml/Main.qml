@@ -2473,7 +2473,9 @@ GlassWindow {
             GlassSidebar { anchors.fill: parent; edge: Qt.application.layoutDirection === Qt.RightToLeft ? "left" : "right"; scrollEdge: true
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
                     Row { id: sideHead; width: parent.width; spacing: 8
-                        GlassSegmented { id: sideSeg
+                        GlassSegmented {
+                            label: qsTr("Sidebar section")
+id: sideSeg
                             options: [ { label: qsTr("History"), value: "history" },
                                        { label: qsTr("Favourites"), value: "favourites" } ]
                             value: win.sideTab

@@ -2080,6 +2080,8 @@ GlassWindow {
                            font.pixelSize: 14
                            text: qsTr("Size: %1 GiB").arg(Math.round(win.opSize)) }
                     GlassSlider { width: 480; from: 1; to: win.maxOpGiB
+                                  step: 1; suffix: qsTr(" GiB")
+                                  label: qsTr("Size")
                                   value: Math.min(win.opSize, win.maxOpGiB)
                                   Accessible.role: Accessible.Slider
                                   Accessible.name: qsTr("Size in GiB")

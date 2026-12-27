@@ -10,9 +10,12 @@
 // Deliberately conservative. Only signatures that cannot occur
 // by accident in another format are recognised, and ambiguous
 // containers resolve only as far as the bytes honestly allow:
-// an Ogg stream reports its mime but no Kind word (it may hold
-// audio or video), a ZIP reports Archive even though office
-// documents and jars are also ZIPs inside (the name decides
+// an Ogg stream claims a Kind only when its beginning-of-stream
+// codec headers in the head are all known and agree (a
+// multiplexed audio+video or unknown-codec stream reports
+// application/ogg with no Kind word), a ZIP reports Archive
+// even though office documents and jars are also ZIPs inside
+// (the name decides
 // those, and a named .docx never reaches the sniffer — see
 // FilesModel::kindOf). Plain text is NOT guessed: no signature
 // means "unknown", never a heuristic label.

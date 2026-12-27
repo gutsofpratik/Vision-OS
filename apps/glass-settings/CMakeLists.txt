@@ -7,11 +7,13 @@ include(GNUInstallDirs)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
 qt_add_executable(glass-settings src/main.cpp src/settingsbackend.cpp
-                  src/personalinputbackend.cpp)
+                  src/blockall.h src/remotelogin.h src/bluetoothsharing.h src/screensharing.h)
 qt_add_qml_module(glass-settings
     URI GlassSettings VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassSettings
     SOURCES src/settingsbackend.h src/personalinputbackend.h
+                  src/sambaguest.h
+                  src/dnsplan.h
     # Team1*Pane.qml carry the 31 panes and are the live panes
     # routed from Main.qml (General incl. real Software Update
     # check/apply). The older General/Appearance/Wifi/Bluetooth/

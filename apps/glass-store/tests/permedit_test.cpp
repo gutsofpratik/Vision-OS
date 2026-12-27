@@ -127,6 +127,37 @@ int main() {
     CHECK(!effectiveState(declared, QString()));
     CHECK(!effectiveState(declared, QStringLiteral("ipc")));
 
+
+    // batch1083: "~" is Flatpak's documented alias for the whole
+    // home directory (since 1.10), and "~/"/"home/" name the same
+    // directory. A package declaring any of them has the home
+    // door open, and revoking only the "home" spelling must not
+    // read (or leave) it closed while the alias grant stands.
+    CHECK(effectiveState(fs("~"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("~/"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("home/"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("~:ro"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("~/;!home"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("home;!~"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("~;!~"), QStringLiteral("home")));
+    // Each spelling is its own entry: removing one alias does
+    // not remove another spelling's grant.
+    CHECK(effectiveState(fs("~/;!~"), QStringLiteral("home")));
+    CHECK(effectiveState(fs("home;!home/"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("~/Documents"), QStringLiteral("home")));
+    CHECK(!effectiveState(fs("home/Documents"),
+                          QStringLiteral("home")));
+    CHECK(!effectiveState(fs("~"), QStringLiteral("host")));
+    // Turning home OFF must revoke every spelling, or the sheet
+    // re-reads ON forever and the door cannot be closed here.
+    const QStringList homeOff =
+        overrideArgs(app, QStringLiteral("home"), false);
+    CHECK(homeOff.contains(QStringLiteral("--nofilesystem=home")));
+    CHECK(homeOff.contains(QStringLiteral("--nofilesystem=~")));
+    CHECK(homeOff.contains(QStringLiteral("--nofilesystem=~/")));
+    CHECK(homeOff.contains(QStringLiteral("--nofilesystem=home/")));
+    CHECK(homeOff.last() == app);
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

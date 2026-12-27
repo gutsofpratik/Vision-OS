@@ -172,6 +172,7 @@ Snapshot snapshot(const QVariantMap& stopwatch,
     qint64 lastLapMs = 0, lapsTotalMs = 0;
     {
         qint64 prevTotal = -1;
+        qint64 secondTotalMs = 0;
         for (const QVariant& v
              : stopwatch.value(QStringLiteral("laps"))
                    .toList()) {
@@ -182,13 +183,17 @@ Snapshot snapshot(const QVariantMap& stopwatch,
                     || total > elapsed)
                 continue;
             if (prevTotal >= 0 && total >= prevTotal) continue;
-            if (lapCount == 0) {
-                lastLapMs = lap;
-                lapsTotalMs = total;
-            }
+            if (lapCount == 0) lapsTotalMs = total;
+            else if (lapCount == 1) secondTotalMs = total;
             prevTotal = total;
             ++lapCount;
         }
+        // Batch1108: totals are authoritative, as in
+        // stopwatchstate — derive the last lap from them
+        // instead of publishing a stored lap field that
+        // contradicts its totals.
+        if (lapCount > 0)
+            lastLapMs = lapsTotalMs - secondTotalMs;
     }
     if (running || elapsed > 0 || lapCount > 0) {
         snap.visible = true;

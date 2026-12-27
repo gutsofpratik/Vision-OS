@@ -99,6 +99,10 @@ Window {
     // an int cut-out lagged the pane edge by up to 1px, leaving
     // a hairline wallpaper/opaque strip at the divider.
     property real sidebarPaneWidth: 0
+    // batch1117 F1: same cut-out for a right inspector pane;
+    // GlassSidebar registers its width itself when flush to
+    // the right edge.
+    property real sidebarRightPaneWidth: 0
     property bool resizable: true
     property bool animateTransitions: true
     // Overlay windows (Screenshot capture pill): the opaque
@@ -772,26 +776,32 @@ Window {
     // pane, no gap); only the material differs.
     Loader { id: bodyLoader; anchors.fill: parent; z: -10
         visible: !win.bodyTransparent
-        // Body cut out under the sidebar pane (F3): divider side
-        // square (radius 0), outer side keeps the window radius
-        // -- expressed through the typed per-corner inputs, no
-        // square-off strip overpainting toward the far notch.
-        anchors.leftMargin: win._rtl ? 0 : win.sidebarPaneWidth
-        anchors.rightMargin: win._rtl ? win.sidebarPaneWidth : 0
+        // Body cut out under sidebar/inspector panes (F3):
+        // divider side square (radius 0), outer side keeps
+        // the window radius -- typed per-corner inputs, no
+        // square-off strip overpainting (Dec 26 strip).
+        anchors.leftMargin: win._rtl ? win.sidebarRightPaneWidth
+                                     : win.sidebarPaneWidth
+        anchors.rightMargin: win._rtl ? win.sidebarPaneWidth
+                                      : win.sidebarRightPaneWidth
         source: win._cornerRectSource
         Binding { target: bodyLoader.item; property: "gradient"
                   value: win._bodyGradient }
         Binding { target: bodyLoader.item; property: "tlRadius"
-                  value: win.sidebarPaneWidth > 0 && !win._rtl
+                  value: (win._rtl ? win.sidebarRightPaneWidth
+                                   : win.sidebarPaneWidth) > 0
                          ? 0 : win._topRadius }
         Binding { target: bodyLoader.item; property: "blRadius"
-                  value: win.sidebarPaneWidth > 0 && !win._rtl
+                  value: (win._rtl ? win.sidebarRightPaneWidth
+                                   : win.sidebarPaneWidth) > 0
                          ? 0 : win._bottomRadius }
         Binding { target: bodyLoader.item; property: "trRadius"
-                  value: win.sidebarPaneWidth > 0 && win._rtl
+                  value: (win._rtl ? win.sidebarPaneWidth
+                                   : win.sidebarRightPaneWidth) > 0
                          ? 0 : win._topRadius }
         Binding { target: bodyLoader.item; property: "brRadius"
-                  value: win.sidebarPaneWidth > 0 && win._rtl
+                  value: (win._rtl ? win.sidebarPaneWidth
+                                   : win.sidebarRightPaneWidth) > 0
                          ? 0 : win._bottomRadius } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Loader {

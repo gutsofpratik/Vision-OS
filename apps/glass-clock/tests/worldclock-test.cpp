@@ -260,6 +260,53 @@ int main(int argc, char** argv) {
                  == QStringLiteral("america new york"),
           "worldclock searchKey folds accents/separators (batch743)");
 
+    // Backend batch1098: sub-minute historical offsets were
+    // truncated in every label. Amsterdam kept +00:19:32 until
+    // 1937 and Monrovia -00:44:30 until 1972, and the meeting
+    // planner accepts any YYYY-MM-DD date, so a 1900 conversion
+    // stated offsets/diffs/clock-changes that were simply not
+    // the zone's offset ("+00:19", "44m" for a 44m30s jump).
+    // Seconds show only when the offset actually has them;
+    // modern minute-aligned labels above stay byte-identical.
+    const QDateTime kolkata1900 =
+        utc(1900, 1, 15).toTimeZone(QTimeZone("Asia/Kolkata"));
+    const QVariantMap ams1900 = WorldClock::row(
+        QStringLiteral("Europe/Amsterdam"), utc(1900, 1, 15),
+        kolkata1900, true);
+    check(ams1900.value("offset").toString() == "+00:19:32"
+              && ams1900.value("diff").toString()
+                     == "5h 1m 38s behind you",
+          "worldclock batch1098 Amsterdam 1900 offset keeps seconds");
+    const QDateTime kolkata1971 =
+        utc(1971, 12, 1).toTimeZone(QTimeZone("Asia/Kolkata"));
+    const QVariantMap mon1971 = WorldClock::row(
+        QStringLiteral("Africa/Monrovia"), utc(1971, 12, 1),
+        kolkata1971, true);
+    check(mon1971.value("offset").toString() == "-00:44:30"
+              && mon1971.value("diff").toString()
+                     == "6h 14m 30s behind you"
+              && mon1971.value("nextChange").toString()
+                     == QStringLiteral(
+                            "Clocks go forward 44m 30s · "
+                            "Fri 7 Jan 1972"),
+          "worldclock batch1098 Monrovia 1971 offset/change keep seconds");
+    meet = WorldClock::meetingTimes(
+        {QStringLiteral("Europe/Amsterdam"),
+         QStringLiteral("Asia/Kolkata"),
+         QStringLiteral("Europe/London")},
+        QStringLiteral("Europe/Amsterdam"),
+        QDate(1900, 1, 15), QTime(12, 0));
+    check(meet.value("ok").toBool()
+              && meetingRow(meet, "Europe/Amsterdam")
+                         .value("offset").toString() == "+00:19:32"
+              && meetingRow(meet, "Asia/Kolkata")
+                         .value("offset").toString() == "+05:21:10"
+              && meetingRow(meet, "Europe/London")
+                         .value("offset").toString() == "+00:00"
+              && meetingRow(meet, "Asia/Kolkata")
+                         .value("time").toString() == "17:01",
+          "worldclock batch1098 meeting 1900 offsets keep seconds");
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
