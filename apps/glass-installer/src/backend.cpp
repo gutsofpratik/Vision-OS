@@ -1533,8 +1533,9 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              // compositor (batch70, mirrors live profile).
              QStringLiteral("[Autologin]\nRelogin=false\n\n"
                             "[General]\nDisplayServer=wayland\n"
-                            "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell\n\n"
-                            "[Wayland]\nCompositorCommand=/usr/bin/kwin_wayland "
+                            "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_QUICK_BACKEND=software\n\n"
+                            "[Wayland]\nCompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+                            "/usr/bin/kwin_wayland "
                             "--drm --no-lockscreen --no-global-shortcuts --locale1\n"));
     // Greeter failure must never be a silent blank screen
     // (Pratik, Dec 21 20:01 IST: installed system booted,

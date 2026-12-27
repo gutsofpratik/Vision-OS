@@ -1346,7 +1346,8 @@ inline bool symlinkTargetEndsWith(const QString& target,
 inline bool sddmGlassConfOk(const QString& conf) {
     return conf.contains(QStringLiteral("DisplayServer=wayland"))
         && conf.contains(QStringLiteral(
-               "CompositorCommand=/usr/bin/kwin_wayland"))
+               "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+               "/usr/bin/kwin_wayland"))
         && conf.contains(QStringLiteral("--drm"))
         && conf.contains(QStringLiteral(
                "QT_WAYLAND_SHELL_INTEGRATION=layer-shell"))

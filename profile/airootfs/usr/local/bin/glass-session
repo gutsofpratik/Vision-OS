@@ -125,7 +125,18 @@ echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr 
 # (kwin_wayland 101-108% CPU at idle, QEMU gen665). The
 # shell already paints Clear veil/Canvas glass on these
 # drivers (softwareGlass), so backdrop effects buy nothing
-# here. Disable the backdrop trio in the USER kwinrc (the
+# here. Gen736 gate: the trio was not the whole load --
+# magiclamp/scale/fade (enabled in /etc/xdg/kwinrc) plus
+# KWin-default animation effects (fadingpopups,
+# slidingpopups, translucency, wobblywindows,
+# minimizeanimation, sheet, glide) still ran on
+# llvmpipe/vmwgfx: every app map/unmap/minimise in the
+# 22-app sweep animated a full window texture in software
+# GL, KWin's main thread hung every ~2 s, frame callbacks
+# stopped, and the cursor froze over stale frames (mouse
+# P0). Animation/backdrop effects are all off on VM
+# drivers now; the shell's own QML motion is the grammar
+# there. Disable them in the USER kwinrc (the
 # /etc/xdg defaults stay real-GPU-correct) before exec'ing
 # KWin: no paint chain, no repaint expansion, no heartbeat
 # race. GLASS_VM_EFFECTS=1 opts back in only under the
@@ -140,7 +151,7 @@ glass_vm_effects_off() {
         && -n "${GLASS_DRM_DIR:-}" ]]; then
     drm_dir="$GLASS_DRM_DIR"
   fi
-  local card drv vm=0
+  local card drv vm=0 no3d=0
   # Software GL forced by env (llvmpipe behind a real-GPU DRM
   # driver name) is the same recapture storm: shell
   # softwareGlass() already treats these as VM, session must
@@ -148,17 +159,73 @@ glass_vm_effects_off() {
   # (window-move crash audit Dec 23).
   if [[ "${LIBGL_ALWAYS_SOFTWARE:-}" == "1" \
         || "${QT_QUICK_BACKEND:-}" == "software" ]]; then
-    vm=1
+    vm=1; no3d=1
   fi
   for card in "$drm_dir"/card[0-9]*; do
     [[ -L "$card/device/driver" || -e "$card/device/driver" ]] || continue
     drv="$(readlink -f "$card/device/driver" 2>/dev/null || true)"
     case "${drv##*/}" in
-      vmwgfx|bochs-drm|virtio-pci|simpledrm|vboxvideo|qxl|cirrus)
+      vmwgfx|virtio-pci)
+        # Real 3D paths (SVGA3D / virgl): GL compositing
+        # stays, expensive effects still stand down.
         vm=1 ;;
+      bochs-drm|simpledrm|vboxvideo|qxl|cirrus)
+        # No usable 3D: KWin GL compositing is llvmpipe
+        # texture-uploading every shm client buffer.
+        vm=1; no3d=1 ;;
     esac
   done
-  [[ "$vm" == "1" ]] || return 0
+  local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
+  local kwinrc="$cfg_dir/kwinrc"
+  local marker="$cfg_dir/.glass-vm-effects-off"
+  # Every effect that animates a window texture or
+  # recaptures a backdrop per frame. Scripted plugins
+  # (focus reporter, tile manager, mission-control
+  # edges) are event-driven and stay: they are the
+  # compat layer, not a paint load.
+  local keys="blurEnabled glassEnabled contrastEnabled magiclampEnabled scaleEnabled fadeEnabled fadingpopupsEnabled slidingpopupsEnabled translucencyEnabled wobblywindowsEnabled minimizeanimationEnabled sheetEnabled glideEnabled"
+  if [[ "$vm" != "1" ]]; then
+    # Back on a real GPU (disk moved out of the VM):
+    # remove only the false lines WE wrote (marker), so
+    # /etc/xdg real-GPU defaults govern again instead of
+    # a VM stand-down sticking forever. A user's own
+    # true lines are never touched.
+    [[ -f "$marker" && -f "$kwinrc" ]] || return 0
+    local rtmp
+    rtmp="$(mktemp "$cfg_dir/.kwinrc.XXXXXX" 2>/dev/null)" || return 0
+    if awk -v keys="$keys" '
+      BEGIN { inplug=0; n=split(keys, k, " ") }
+      /^\[Plugins\][[:space:]]*$/ { inplug=1; print; next }
+      /^\[/ { inplug=0; print; next }
+      { if (inplug) { for (i=1;i<=n;i++)
+            if ($0 == k[i] "=false") next }
+        print }
+    ' "$kwinrc" > "$rtmp" 2>/dev/null; then
+      cmp -s "$rtmp" "$kwinrc" 2>/dev/null \
+        || mv -f "$rtmp" "$kwinrc" 2>/dev/null
+      rm -f "$marker" "$rtmp" 2>/dev/null
+      echo "glass-session: real GPU: VM effect stand-down lifted"
+    else
+      rm -f "$rtmp"
+    fi
+    return 0
+  fi
+  # QPainter compositing on no-3D/software renderers
+  # (gen736 mouse P0): shell/apps already render shm
+  # buffers (QT_QUICK_BACKEND=software); KWin GL then
+  # re-uploads each as a texture and shades it on
+  # llvmpipe, on the main thread that also dispatches
+  # input and moves the cursor -- main-thread-hang
+  # warnings every ~2 s, frame callbacks stopped,
+  # cursor frozen. QPainter composites the shm buffers
+  # directly (damage-tracked memcpy class), GL effects
+  # cannot load at all, and input/cursor stop queueing
+  # behind shader work. An explicit user KWIN_COMPOSE
+  # always wins.
+  if [[ "$no3d" == "1" && -z "${KWIN_COMPOSE:-}" ]]; then
+    export KWIN_COMPOSE=Q
+    echo "glass-session: VM/no-3D: KWIN_COMPOSE=Q (QPainter compositing, input not behind llvmpipe GL)"
+  fi
   # Paint-delivery root (gen734): the shell self-selects
   # QT_QUICK_BACKEND=software on VM drivers, but glass
   # APPS had no selector at all -- every Files/Store/Text/
@@ -173,40 +240,40 @@ glass_vm_effects_off() {
     extra_env+=(QT_QUICK_BACKEND)
     echo "glass-session: VM/software GL: QT_QUICK_BACKEND=software for session clients"
   fi
-  local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
-  local kwinrc="$cfg_dir/kwinrc"
   mkdir -p "$cfg_dir" 2>/dev/null || return 0
   local tmp
   tmp="$(mktemp "$cfg_dir/.kwinrc.XXXXXX" 2>/dev/null)" || return 0
-  # Set the three keys inside [Plugins], preserving every
+  # Set the keys inside [Plugins], preserving every
   # other line/section; create the section when absent.
   if [[ -f "$kwinrc" ]]; then
-    awk '
-      BEGIN { inplug=0; seen=0
-              n=split("blurEnabled glassEnabled contrastEnabled", keys, " ") }
+    awk -v keys="$keys" '
+      BEGIN { inplug=0; seen=0; n=split(keys, k, " ") }
       /^\[Plugins\][[:space:]]*$/ { inplug=1; seen=1; print; next }
       /^\[/ { if (inplug) { for (i=1;i<=n;i++)
-                  if (!done[keys[i]]) print keys[i] "=false"
+                  if (!done[k[i]]) print k[i] "=false"
                 inplug=0 } print; next }
       { if (inplug) { for (i=1;i<=n;i++)
-            if ($0 ~ "^" keys[i] "=") { print keys[i] "=false"
-                                        done[keys[i]]=1; next } }
+            if ($0 ~ "^" k[i] "=") { print k[i] "=false"
+                                     done[k[i]]=1; next } }
         print }
       END { if (inplug) { for (i=1;i<=n;i++)
-                if (!done[keys[i]]) print keys[i] "=false" }
+                if (!done[k[i]]) print k[i] "=false" }
             else if (!seen) { print "[Plugins]"
-                for (i=1;i<=n;i++) print keys[i] "=false" } }
+                for (i=1;i<=n;i++) print k[i] "=false" } }
     ' "$kwinrc" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
   else
-    printf '[Plugins]\nblurEnabled=false\nglassEnabled=false\ncontrastEnabled=false\n' > "$tmp"
+    { printf '[Plugins]\n'
+      for _k in $keys; do printf '%s=false\n' "$_k"; done
+    } > "$tmp"
   fi
   if cmp -s "$tmp" "$kwinrc" 2>/dev/null; then
     rm -f "$tmp"
   elif mv -f "$tmp" "$kwinrc" 2>/dev/null; then
-    echo "glass-session: VM/software GL: backdrop effects (blur/glass/contrast) disabled in $kwinrc"
+    echo "glass-session: VM/software GL: backdrop+animation effects disabled in $kwinrc"
   else
-    rm -f "$tmp"
+    rm -f "$tmp"; return 0
   fi
+  printf 'vm\n' > "$marker" 2>/dev/null || true
 }
 # Upstream-ABI guard (Pratik Dec 26 2026: after a Linux/
 # driver/KWin update "Vision OS is crashing like it's not

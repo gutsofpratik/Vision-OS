@@ -343,6 +343,30 @@ inline bool presentReconfigureDue(qint64 newestFrameMs,
         && nowMs - lastReconfigureMs
                >= kPresentReconfigureBudgetMs;
 }
+// Gen736: reconfigs= climbed to 6 with no paint -- each
+// reconfigure re-commits layer anchors/zones for all
+// core surfaces, i.e. fresh main-thread layout work for
+// a compositor that is already hanging and dropping
+// input/cursor updates. Two unanswered reconfigures
+// prove that path is not recovering; after that the
+// budget backs off to 5 min so recovery attempts stop
+// feeding the hang. A swap answering resets the count
+// (main.cpp), so a recovered desktop reconfigures at
+// the fast budget again if it ever stalls anew.
+inline constexpr qint64 kPresentReconfigureBackoffMs = 300000;
+inline bool presentReconfigureDueBackoff(
+        qint64 newestFrameMs, qint64 proofMs,
+        qint64 lastReconfigureMs, qint64 nowMs,
+        int unansweredReconfigures) {
+    const qint64 budget = unansweredReconfigures >= 2
+        ? kPresentReconfigureBackoffMs
+        : kPresentReconfigureBudgetMs;
+    return proofMs > 0 && newestFrameMs < proofMs
+        && nowMs - proofMs >= kPresentProofDeadlineMs
+        && nowMs - newestFrameMs
+               >= kPresentReconfigureStaleMs
+        && nowMs - lastReconfigureMs >= budget;
+}
 inline bool presentNoneExposedStall(qint64 noneExposedSinceMs,
                                     qint64 nowMs,
                                     bool fullscreenApp) {

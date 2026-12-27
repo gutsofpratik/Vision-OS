@@ -34,8 +34,11 @@ session = read("profile/airootfs/usr/local/bin/glass-session")
 # 1. Global bounded scheduler: one composite per tick.
 check("scheduler queue", "_backdropQueue" in theme
       and "enqueueBackdropPaint" in theme)
+# Gen736: VM tick widened to 120 ms (one composite >>16 ms
+# on software GL saturated the GUI/input thread); hardware
+# keeps 16 ms, still exactly one composite per tick.
 check("scheduler one-per-tick", "_drainBackdropPaint" in theme
-      and "interval: 16" in theme
+      and "softwareGlass ? 120 : 16" in theme
       and theme.count("entry.item.paintNow()") == 1)
 check("scheduler dedupes per backdrop",
       "_backdropQueue[i].item === item" in theme)
@@ -49,8 +52,11 @@ check("plate movement never repaints directly",
       "root.repaint()\n                } else if" not in backdrop
       and "debounce.restart()" in backdrop
       and "if (snap) root.repaint(true)" in backdrop)
-check("rim strips 2px everywhere",
-      "var stripStep = 2" in backdrop
+# Gen736: VM strips widened to 4 px (drawImage count per
+# pill ~85 -> ~49; input delivery outranks rim smoothness
+# on software GL). Hardware stays 2 px, VM never 1 px.
+check("rim strips 2px hardware / 4px VM",
+      "var stripStep = root.vmCheap ? 4 : 2" in backdrop
       and "vmCheap ? 1 : 2" not in backdrop)
 
 # 2. Damage-only recovery: no hide/show of mapped surfaces.

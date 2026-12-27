@@ -56,7 +56,8 @@ set -u
 # back to the production default.
 if [ "${GLASS_WD_TEST_HARNESS:-}" != "1" ]; then
     unset GLASS_WD_STATE GLASS_WD_CONF GLASS_WD_TTY \
-        GLASS_WD_LOG GLASS_WD_NOW GLASS_WD_SDDM_AGE_SEC
+        GLASS_WD_LOG GLASS_WD_NOW GLASS_WD_SDDM_AGE_SEC \
+        GLASS_WD_HEARTBEAT
 fi
 wd_tmp_path() {
     case "$1" in
@@ -79,6 +80,38 @@ wd_tmp_path "$logfile" || \
 now=${GLASS_WD_NOW:-$(date +%s)}
 case "$now" in ''|*[!0-9]*) now=$(date +%s) ;; esac
 mkdir -p "$state" 2>/dev/null || exit 0
+
+# Gen736 mouse/input P0: this timer fires every 5 s for
+# the whole session, and the stand-down proof below is
+# systemctl + loginctl D-Bus round-trips -- measured in
+# the gate guest at 6-10 CPU-seconds and 15-24 s wall
+# PER TICK while logged in, i.e. a permanent ~1-vCPU
+# burner competing with KWin/shell input handling on a
+# 2-vCPU VM. Cheap proof first: a fresh glass-shell
+# heartbeat (GUI timer rewrites it every 1 s; phase>=3
+# carries a real epoch) with a live pid means a session
+# owns the screen -- stand down on stat+kill alone, no
+# D-Bus. Stale/missing heartbeat (logout, wedged GUI,
+# greeter) falls through to the full loginctl truth
+# below, unchanged. Harness: only via explicit override.
+wd_heartbeat=${GLASS_WD_HEARTBEAT:-}
+if [ "${GLASS_WD_TEST_HARNESS:-}" != "1" ]; then
+    for _hb in /run/user/*/glass-shell.heartbeat; do
+        [ -f "$_hb" ] && wd_heartbeat=$_hb && break
+    done
+fi
+if [ -n "$wd_heartbeat" ] && [ -f "$wd_heartbeat" ]; then
+    read -r _hb_pid _hb_epoch _hb_mono _hb_phase \
+        < "$wd_heartbeat" 2>/dev/null || _hb_pid=
+    case "${_hb_pid:-}" in ''|*[!0-9]*) _hb_pid= ;; esac
+    case "${_hb_epoch:-}" in ''|*[!0-9]*) _hb_epoch=0 ;; esac
+    if [ -n "$_hb_pid" ] && [ "$_hb_epoch" -gt 0 ] \
+        && [ $((now - _hb_epoch)) -ge 0 ] \
+        && [ $((now - _hb_epoch)) -le 10 ] \
+        && kill -0 "$_hb_pid" 2>/dev/null; then
+        exit 0
+    fi
+fi
 
 # Boot-blank P0 (Pratik VMware Dec 26 21:23 IST: blank
 # screen, cursor stuck left; QEMU gen728.1 first login
@@ -307,7 +340,7 @@ case "$stage" in
     # the equation: llvmpipe for compositor and greeter.
     # Also clear any stale v2 X11 fallback conf.
     rm -f "$(dirname "$conf")/zzzz-vision-x11-fallback.conf" 2>/dev/null || true
-    printf '[General]\nDisplayServer=wayland\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[Wayland]\nCompositorCommand=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n\n[Theme]\nCurrent=vision\n' \
+    printf '[General]\nDisplayServer=wayland\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[Wayland]\nCompositorCommand=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 KWIN_COMPOSE=Q /usr/bin/kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n\n[Theme]\nCurrent=vision\n' \
         > "$conf"
     systemctl restart sddm.service
     ;;

@@ -461,6 +461,64 @@ Window {
                << "focusedApp=" << (focusedAppObj != nullptr)
                << "windows=" << int(shellWindows.size())
                << "core=" << int(coreSurfaces->size());
+    // Gen736: name the open overlay family in the
+    // present file. Gate storm samples read overlay=1
+    // through 40 clicks with no family named, so which
+    // surface held input (black/invisible overlay =
+    // clicks eaten, cursor apparently dead) was
+    // unidentifiable from evidence.
+    auto overlayNameNow = [&]() -> QString {
+        if (shellStateObj
+                && !shellStateObj->property("openPanel")
+                        .toString().isEmpty())
+            return shellStateObj->property("openPanel")
+                .toString();
+        if (shellStateObj
+                && !shellStateObj->property(
+                        "systemDialogAction")
+                        .toString().isEmpty())
+            return QStringLiteral("systemdialog");
+        if (shellStateObj
+                && !shellStateObj->property("overlayOwner")
+                        .toString().isEmpty())
+            return shellStateObj->property("overlayOwner")
+                .toString();
+        if (focusedAppObj
+                && focusedAppObj->property("tileMenuOpen")
+                       .toBool())
+            return QStringLiteral("tilemenu");
+        for (QQuickWindow* w : shellWindows) {
+            const QString n = w->objectName();
+            if ((n == QLatin1String("search")
+                    || n == QLatin1String("launcher")
+                    || n == QLatin1String("controlcentre")
+                    || n == QLatin1String("notifications")
+                    || n == QLatin1String("widgets")
+                    || n == QLatin1String("accessibility")
+                    || n == QLatin1String("systemdialog")
+                    || n == QLatin1String("tilemenu"))
+                && (w->isVisible()
+                    || w->property("open").toBool()))
+                return n;
+            if (n == QLatin1String("menubar")
+                    && !w->property("openMenu")
+                            .toString().isEmpty())
+                return QStringLiteral("menubar-menu");
+            if ((n == QLatin1String("dock")
+                    || n == QLatin1String("stage"))
+                && (!w->property("keyboardHold")
+                         .toString().isEmpty()
+                    || !w->property("contextName")
+                            .toString().isEmpty()))
+                return n + QStringLiteral("-menu");
+            if (n == QLatin1String("wallpaper")
+                    && (w->property("deskCtxOpen").toBool()
+                        || w->property("viewOptionsOpen")
+                               .toBool()))
+                return QStringLiteral("desktop-menu");
+        }
+        return QString();
+    };
     auto overlayOpenNow = [&]() {
         if (shellStateObj
                 && (!shellStateObj->property("overlayOwner")
@@ -554,9 +612,11 @@ Window {
     qint64 lastRemapMs = 0;
     qint64 lastReconfigureMs = 0;
     int reconfigCount = 0;
+    int unansweredReconfigs = 0;
     const qint64 presentWatchStartMs = monoMsNow();
     QObject::connect(&presentWatch, &QTimer::timeout, &app,
-        [&, monoMsNow, remapCore, overlayOpenNow] {
+        [&, monoMsNow, remapCore, overlayOpenNow,
+         overlayNameNow] {
             if (coreSurfaces->empty()) return;
             const qint64 now = monoMsNow();
             const QString marker = GlassLock::markerPath();
@@ -589,6 +649,7 @@ Window {
                     // leftover proof blocked re-proof).
                     for (CoreSurface* cs : *coreSurfaces)
                         cs->proofMs = 0;
+                    unansweredReconfigs = 0;
                 }
                 lastSeenSwapMs = newest;
             }
@@ -610,6 +671,11 @@ Window {
                             + (overlayOpen ? "1" : "0")
                             + " reconfigs="
                             + QByteArray::number(reconfigCount)
+                            + " overlayName="
+                            + (overlayOpen
+                                   ? overlayNameNow()
+                                         .toUtf8()
+                                   : QByteArray("-"))
                             + (locked ? " locked" : "");
                         for (CoreSurface* cs : *coreSurfaces)
                             out += ' ' + QByteArray(cs->name)
@@ -754,11 +820,13 @@ Window {
                 // a black one is bounded at ~2 min.
                 if (noneExposedSinceMs == 0)
                     noneExposedSinceMs = now;
-                if (GlassPanel::presentReconfigureDue(
+                if (GlassPanel::presentReconfigureDueBackoff(
                         newest, globalProofMs(),
-                        lastReconfigureMs, now)) {
+                        lastReconfigureMs, now,
+                        unansweredReconfigs)) {
                     lastReconfigureMs = now;
                     ++reconfigCount;
+                    ++unansweredReconfigs;
                     ++noneExposedStalls;
                     qWarning() << "glass-shell: present-watch"
                         " proof unanswered, newest frame"

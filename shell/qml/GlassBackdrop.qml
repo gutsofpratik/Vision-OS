@@ -1107,7 +1107,14 @@ Item {
             // VM strips doubled the rim drawImage count
             // (169 vs 85 per pill) for a sub-pixel bend
             // difference, on the renderer least able to pay.
-            var stripStep = 2
+            // Gen736: VM strips 4 px (hardware 2 px). The
+            // rim+corner drawImage count per pill drops
+            // ~85 -> ~49 on the renderer least able to
+            // pay; bend steps 4 px instead of 2 px on VM
+            // only, centre/veil unchanged. Input/frame
+            // delivery outranks sub-pixel rim smoothness
+            // on software GL (cursor-freeze P0).
+            var stripStep = root.vmCheap ? 4 : 2
             for (var inset = 0; inset < bez; inset += stripStep) {
                 var t = 1 - (inset + 1) / bez
                 var shift = root.strength(t) * effShift

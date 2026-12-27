@@ -66,6 +66,7 @@ Item {
     property var _panelRemapping: ({})
     property var _panelRemapMs: ({})
     property var _panelWatchdogLogged: ({})
+    property var _panelReconfigCount: ({})
     // F2 (batch994): deactivation is debounced and re-checked.
     // A transient loss (remap hide/show, system dialog or
     // welcome taking activation, Alt-Tab peek) must not read
@@ -110,6 +111,7 @@ Item {
                 _panelWasActive[id] = false
                 _panelOpenMs[id] = Date.now()
                 _panelWatchdogLogged[id] = false
+                _panelReconfigCount[id] = 0
             }
             _panelRemapping[id] = false
             panelWatchTimer.restart()
@@ -170,11 +172,22 @@ Item {
                 // the escalation steps.
                 pending = true
                 var lastTry = root._panelRemapMs[id] || 0
+                // Gen736: reconfigure-every-20s-forever fed
+                // fresh layer-layout work to a KWin main
+                // thread already hanging (reconfigs=6, no
+                // paint, cursor frozen). First two retries
+                // at 20 s, then back off to 5 min: a panel
+                // that two reconfigures could not present
+                // is behind a hung compositor, and recovery
+                // attempts must stop competing with input.
+                var tries = root._panelReconfigCount[id] || 0
+                var retryMs = tries >= 2 ? 300000 : 20000
                 if (elapsed > 8000
-                        && Date.now() - lastTry > 20000) {
+                        && Date.now() - lastTry > retryMs) {
                     root._panelRemapped[id] = true
                     root._panelRemapMs[id] = Date.now()
                     if (elapsed > 20000) {
+                        root._panelReconfigCount[id] = tries + 1
                         System.logShellEvent("panel " + id
                             + " no first frame in "
                             + Math.round(elapsed / 1000)

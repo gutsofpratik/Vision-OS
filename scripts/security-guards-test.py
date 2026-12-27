@@ -1733,11 +1733,12 @@ _unset = ("UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT "
           "BASH_ENV ENV SHELLOPTS BASHOPTS IFS CDPATH "
           "QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH")
 check("D85 sddm compositor absolute, daemon units scrub env",
-      "CompositorCommand=/usr/bin/kwin_wayland "
+      "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+      "/usr/bin/kwin_wayland "
           in read("profile/airootfs/etc/sddm.conf.d/glass.conf")
       and "\nCompositorCommand=kwin_wayland"
           not in read("profile/airootfs/etc/sddm.conf.d/glass.conf")
-      and "CompositorCommand=/usr/bin/kwin_wayland "
+      and "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
           in read("apps/glass-installer/src/backend.cpp")
       and "CompositorCommand=kwin_wayland"
           not in read("apps/glass-installer/src/backend.cpp")
@@ -14058,6 +14059,21 @@ check("D860 sidebar vibrancy blur-behind shared layer",
       and "glassSheenTop" not in read("apps/glass-ui/qml/GlassSidebar.qml")
       and "Sidebar vibrancy" in read(
           "apps/glass-ui/tests/sidebar-vibrancy-test.py"))
+
+check("D861 mouse/input compositor stand-down (gen736)",
+      "KWIN_COMPOSE=Q" in read(
+          "profile/airootfs/usr/local/bin/glass-session")
+      and "magiclampEnabled" in read(
+          "profile/airootfs/usr/local/bin/glass-session")
+      and "KWIN_COMPOSE=Q" in read(
+          "shell/data/sddm/conf.d/zz-vision-greeter.conf")
+      and "vmRenderer" in read(
+          "apps/glass-ui/src/glassblur.cpp")
+      and "presentReconfigureDueBackoff" in read(
+          "shell/src/paneldata.h")
+      and "overlayName=" in read("shell/src/main.cpp")
+      and "mouse-input-gen736" in read(
+          "shell/tests/mouse-input-gen736-test.py"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

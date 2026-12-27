@@ -571,7 +571,19 @@ QtObject {
             _backdropPaintTimer.restart()
     }
     property Timer _backdropPaintTimer: Timer {
-        interval: 16
+        // Gen736: one composite per 16 ms tick only bounds
+        // input starvation if a composite is <<16 ms. On
+        // VM/software rendering one pill composite is
+        // 100 ms-class on the host and seconds under
+        // TCG/VMware software GL, so a 16 ms re-arm kept
+        // the GUI thread ~permanently inside Canvas
+        // composites while the queue drained: input and
+        // KWin frame callbacks got slivers, ageMs reached
+        // hundreds of seconds, cursor froze. VM tick is
+        // 120 ms: composites still land staggered, but
+        // between them the event loop gets a real window
+        // to commit frames and drain pointer/key input.
+        interval: themeRoot.softwareGlass ? 120 : 16
         onTriggered: themeRoot._drainBackdropPaint()
     }
     // Menu tracking: submenu hover-intent (diagonal travel to a

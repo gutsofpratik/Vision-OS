@@ -52,7 +52,9 @@ check("backdrop snap repaint", "root.repaint(true)" in bd
       and "enqueueBackdropPaint" in bd)
 check("backdrop no vm rim multiplier", "vmCheap ? 1.25" not in bd)
 check("backdrop no vm exponent cap", "Math.min(root.rimExponent, 1.4)" not in bd)
-check("backdrop strip step 2", "var stripStep = 2" in bd)
+# Gen736 mouse-input supersedes: VM rim strips 4px (hardware 2px)
+# to cut per-pill drawImage ~85->49 on software GL (cursor-freeze P0).
+check("backdrop strip step vm4/hw2", "var stripStep = root.vmCheap ? 4 : 2" in bd)
 check("backdrop visible urgent via scheduler",
       "urgent === true || root.winVisible" in bd)
 check("theme prewarm gated on first frame",

@@ -1071,11 +1071,16 @@ int main(int argc, char** argv) {
         const QString conf =
             "[Autologin]\nRelogin=false\n\n[General]\n"
             "DisplayServer=wayland\n"
-            "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell\n\n"
+            "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_QUICK_BACKEND=software\n\n"
             "[Wayland]\n"
-            "CompositorCommand=/usr/bin/kwin_wayland "
+            "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+            "/usr/bin/kwin_wayland "
             "--drm --no-lockscreen --no-global-shortcuts --locale1\n";
         CHECK(sddmGlassConfOk(conf));
+        // Gen736: greeter KWin without QPainter compositing
+        // loads /etc/xdg GL effects on llvmpipe and hangs.
+        CHECK(!sddmGlassConfOk(QString(conf).remove(
+            "KWIN_COMPOSE=Q ")));
         CHECK(!sddmGlassConfOk(QString(conf).remove("--locale1")));
         CHECK(!sddmGlassConfOk(QString(conf).remove("--drm")));
         CHECK(!sddmGlassConfOk(QString(conf).remove(

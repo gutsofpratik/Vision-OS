@@ -169,8 +169,12 @@ check("reconfigureFrame invokable + visible-gated",
 check("panel watchdog escalates, never gives up",
       "SurfaceHost.reconfigureFrame(wins[id])" in qml
       and "giving up" not in qml)
-check("panel watchdog retries while open (20s cadence)",
-      "Date.now() - lastTry > 20000" in qml)
+# Gen736: retries while open but backs off after 2
+# unanswered reconfigures (20 s -> 5 min) so recovery
+# stops feeding a hung KWin main thread.
+check("panel watchdog retries while open (backoff)",
+      "tries >= 2 ? 300000 : 20000" in qml
+      and "Date.now() - lastTry > retryMs" in qml)
 check("present-watch never exits",
       "exit(1)" not in main.split("presentWatch")[1]
       if "presentWatch" in main else False)
