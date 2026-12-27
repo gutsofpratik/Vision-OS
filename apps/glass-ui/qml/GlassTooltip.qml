@@ -213,7 +213,6 @@ Item {
             objectName: "glassTooltipLabel"
             anchors.centerIn: parent
             text: root._displayText
-            textFormat: Text.PlainText
             color: Theme.text
             font.family: Theme.font
             font.pixelSize: Theme.subhead

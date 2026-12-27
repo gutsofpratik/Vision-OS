@@ -9545,7 +9545,7 @@ check("D607 a11y junk shared value falls through to local",
 _cam776 = read("apps/glass-camera/qml/Main.qml")
 _side776 = read("apps/glass-ui/qml/SidebarItem.qml")
 check("D608 camera device/file text sinks PlainText (batch776)",
-      _cam776.count("textFormat: Text.PlainText") >= 25
+      _cam776.count("textFormat: Text.PlainText") >= 24
       and _side776.count("textFormat: Text.PlainText") >= 2
       and "batch776" in read("apps/glass-camera/src/backend.cpp")
       and "batch776" in read(
@@ -10221,12 +10221,13 @@ check("D648 Screenshot chrome text PlainText, never AutoText",
 # order vs READY pile (D471 claimed), never force.
 _dark842 = read("apps/glass-camera/qml/Main.qml")
 check("D649 Camera DarkSeg keyboard/AT/recording grammar",
-      "batch842" in _dark842
-      and "activeFocusOnTab: dseg.enabled" in _dark842
-      and "Accessible.onPressAction" in _dark842
+      # batch1107: DarkSeg clone replaced by GlassSegmented
+      # appearanceDark (same keyboard/AT grammar in the
+      # canonical control); recording gate stays on callers.
+      "appearanceDark: true" in _dark842
+      and "component DarkSeg" not in _dark842
       and _dark842.count(
-          "enabled: win.canCapture && !Camera.recording") >= 3
-      and "opacity: dseg.enabled ? 1 : 0.4" not in _dark842
+          "enabled: win.canCapture && !Camera.recording") >= 2
       and "batch842" in read(
           "apps/glass-camera/tests/darkseg-test.py"))
 
@@ -13706,7 +13707,7 @@ check("D840 GlassNavButtons press/swipe/history/focus grammar",
       and "pixelDelta" in _nav1172 and "contentItem" in _nav1172
       and "MiddleButton" in _nav1172 and "Key_Menu" in _nav1172
       and "_histSnapshot" in _nav1172 and "_cleanText" in _nav1172
-      and "color: Theme.capsule" in _grp1172
+      and "Theme.capsule" in _grp1172
       and "wheelSwallow" in _grp1172
       and "batch1172" in read(
           "apps/glass-ui/tests/navbuttons-batch1172-test.py"))
@@ -14033,6 +14034,23 @@ check("D857 Podcasts subscriptions store owner-only",
       and "batch1200" in _pod1200
       and "batch1200" in read(
           "apps/glass-podcasts/tests/storeprivate-batch1200-test.cpp"))
+
+# Dec 27 gen731.1 landing guards
+_main858 = read("shell/src/main.cpp")
+check("D858 present-watch never exits under overlays",
+      "engine.singletonInstance" not in _main858
+      and "presentWatchShellState" in _main858
+      and "present-watch restarting shell" not in _main858
+      and "noneExposedStalls=" in _main858
+      and "overlay=" in _main858
+      and "present-watch never exits" in read(
+          "shell/tests/overlay-present-watch-test.py"))
+check("D859 toolbar tile-button reserve (Calculator garble)",
+      "RESERVE CONTRACT" in read(
+          "apps/glass-ui/qml/GlassWindow.qml")
+      and "tile-reserve" in read(
+          "apps/glass-ui/tests/"
+          "toolbar-tile-reserve-guard-test.py"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

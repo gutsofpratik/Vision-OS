@@ -13301,127 +13301,29 @@ void SettingsBackend::setScreenSharing(bool on) {
         });
     };
     // Existence first: no unit writes for a server that is not
-    // installed (same rule as Samba/Rygel sharing). Both
-    // units are probed: OFF disables every server present,
-    // ON via gnome first disables a leftover fallback.
+    // installed. Both units are probed: OFF disables every
+    // server present, ON via gnome first disables a leftover
+    // fallback, ON via fallback always uses the batch621
+    // authenticated wayvnc config (never a bare ExecStart).
     readUnitState(QStringLiteral("gnome-remote-desktop"), true,
-        [this, on, settle](bool known, bool) {
-        if (known) {
-            run(QStringLiteral("systemctl"),
-                {QStringLiteral("--user"),
-                 on ? QStringLiteral("enable")
-                    : QStringLiteral("disable"),
-                 QStringLiteral("--now"),
-                 QStringLiteral("gnome-remote-desktop")},
-                30000, kSystemdHint2,
-                [settle](const CmdResult& r) {
-                    settle(r.ok ? QString() : r.error);
-                });
-            return;
-        }
-        const QString wayvnc = trustedExe(QStringLiteral("wayvnc"));
-        if (wayvnc.isEmpty()) {
-            m_networkBusy = false;
-            m_networkError = tr(
-                "No screen-sharing server is installed "
-                "(gnome-remote-desktop.service not found and "
-                "no wayvnc binary), so there is nothing to "
-                "turn %1. Install gnome-remote-desktop or "
-                "wayvnc first.")
-                .arg(on ? tr("on") : tr("off"));
-            emit networkChanged();
-            return;
-        }
-        // Security batch621: bare wayvnc listens on all
-        // interfaces with NO authentication -- anyone on the
-        // network could view and control this desktop. The
-        // fallback therefore always runs with an explicit
-        // config requiring auth: a generated password kept in
-        // an owner-only file (reused across toggles so VNC
-        // clients keep working, surfaced in the Sharing row
-        // like the hotspot password), never a bare ExecStart.
-        // A planted symlink at the config path is refused,
-        // never written through.
-        const QString confDir = configBaseDir()
-            + QStringLiteral("/glass-screen-sharing");
-        const QString confPath = confDir
-            + QStringLiteral("/wayvnc.conf");
-        QString password;
-        const QFileInfo confInfo(confPath);
-        if (confInfo.isSymLink()
-                || (confInfo.exists() && !confInfo.isFile())) {
-            m_networkBusy = false;
-            m_networkError = tr(
-                "Screen sharing was not turned %1: %2 is not a "
-                "regular file, so no authenticated wayvnc "
-                "config can be kept there.")
-                .arg(on ? tr("on") : tr("off"), confPath);
-            emit networkChanged();
-            return;
-        }
-        if (confInfo.exists()) {
-            QFile existing(confPath);
-            if (existing.open(QIODevice::ReadOnly
-                              | QIODevice::Text)) {
-                const QStringList lines = QString::fromUtf8(
-                    existing.readAll()).split(QLatin1Char('\n'));
-                for (const QString& line : lines)
-                    if (line.startsWith(
-                            QStringLiteral("password=")))
-                        password = line.mid(9).trimmed();
-            }
-        }
-        if (password.size() < 12) {
-            static const char chars[] =
-                "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
-                "23456789";
-            password.clear();
-            for (int i = 0; i < 16; ++i)
-                password += QLatin1Char(
-                    chars[QRandomGenerator::system()->bounded(
-                        int(sizeof(chars) - 1))]);
-        }
-        QDir().mkpath(confDir);
-        QFile::setPermissions(confDir,
-            QFileDevice::ReadOwner | QFileDevice::WriteOwner
-            | QFileDevice::ExeOwner);
-        const QString conf = QStringLiteral(
-            "# Managed by Vision Settings: screen sharing.\n"
-            "enable_auth=true\nusername=vision\n"
-            "password=%1\n").arg(password);
-        QString confError;
-        if (!writeTextFile(confPath, conf, confError)
-                || !QFile::setPermissions(confPath,
-                    QFileDevice::ReadOwner
-                    | QFileDevice::WriteOwner)) {
-            m_networkBusy = false;
-            m_networkError = confError.isEmpty()
-                ? tr("Screen sharing was not turned %1: the "
-                     "wayvnc password config could not be made "
-                     "owner-only.").arg(on ? tr("on")
-                                           : tr("off"))
-                : confError;
-            emit networkChanged();
-            return;
-        }
-        m_screenSharingPassword = password;
-        const QString service = QStringLiteral(
-            "[Unit]\nDescription=Vision: screen sharing "
-            "(wayvnc)\nAfter=graphical-session.target\n\n"
-            "[Service]\nExecStart=%1 --config=%2\n"
-            "Restart=on-failure\n"
-            "RestartSec=5\n\n"
-            "[Install]\nWantedBy=default.target\n")
-            .arg(wayvnc, systemdQuotedPath(confPath));
-        setUserService(QStringLiteral("glass-screen-sharing"
-                                      ".service"),
-                       service, on, settle);
         [this, on, settle](bool gnomeKnown, bool) {
         readUnitState(QStringLiteral("glass-screen-sharing"),
                       true,
             [this, on, settle, gnomeKnown](
                 bool fallbackKnown, bool) {
-            if (!on && (gnomeKnown || fallbackKnown)) {
+            if (!on) {
+                if (!gnomeKnown && !fallbackKnown) {
+                    m_networkBusy = false;
+                    m_networkError = tr(
+                        "No screen-sharing server is installed "
+                        "(gnome-remote-desktop.service and "
+                        "glass-screen-sharing.service not "
+                        "found), so there is nothing to turn "
+                        "off. Install gnome-remote-desktop or "
+                        "wayvnc first.");
+                    emit networkChanged();
+                    return;
+                }
                 QStringList args{QStringLiteral("--user"),
                                  QStringLiteral("disable"),
                                  QStringLiteral("--now")};
@@ -13429,6 +13331,7 @@ void SettingsBackend::setScreenSharing(bool on) {
                     args << QStringLiteral(
                         "gnome-remote-desktop");
                 if (fallbackKnown)
+                    args << QStringLiteral(
                         "glass-screen-sharing");
                 run(QStringLiteral("systemctl"), args, 30000,
                     kSystemdHint2,
@@ -13437,7 +13340,8 @@ void SettingsBackend::setScreenSharing(bool on) {
                                true);
                     });
                 return;
-            if (on && gnomeKnown) {
+            }
+            if (gnomeKnown) {
                 auto enableGnome = [this, settle] {
                     run(QStringLiteral("systemctl"),
                         {QStringLiteral("--user"),
@@ -13461,35 +13365,105 @@ void SettingsBackend::setScreenSharing(bool on) {
                     [settle, enableGnome](const CmdResult& r) {
                         if (!r.ok) { settle(r.error, true); return; }
                         enableGnome();
-            if (!on) {
-                m_networkBusy = false;
-                m_networkError = tr(
-                    "No screen-sharing server is installed "
-                    "(gnome-remote-desktop.service and "
-                    "glass-screen-sharing.service not found), "
-                    "so there is nothing to turn off. Install "
-                    "gnome-remote-desktop or wayvnc first.");
-                emit networkChanged();
+                    });
+                return;
+            }
             const QString wayvnc =
                 trustedExe(QStringLiteral("wayvnc"));
             if (wayvnc.isEmpty()) {
+                m_networkBusy = false;
+                m_networkError = tr(
+                    "No screen-sharing server is installed "
                     "(gnome-remote-desktop.service not found "
                     "and no wayvnc binary), so there is "
                     "nothing to turn on. Install "
+                    "gnome-remote-desktop or wayvnc first.");
+                emit networkChanged();
+                return;
+            }
+            // Security batch621: bare wayvnc listens on all
+            // interfaces with NO authentication. The fallback
+            // always runs with an explicit config requiring
+            // auth: a generated password kept in an owner-only
+            // file, never a bare ExecStart. A planted symlink
+            // at the config path is refused.
+            const QString confDir = configBaseDir()
+                + QStringLiteral("/glass-screen-sharing");
+            const QString confPath = confDir
+                + QStringLiteral("/wayvnc.conf");
+            QString password;
+            const QFileInfo confInfo(confPath);
+            if (confInfo.isSymLink()
+                    || (confInfo.exists() && !confInfo.isFile())) {
+                m_networkBusy = false;
+                m_networkError = tr(
+                    "Screen sharing was not turned %1: %2 is not a "
+                    "regular file, so no authenticated wayvnc "
+                    "config can be kept there.")
+                    .arg(on ? tr("on") : tr("off"), confPath);
+                emit networkChanged();
+                return;
+            }
+            if (confInfo.exists()) {
+                QFile existing(confPath);
+                if (existing.open(QIODevice::ReadOnly
+                                  | QIODevice::Text)) {
+                    const QStringList lines = QString::fromUtf8(
+                        existing.readAll()).split(QLatin1Char('\n'));
+                    for (const QString& line : lines)
+                        if (line.startsWith(
+                                QStringLiteral("password=")))
+                            password = line.mid(9).trimmed();
+                }
+            }
+            if (password.size() < 12) {
+                static const char chars[] =
+                    "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ"
+                    "23456789";
+                password.clear();
+                for (int i = 0; i < 16; ++i)
+                    password += QLatin1Char(
+                        chars[QRandomGenerator::system()->bounded(
+                            int(sizeof(chars) - 1))]);
+            }
+            QDir().mkpath(confDir);
+            QFile::setPermissions(confDir,
+                QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                | QFileDevice::ExeOwner);
+            const QString conf = QStringLiteral(
+                "# Managed by Vision Settings: screen sharing.\n"
+                "enable_auth=true\nusername=vision\n"
+                "password=%1\n").arg(password);
+            QString confError;
+            if (!writeTextFile(confPath, conf, confError)
+                    || !QFile::setPermissions(confPath,
+                        QFileDevice::ReadOwner
+                        | QFileDevice::WriteOwner)) {
+                m_networkBusy = false;
+                m_networkError = confError.isEmpty()
+                    ? tr("Screen sharing was not turned %1: the "
+                         "wayvnc password config could not be made "
+                         "owner-only.").arg(on ? tr("on")
+                                               : tr("off"))
+                    : confError;
+                emit networkChanged();
+                return;
+            }
+            m_screenSharingPassword = password;
             const QString service = QStringLiteral(
                 "[Unit]\nDescription=Vision: screen sharing "
                 "(wayvnc)\nAfter=graphical-session.target\n\n"
-                "[Service]\nExecStart=%1\n"
+                "[Service]\nExecStart=%1 --config=%2\n"
                 "Restart=on-failure\n"
                 "RestartSec=5\n\n"
                 "[Install]\nWantedBy=default.target\n")
-                .arg(wayvnc);
+                .arg(wayvnc, systemdQuotedPath(confPath));
             setUserService(QStringLiteral("glass-screen-sharing"
                                           ".service"),
                            service, on,
-                           [settle](const QString& e) {
-                               settle(e, false);
-                           });
+                               [settle](const QString& e) {
+                                   settle(e, false);
+                               });
         });
     });
 }

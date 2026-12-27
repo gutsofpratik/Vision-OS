@@ -88,10 +88,7 @@ Rectangle {
     Accessible.description: seg._index >= 0
         ? seg._opts[seg._index].label : ""
     Accessible.focusable: seg.enabled && seg._count > 0
-    // Selected option exposed as the value; press cycles,
-    // increment/decrement step (F2: AT could hear, never change).
-    Accessible.description: seg._index >= 0
-        ? seg._opts[seg._index].label : ""
+    // Press cycles, increment/decrement step (F2).
     Accessible.onPressAction: seg._cycle()
     Accessible.onIncreaseAction: seg._step(1)
     Accessible.onDecreaseAction: seg._step(-1)

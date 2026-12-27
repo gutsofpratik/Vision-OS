@@ -44,7 +44,8 @@ Rectangle {
             it = it.parent
         }
         root._enabledEff = en; root._visibleEff = vis
-        root._live = en && vis
+        root._live = en && vis && !root.inert
+            && root.opacity > 0
     }
     function _rewireLive() {
         for (var n = 0; n < root._liveWatched.length; n++) {
@@ -96,23 +97,6 @@ Rectangle {
         }
     }
     readonly property bool _prominent: root.primary || root.danger
-    // Live gate (batch447 F3): hidden/opacity-0 ancestor (sheet
-    // faded out) must not stay clickable/keyable/AT-pressable or
-    // keep focus. Binding walk captures ancestor visible/opacity.
-    readonly property bool _live: {
-        if (!root.enabled || root.inert || !root.visible
-                || root.opacity <= 0)
-            return false
-        for (var n = root.parent; n; n = n.parent) {
-            if (n.visible === false || n.opacity === 0
-                    || n.enabled === false) return false
-        }
-        return true
-    }
-    on_LiveChanged: if (!root._live) {
-                        root._spaceHeld = false
-                        if (root.activeFocus) root.focus = false
-                    }
     readonly property bool _windowActive: !Window.window
                                           || Window.window.active
     readonly property bool _hover: root._live && root._windowActive

@@ -579,7 +579,6 @@ GlassWindow {
                     width: rowItem.modelData.tabRow
                         ? implicitWidth
                         : Math.min(720, reader.width - 64)
-                    textFormat: Text.PlainText
                     text: rowItem.modelData.text
                     readOnly: true; selectByMouse: true
                     persistentSelection: true

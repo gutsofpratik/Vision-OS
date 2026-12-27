@@ -119,12 +119,6 @@ Item {
                            Math.min(cx - 8, panel.x + pw - 30))
         arrow.y = root.arrowAbove ? panel.y - 8 : panel.y + ph - 1
     }
-    function _reposition() {
-        if (root._shown && root._anchor && root.width > 0)
-            root._place(root._anchor)
-    }
-    onWidthChanged: root._reposition()
-    onHeightChanged: root._reposition()
     on_PanelWChanged: root._reposition()
     on_PanelHChanged: root._reposition()
     // First focusable content control becomes key on open (F7),

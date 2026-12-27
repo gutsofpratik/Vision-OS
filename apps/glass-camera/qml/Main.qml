@@ -354,18 +354,6 @@ GlassWindow {
 
     // Always-dark stage segmented is GlassSegmented with
     // appearanceDark (batch1107 F9) -- no local clone.
-    component FormatChip: Rectangle {
-        id: chip
-        property string label: ""
-        property bool good: false
-        width: chipText.implicitWidth + 20; height: 24; radius: 12
-        color: chip.good ? Qt.rgba(0.2, 0.75, 0.4, 0.20)
-                         : Qt.rgba(1, 1, 1, 0.10)
-        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
-        Text { id: chipText; anchors.centerIn: parent; text: chip.label
-               color: "white"; font.family: Theme.monoFont
-               font.pixelSize: Theme.subhead }
-    }
 
     Text { width: 1; height: 1; opacity: 0; font.family: Theme.font
            Accessible.role: Accessible.AlertMessage

@@ -839,7 +839,6 @@ Item {
                         width: 24
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
-                        textFormat: Text.PlainText
                         text: row._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -860,7 +859,6 @@ Item {
                                   ? tailText.width + 14
                                   : (row._hasSub ? 20 : 0)))
                         elide: Text.ElideRight
-                        textFormat: Text.PlainText
                         horizontalAlignment: root._rtl
                             ? Text.AlignRight : Text.AlignLeft
                         text: row._sep ? "" : row._label
@@ -880,7 +878,6 @@ Item {
                                         panel.width * 0.38)
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
-                        textFormat: Text.PlainText
                         text: row.hasTail ? row.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -1150,7 +1147,6 @@ Item {
                         width: 24
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
-                        textFormat: Text.PlainText
                         text: subRow._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -1171,7 +1167,6 @@ Item {
                                   ? subTailText.width + 14
                                   : (subRow._hasSub ? 20 : 0)))
                         elide: Text.ElideRight
-                        textFormat: Text.PlainText
                         horizontalAlignment: root._rtl
                             ? Text.AlignRight : Text.AlignLeft
                         text: subRow._sep ? "" : subRow._label
@@ -1191,7 +1186,6 @@ Item {
                                         subPanel.width * 0.38)
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
-                        textFormat: Text.PlainText
                         text: subRow.hasTail ? subRow.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead

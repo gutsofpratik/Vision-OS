@@ -18,7 +18,7 @@ import QtQuick
 // { empty: true } row is the honest no-targets state -- text
 // only, never a faded fake app.
 //   share.openAt(shareButton)
-// Batch1062 (Testing1059 F1-F10): every Text is PlainText (file
+// Security batch811 + Batch1062 (Testing1059 F1-F10): every Text is PlainText (file
 // names / URLs / .desktop Names are untrusted markup), full
 // keyboard grammar like GlassContextMenu (arrows/Home/End/
 // type-select/Return/Space, Tab trapped, Esc dismisses), rows
