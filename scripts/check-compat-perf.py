@@ -224,7 +224,7 @@ backdrop = read("shell/qml/GlassBackdrop.qml")
 check("backdrop canvas off on software glass",
       "softwareGlass()" in backdrop)
 check("backdrop plate timer settle-stops",
-      "_plateSettleTicks >= 20" in backdrop)
+      "_plateSettleTicks >= 60" in backdrop)
 prefs = read("shell/src/shellprefs.h")
 check("rect publish write-on-change", "m_lastRectJson" in prefs)
 for qml in ("Dock", "MenuBar", "BannerToasts", "StageStrip"):
