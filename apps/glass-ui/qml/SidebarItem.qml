@@ -3,7 +3,7 @@ import QtQuick
 // Pratik Dec 23 full sidebar redesign): 30px row, 18px glyph
 // (or 24px coloured chip, Settings-style) + 8px gap, 13px
 // Medium label, full-width inset pill radius 10.
-// selectedStyle "blueSlab" (default): solid accent pill +
+// selectedStyle "blueSlab" (opt-in, Settings/Disks): solid accent pill +
 // white text (Settings/Disks/About grammar). "greyBlue":
 // pale pill + accent label/glyph (Finder f-0232 -- Files
 // keeps it via its drop rows). "grey": pale pill + plain
@@ -26,7 +26,7 @@ Rectangle {
     // control (Voice Memos Delete) so the label elides before
     // it instead of running underneath.
     property int labelRightInset: 0
-    property string selectedStyle: "blueSlab" // blueSlab | greyBlue | grey
+    property string selectedStyle: "greyBlue" // greyBlue (mac default: Finder/Photos/Store/Music) | blueSlab (Settings/Disks only, opt-in) | grey
     // Coloured icon chip (f-1486): set chipColor and the glyph
     // renders inside a 24px rounded chip. Near-transparent
     // colours are not a chip (white glyph on a ghost chip).
@@ -245,7 +245,7 @@ Rectangle {
                : root.selected
                ? (root._slab ? Theme.accentInk
                   : root._accentText ? Theme.appAccentText : Theme.text)
-               : Theme.muted }
+               : Theme.text } // Dec 27: unselected glyph = label ink (mac), muted read washed/disabled
     Text { id: labelText; textFormat: Text.PlainText
            // F8: margins capped so narrow rows elide the label
            // instead of anchoring it into negative space.

@@ -332,7 +332,7 @@ QtObject {
     // unblurred stripes read through the frost.)
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#1b1b1d" : "#f4f4f6")
-        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.70 + glassAlpha * 0.16)
+        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.64 + glassAlpha * 0.24) // Dec 27: blur-behind (GlassBlur) averages wallpaper, tint can drop; Clear 0.69 / Tinted 0.83
                : Qt.rgba(0.98, 0.98, 0.99, 0.86 + glassAlpha * 0.10)
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
@@ -370,9 +370,10 @@ QtObject {
     readonly property color glassSheenTop: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,0.02) : Qt.rgba(1,1,1,0.055)
-    readonly property color glassShadeBottom: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
+    // Dec 27: flat frost, mac sidebar has NO vertical shade
+    // gradient (f-0529/f-1491 uniform material top to bottom);
+    // the black 0.12 bottom shade was half the "black slab" read.
+    readonly property color glassShadeBottom: "transparent"
     readonly property color separator: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.40))
         : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.14)

@@ -14052,5 +14052,12 @@ check("D859 toolbar tile-button reserve (Calculator garble)",
           "apps/glass-ui/tests/"
           "toolbar-tile-reserve-guard-test.py"))
 
+check("D860 sidebar vibrancy blur-behind shared layer",
+      "enableBlurBehind" in read("apps/glass-ui/src/glassblur.cpp")
+      and "GlassBlur.apply" in read("apps/glass-ui/qml/GlassWindow.qml")
+      and "glassSheenTop" not in read("apps/glass-ui/qml/GlassSidebar.qml")
+      and "Sidebar vibrancy" in read(
+          "apps/glass-ui/tests/sidebar-vibrancy-test.py"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

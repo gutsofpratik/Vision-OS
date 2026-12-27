@@ -12,7 +12,16 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus ShaderTools)
 # newer. QML module installs to ${libdir}/qt6/qml/GlassUI, which is on the
 # default import path on both Arch (/usr/lib/qt6/qml) and Ubuntu multiarch.
 qt_add_library(glass-ui SHARED src/glasspreferences.cpp src/glassappmenu.cpp
-    src/glassicontint.cpp src/glassleading.cpp src/glassshare.cpp)
+    src/glassicontint.cpp src/glassleading.cpp src/glassshare.cpp
+    src/glassblur.cpp)
+# Sidebar vibrancy: KWin blur-behind via KF6 WindowSystem when present
+# (Arch/ISO). Optional so Ubuntu dev builds without KF6 still compile;
+# GlassBlur::apply is a no-op there and the frost fill stands alone.
+find_package(KF6WindowSystem QUIET)
+if(KF6WindowSystem_FOUND)
+    target_compile_definitions(glass-ui PRIVATE GLASS_HAVE_KWINDOWSYSTEM)
+    target_link_libraries(glass-ui PRIVATE KF6::WindowSystem)
+endif()
 target_include_directories(glass-ui PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/glass-ui>)
@@ -40,7 +49,7 @@ qt_add_qml_module(glass-ui
     DEPENDENCIES QtQuick.Window QtQuick.Shapes
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassUI
     SOURCES src/glasspreferences.h src/glassappmenu.h
-            src/glassicontint.h src/glassleading.h
+            src/glassicontint.h src/glassleading.h src/glassblur.h
     QML_FILES
         qml/Theme.qml qml/GlassWindow.qml
         qml/GlassWindowCornerRect.qml qml/GlassWindowCornerRectPerCorner.qml

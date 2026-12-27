@@ -103,6 +103,23 @@ Window {
     // GlassSidebar registers its width itself when flush to
     // the right edge.
     property real sidebarRightPaneWidth: 0
+    // Sidebar vibrancy (Pratik Dec 27, ALL apps): ask KWin to blur
+    // behind the sidebar cut-out, mac-style. Without this the frost
+    // fill sits over sharp wallpaper and alpha must stay slab-high.
+    // One wiring here fixes every app that binds sidebarPaneWidth.
+    function _syncSidebarBlur() {
+        GlassBlur.apply(win,
+            win._rtl ? win.sidebarRightPaneWidth : win.sidebarPaneWidth,
+            win._rtl ? win.sidebarPaneWidth : win.sidebarRightPaneWidth,
+            win.visible && !win.bodyTransparent && !Theme.solidGlass)
+    }
+    onSidebarPaneWidthChanged: win._syncSidebarBlur()
+    onSidebarRightPaneWidthChanged: win._syncSidebarBlur()
+    onWidthChanged: win._syncSidebarBlur()
+    onHeightChanged: win._syncSidebarBlur()
+    onBodyTransparentChanged: win._syncSidebarBlur()
+    Connections { target: Theme
+        function onSolidGlassChanged() { win._syncSidebarBlur() } }
     property bool resizable: true
     property bool animateTransitions: true
     // Overlay windows (Screenshot capture pill): the opaque
@@ -736,6 +753,7 @@ Window {
         }
     }
     onVisibleChanged: {
+        win._syncSidebarBlur()
         // Re-showing a window closed via closeWindow() must not come
         // back invisible (exit left contentItem at opacity 0).
         if (win.visible && win.contentItem.opacity < 1

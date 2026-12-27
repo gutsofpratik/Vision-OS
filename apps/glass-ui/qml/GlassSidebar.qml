@@ -286,10 +286,16 @@ Item {
                 && "sidebarRightPaneWidth" in w) {
             w.sidebarRightPaneWidth = physW
             root._registered = "right"
-        } else if (root.squareTop && pos.x <= 1
+        } else if (pos.x <= 1
                 && "sidebarPaneWidth" in w
                 && (w.sidebarPaneWidth === 0
                     || root._registered === "left")) {
+            // Dec 27: ANY left-flush pane self-registers (Weather
+            // never bound sidebarPaneWidth, so the opaque body
+            // painted under its sidebar = flat slab, no blur).
+            // Apps that bind sidebarPaneWidth keep their binding:
+            // it is non-zero whenever their pane is open, so this
+            // branch never fires for them.
             w.sidebarPaneWidth = physW
             root._registered = "left"
         }
@@ -341,18 +347,10 @@ Item {
         return false
     }
 
-    // F1/F10: sheen falloff over the frost (edges only;
-    // Reduce Transparency flattens it via the token).
-    Rectangle { property bool _glassSidebarDecor: true
-                anchors.fill: parent; radius: root.radius
-                visible: Theme.edgesOn && root.width >= 44
-                gradient: Gradient {
-                    GradientStop { position: 0
-                        color: Theme.glassSheenTop }
-                    GradientStop { position: 0.38
-                        color: "transparent" }
-                    GradientStop { position: 1
-                        color: Theme.glassShadeBottom } } }
+    // Dec 27: NO sheen/shade gradient overlay -- mac sidebar
+    // material is flat frost (f-0529/f-1491); the gradient +
+    // black bottom shade stacked alpha over the one fill and
+    // its all-corner radius notched the square content edge.
     // F10: inner glow ring + specular top rim + outer-edge
     // rim catch the light like the video glass edge; all
     // flatten under Reduce Transparency (tokens/edgesOn).

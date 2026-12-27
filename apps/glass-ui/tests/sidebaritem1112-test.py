@@ -5,7 +5,7 @@ Static source checks only -- harness, NOT VM proof. Real
 click/type/scroll + AT behaviour is verified on Pratik's VM
 with the one complete update after the gen729.1 verdict.
 """
-import pathlib, sys
+import re, pathlib, sys
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 S = (ROOT / "apps/glass-ui/qml/SidebarItem.qml").read_text()
 T = (ROOT / "apps/glass-ui/qml/GlassTooltip.qml").read_text()
@@ -47,9 +47,13 @@ ck("F10 RTL mirroring, pill scale 1 at rest",
    and "scale: 1" in S and "0.985" not in S)
 ck("no invented options / no logo-about-landing touch",
    "batch1112" in S)
+# pkgrel pin follows landing bumps (101 = sidebar vibrancy
+# Dec 27); assert at-least, not an exact stale value.
+_pkgrel = int(re.search(r"^pkgrel=(\d+)",
+    (ROOT / "packaging/glass-ui/PKGBUILD").read_text(), re.M).group(1))
 ck("guard+pkgrel claimed",
    "D804" in (ROOT / "scripts/security-guards-test.py").read_text()
-   and "pkgrel=100" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
+   and _pkgrel >= 101)
 
 fails = [n for n, ok in checks if not ok]
 for n, ok in checks:

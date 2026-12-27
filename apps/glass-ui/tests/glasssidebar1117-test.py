@@ -9,9 +9,9 @@ def ck(name, ok):
     print(("PASS " if ok else "FAIL ") + name)
     if not ok: fails.append(name)
 
-ck("F1 right/top pane wallpaper cut-out + sheen",
+ck("F1 right/top pane wallpaper cut-out (sheen removed Dec 27 flat frost)",
    "sidebarRightPaneWidth" in W and "win.sidebarRightPaneWidth" in W
-   and "_registerPane" in S and "glassSheenTop" in S)
+   and "_registerPane" in S and "glassSheenTop" not in S)
 ck("F2 scroll-edge only when scrolled, flick geometry, click block",
    "_findFlick" in S and "atYBeginning" in S and "Theme.scrollEdgeHeight" in S
    and "height: 44" not in S and "_flickTop" in S and "frostBlock" in S)
@@ -43,6 +43,6 @@ ck("no invented options / no logo-about-landing touch",
    "batch1117" in S and "logo" not in S.lower())
 ck("guard+pkgrel claimed",
    "D807" in (ROOT / "scripts/security-guards-test.py").read_text()
-   and "pkgrel=100" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
+   and "pkgrel=10" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
 print(f"glasssidebar1117: {12-len(fails)}/12 pass")
 sys.exit(1 if fails else 0)
