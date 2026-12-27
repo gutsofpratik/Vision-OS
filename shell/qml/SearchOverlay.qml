@@ -1213,6 +1213,7 @@ Window {
             GlassBackdrop { anchors.fill: parent
                 visible: !Theme.reduceTransparency
                 surface: "search"; anchorKind: "top-centre"
+                bezel: 14; rimShift: 13; rimExponent: 1.8
                 radius: 22 }
             // batch897 F2: RT hides only the backdrop effect;
             // the solid veil (Theme._solid) must stay.
@@ -1314,6 +1315,8 @@ Window {
                 fontSize: 18 // capsule type at video scale
                 backdropSurface: "search"
                 backdropAnchor: "top-centre"
+                backdropBezel: 10; backdropRimShift: 11
+                backdropRimExponent: 1.8
                 accessibleName: "Spotlight Search"
                 // Look up: searching the word surfaces its
                 // Dictionary definition row (Results From gate
@@ -1605,6 +1608,7 @@ Window {
                     GlassBackdrop { anchors.fill: parent
                         visible: !Theme.reduceTransparency
                         surface: "search"; anchorKind: "top-centre"
+                        bezel: 10; rimShift: 11; rimExponent: 1.8
                         radius: 22 }
                     Rectangle { anchors.fill: parent; radius: 22
                         color: chipHover.hovered ? Theme.cardHover

@@ -159,6 +159,20 @@ glass_vm_effects_off() {
     esac
   done
   [[ "$vm" == "1" ]] || return 0
+  # Paint-delivery root (gen734): the shell self-selects
+  # QT_QUICK_BACKEND=software on VM drivers, but glass
+  # APPS had no selector at all -- every Files/Store/Text/
+  # Calculator launch ran GL on llvmpipe/vmwgfx (thread
+  # pool + texture uploads) competing with KWin's own
+  # llvmpipe compositing, and windows never painted in
+  # 35 s in the gate. The session knows the driver, so
+  # the session sets the backend once for every client;
+  # an explicit user QT_QUICK_BACKEND still wins.
+  if [[ -z "${QT_QUICK_BACKEND:-}" ]]; then
+    export QT_QUICK_BACKEND=software
+    extra_env+=(QT_QUICK_BACKEND)
+    echo "glass-session: VM/software GL: QT_QUICK_BACKEND=software for session clients"
+  fi
   local cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
   local kwinrc="$cfg_dir/kwinrc"
   mkdir -p "$cfg_dir" 2>/dev/null || return 0

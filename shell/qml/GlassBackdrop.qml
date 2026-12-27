@@ -166,16 +166,29 @@ Item {
             onTriggered: {
                 root.refreshPlate()
                 var px = root.effPlateX, py = root.effPlateY
+                var snap = Math.abs(px - root.lastPlateX) > 24
+                    || Math.abs(py - root.lastPlateY) > 24
                 if (Math.abs(px - root.lastPlateX) > 1
                         || Math.abs(py - root.lastPlateY) > 1) {
                     root.lastPlateX = px; root.lastPlateY = py
                     root._plateSettleTicks = 0
                     root._plateSlow = false
-                    // Batch1122 F9: movement repaints directly
-                    // (cap-gated in repaint, debounce lands the
-                    // settled sample) -- schedule()+debounce
-                    // trailed press/drag/panel springs.
-                    root.repaint()
+                    // Paint-delivery root (gen734): movement
+                    // must NEVER repaint directly. Entrance
+                    // springs move every pill >1px per 33 ms
+                    // tick, so ~15 backdrops re-ran the full
+                    // rim composite repeatedly on the GUI
+                    // thread through the entrance and no
+                    // surface could commit a frame (black/
+                    // no-paint gate FAIL). The frozen bitmap
+                    // rides the transform; only the settle
+                    // debounce enqueues ONE scheduled paint.
+                    // A real snap (>24 px in one tick, menu
+                    // switch) enqueues urgent so the black-
+                    // trail guard still lands next tick.
+                    if (snap) root.repaint(true)
+                    else
+                        debounce.restart()
                 } else if (++root._plateSettleTicks >= 60) {
                     root._plateSlow = true } } }
     function rearmPlateTimer() {
@@ -566,7 +579,7 @@ Item {
     // Theme.backdropDebounceMs is invisible, per-frame is not.
     Timer { id: debounce; interval: root.vmCheap ? 160
                                      : Theme.backdropDebounceMs
-            onTriggered: root.repaint() }
+            onTriggered: root.repaint(true) }
     function schedule() { if (!root.ready) return
         // Settled reopen / 4s refreshLive / prefs poke with an
         // unchanged key: the painted canvas is already correct.
@@ -575,27 +588,25 @@ Item {
                     && blurCanvas.width === root.layerPaintedW
                     && blurCanvas.height === root.layerPaintedH
                     && blurCanvas.canvasSize.width > 0) return }
-        // First paint: the 50 ms stagger slots are LOGIN
-        // PRE-WARM only (hidden: decode + queued paint,
-        // staggered so a dozen Canvas paints never block
-        // the GUI thread at startup). A visible surface
-        // NEVER waits for a slot.
-        if (!root.painted) {
-            if (root.winVisible) { root.repaint(); return }
-            if (root.firstPaintQueued) return
-            var delay = Theme.nextBackdropDelay()
-            if (delay <= 0) root.repaint()
-            else { root.firstPaintQueued = true
-                   firstPaintTimer.interval = delay
-                   firstPaintTimer.restart() }
-        } else if (root.winVisible) debounce.restart()
-        else root.repaint() }
-    property bool firstPaintQueued: false
-    Timer { id: firstPaintTimer
-            onTriggered: { root.firstPaintQueued = false
-                           root.repaint() } }
-    function repaint() {
-        // No winVisible gate: pre-warm repaint while hidden
+        // First paint goes through the global scheduler
+        // (Theme.enqueueBackdropPaint): visible = urgent,
+        // hidden pre-warm = low priority behind the first
+        // core frame. No per-instance stagger timer: a
+        // dozen timers expiring together was the storm.
+        if (!root.painted) root.repaint(root.winVisible)
+        else if (root.winVisible) debounce.restart()
+        else root.repaint(false) }
+    // repaint() only ENQUEUES (gen734 paint-delivery root):
+    // the composite itself runs from Theme's scheduler, one
+    // backdrop per tick, so frame commit/input interleave
+    // between paints. paintNow() is the scheduler entry.
+    function repaint(urgent) {
+        if (!root.ready) return
+        Theme.enqueueBackdropPaint(root,
+            urgent === true || root.winVisible)
+    }
+    function paintNow() {
+        // No winVisible gate: pre-warm paint while hidden
         // queues the Canvas paint for first rendered sync.
         if (!root.ready) return
         if (!blurCanvas.isImageLoaded(root.effSource)) {
@@ -641,18 +652,15 @@ Item {
             root.layerH = root.height }
         blurCanvas.requestPaint()
     }
-    // VM rim profile: gentler exponent (bend spread across
-    // the whole bezel like the video rim, centre neutral)
-    // and 1.25x shift, because the VM layer has no tap
-    // blur to soften the displaced band and the old
-    // quarter-res mush erased the kink entirely. Peak
-    // edge shift: Dock 18.4 -> 23.0px, panel 8.2 -> 10.9,
-    // CC 13.7 -> 17.1; strength(0)=0 either way, so the
-    // centre stays unbent. Hardware values pass through.
-    readonly property real effRimExponent: root.vmCheap
-        ? Math.min(root.rimExponent, 1.4) : root.rimExponent
+    // Dec 27 gen734 Spotlight refraction wrong (cc root 5,
+    // hand-merged over paint-delivery): VM 1.25x shift +
+    // exponent capped 1.4 over-bent every surface (panel
+    // peak ~18px vs f-0050 measured 9-12px class, bend
+    // spread into the centre). VM layer is half-res
+    // single-draw now, not quarter-res mush, so the recipe
+    // values pass through unchanged on every renderer.
+    readonly property real effRimExponent: root.rimExponent
     readonly property real effRimShift: root.rimShift
-        * (root.vmCheap ? 1.25 : 1)
     // OverShifted exponential profile, same as
     // glass_composite.frag: t=1 at the edge, 0 at bezel inner.
     function strength(t) {
@@ -1095,7 +1103,11 @@ Item {
             // Source band stays >=2 layer px (st below):
             // a sub-layer-px source rect at a fractional
             // origin extracts a null image in Qt.
-            var stripStep = root.vmCheap ? 1 : 2
+            // 2 px strips on every renderer (gen734): 1 px
+            // VM strips doubled the rim drawImage count
+            // (169 vs 85 per pill) for a sub-pixel bend
+            // difference, on the renderer least able to pay.
+            var stripStep = 2
             for (var inset = 0; inset < bez; inset += stripStep) {
                 var t = 1 - (inset + 1) / bez
                 var shift = root.strength(t) * effShift

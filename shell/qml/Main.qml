@@ -16,6 +16,19 @@ Item {
     StageStrip { id: stageStripSurface }
     MenuBar { id: menuBar }
     Dock { id: dock }
+    // First core frame releases hidden backdrop pre-warm
+    // (Theme scheduler): pre-warm composites must never
+    // compete with the desktop's first paint (gen734
+    // desktop black >2 min, full paint ~4 min in QEMU).
+    Connections { target: wallpaper
+        function onFrameSwapped() {
+            Theme.shellPresented = true } }
+    Connections { target: menuBar
+        function onFrameSwapped() {
+            Theme.shellPresented = true } }
+    Connections { target: dock
+        function onFrameSwapped() {
+            Theme.shellPresented = true } }
     // Panels (Dec 23 panel fix, Pratik licence simplify):
     // PERSISTENT surfaces instantiated directly here, exactly
     // like MenuBar/Dock/Wallpaper which map reliably.
@@ -168,8 +181,10 @@ Item {
                     root._panelRemapping[id] = true
                     System.logShellEvent("panel " + id
                         + " no first frame in 15s, remapping")
-                    wins[id].hide()
-                    wins[id].show()
+                    // Damage-only (gen734): hide/show
+                    // unmapped the panel (black frame) to
+                    // force the frame it was missing.
+                    SurfaceHost.requestFrame(wins[id])
                     wins[id].requestActivate()
                     // _panelRemapping clears on the re-show's
                     // visibleChanged (may be async).
@@ -259,7 +274,7 @@ Item {
                 remapped = true
                 System.logShellEvent("systemdialog no surface"
                     + " in 2s, remapping")
-                systemDialog.hide(); systemDialog.show()
+                SurfaceHost.requestFrame(systemDialog)
                 systemDialog.requestActivate()
             } else if (elapsed > 15000) {
                 System.logShellEvent("systemdialog no surface"

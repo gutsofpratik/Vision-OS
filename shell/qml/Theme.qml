@@ -6,6 +6,7 @@ import QtQuick
 // are a lighter glass step, never opaque grey slabs. Dark is default;
 // Control Centre flips `light` (persisted) and every surface re-tints.
 QtObject {
+    id: themeRoot
     property bool light: false
     // Mirrored from GlassUI Theme (POLISH8): shell must honour the same
     // Reduce-Motion + motion/grid tokens until it imports GlassUI.
@@ -519,13 +520,59 @@ QtObject {
     // instantly on its veil, blur lands staggered. The slot
     // counter resets after 2 s without a first paint, so a
     // later panel open staggers from 0 again.
-    property int _backdropSlot: 0
-    property double _backdropSlotAtMs: 0
-    function nextBackdropDelay() {
-        var now = Date.now()
-        if (now - _backdropSlotAtMs > 2000) _backdropSlot = 0
-        _backdropSlotAtMs = now
-        return Math.min(_backdropSlot++ * 50, 1000)
+    // Paint-delivery root (gen734 VM gate FAIL, Dec 27):
+    // Canvas renderStrategy is Immediate and the shell runs
+    // the software backend on VM drivers, so every backdrop
+    // composite executes synchronously on the ONE GUI thread
+    // that also commits frames for wallpaper/menubar/Dock/
+    // panels and answers KWin frame callbacks. Measured
+    // headless (software backend, this repo's rim recipe):
+    // one 339x120 pill composite = 169 drawImage, ~270 ms;
+    // a CC open firing ~15 backdrops back-to-back blocks
+    // the GUI thread 4-6 s before ANY surface can commit a
+    // frame -- black menu/context/app-open, ageMs 7-44 s,
+    // KWin "main thread hanging", typed Spotlight text lost
+    // behind queued input. The old 50 ms stagger only
+    // spread FIRST paints; settle/plate repaints had no
+    // global bound at all and their debounce timers expire
+    // in the same event-loop turn.
+    // Fix: one global queue, ONE composite per scheduler
+    // tick, visible surfaces first. Between composites the
+    // event loop commits frames and drains input, so frame
+    // delivery is never behind more than one pill paint.
+    // Hidden pre-warm paints additionally wait for the
+    // first core frame (shellPresented, set by Main.qml on
+    // wallpaper/menubar/Dock frameSwapped): pre-warm must
+    // never compete with the desktop's first paint.
+    property bool shellPresented: false
+    property var _backdropQueue: []
+    function enqueueBackdropPaint(item, urgent) {
+        for (var i = 0; i < _backdropQueue.length; ++i)
+            if (_backdropQueue[i].item === item) {
+                if (urgent) _backdropQueue[i].urgent = true
+                return
+            }
+        _backdropQueue.push({ item: item, urgent: !!urgent })
+        _backdropPaintTimer.restart()
+    }
+    function _drainBackdropPaint() {
+        // Visible/urgent first; hidden pre-warm only after
+        // the desktop has presented once.
+        var pick = -1
+        for (var i = 0; i < _backdropQueue.length; ++i) {
+            var e = _backdropQueue[i]
+            if (e.urgent || e.item.winVisible) { pick = i; break }
+            if (pick < 0 && shellPresented) pick = i
+        }
+        if (pick < 0) return
+        var entry = _backdropQueue.splice(pick, 1)[0]
+        entry.item.paintNow()
+        if (_backdropQueue.length > 0)
+            _backdropPaintTimer.restart()
+    }
+    property Timer _backdropPaintTimer: Timer {
+        interval: 16
+        onTriggered: themeRoot._drainBackdropPaint()
     }
     // Menu tracking: submenu hover-intent (diagonal travel to a
     // submenu must not close it crossing the row below).

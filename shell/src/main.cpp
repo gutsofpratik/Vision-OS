@@ -511,14 +511,23 @@ Window {
         }
         return false;
     };
+    // Paint-delivery root (gen734 gate FAIL): recovery
+    // must NEVER hide/show a mapped layer surface. Hide
+    // unmaps it (KWin composites black/nothing where the
+    // desktop was), show reconfigures layer/anchors/
+    // exclusive-zone and churns KWin's main thread -- the
+    // "remap" was itself a black-frame generator, firing
+    // on the normal exposed=0/no-swap static desktop.
+    // Recovery is damage-only: force scene damage so the
+    // next frame callback commits a fresh buffer; the
+    // surface, its buffer and its stacking never cycle.
     auto remapCore = [coreSurfaces](const char* why) {
-        qWarning() << "glass-shell: present-watch remap"
+        qWarning() << "glass-shell: present-watch"
+                      " damage-only recovery"
                    << why;
         for (CoreSurface* cs : *coreSurfaces) {
             cs->proofMs = 0;
             if (!cs->w->isVisible()) continue;
-            cs->w->hide();
-            cs->w->show();
             if (cs->w->contentItem())
                 cs->w->contentItem()->update();
             cs->w->update();
@@ -676,23 +685,19 @@ Window {
                 return;
             }
             if (!anyExposed) {
-                // exposed=0 is the normal painted state for
-                // layer-shell core surfaces (VM: 199/212
-                // samples). Only a long total no-swap with
-                // nothing exposed, no overlay and no
-                // fullscreen app earns one budgeted remap
-                // (VT-return shape); never an exit.
+                // exposed=0 + no-swap is the NORMAL painted
+                // state for layer-shell core surfaces (VM:
+                // 199/212 samples; gen734 ageMs 7-44 s at
+                // idle with PID stable). It is not a stall
+                // and earns NO recovery action: gen734's
+                // budgeted hide/show remap on this signal
+                // blacked a healthy desktop. A genuinely
+                // wedged GUI stops this timer and the
+                // heartbeat; the supervisor hang-kill owns
+                // that restart. VT-return repaints arrive
+                // as KWin configure/damage, not via unmap.
                 if (noneExposedSinceMs == 0)
                     noneExposedSinceMs = now;
-                if (GlassPanel::presentNoneExposedStall(
-                        noneExposedSinceMs, now, fullscreen)
-                    && GlassPanel::presentNoSwapStall(
-                           newest, now, fullscreen)
-                    && now - newest >= 120000) {
-                    ++noneExposedStalls;
-                    remapBudgeted("no core surface exposed");
-                    noneExposedSinceMs = now;
-                }
                 return;
             }
             noneExposedSinceMs = 0;

@@ -528,6 +528,12 @@ Window {
     // window map over the pointer) funnels through here.
     // Idempotent; next real move over the plate re-arms.
     function clearHover() {
+        // Dec 27 gen734 weird selection after hover: mouse
+        // press set kbIndex and nothing cleared it, so the
+        // blue keyboard ring stayed on the icon forever.
+        // Pointer leaving / launch / focus loss = no selection;
+        // only kbMove/kbJump (keyboard) may set it again.
+        win.kbIndex = -1
         win.pointerX = -9999
         win.hoverLabel = ""; win.hoverStack = ""
         win.hoverKey = ""
@@ -2064,7 +2070,6 @@ Window {
                                 pressPlateAlong = win.vertical
                                     ? pp.y : pp.x
                                 pressMoved = false
-                                win.kbIndex = cell.index
                                 // Menu on PRESS, Ctrl-click =
                                 // right-click (batch719 F5, mac
                                 // grammar); release click is
@@ -2572,8 +2577,6 @@ Window {
                             onPressed: mouse => {
                                 win.dwellCancel(
                                     "stack:" + stackCell.modelData)
-                                win.kbIndex = win.entries.length
-                                    + stackCell.index
                                 if (mouse.button === Qt.RightButton
                                         || (mouse.button
                                             === Qt.LeftButton

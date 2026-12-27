@@ -102,8 +102,13 @@ check("F8 host colour fades present",
 # directly (cap-gated), jump test uses effective plate pos.
 check("F9 plate timer 33ms", "? 1000 : 33" in bd)
 check("F9 no 100ms plate timer", ": 100;" not in bd)
-check("F9 movement repaints directly",
-      "root.repaint()" in bd.split("plateTimer")[1]
+# gen734 paint-delivery root: movement must NOT repaint
+# directly (entrance-spring storm blocked frame commit);
+# settle debounce + snap-urgent enqueue instead.
+check("F9 movement schedules, never direct repaint",
+      "if (snap) root.repaint(true)" in bd.split("plateTimer")[1]
+      .split("rearmPlateTimer")[0]
+      and "debounce.restart()" in bd.split("plateTimer")[1]
       .split("rearmPlateTimer")[0])
 check("F9 jump uses effPlate", "root.effPlateX" in bd
       .split("function scheduleJump")[1].split("}")[0])

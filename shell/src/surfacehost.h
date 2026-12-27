@@ -24,6 +24,14 @@ public:
     explicit SurfaceHost(QObject* parent = nullptr)
         : QObject(parent) {}
     Q_INVOKABLE void configure(QObject* window);
+    // Damage-only frame request (gen734 paint-delivery
+    // root): panel/dialog present watchdogs used hide()/
+    // show() to force a first frame, unmapping the surface
+    // (black frame + KWin reconfigure churn) to fix a
+    // no-paint. Forcing scene damage commits a fresh
+    // buffer on the next frame callback without cycling
+    // the layer surface.
+    Q_INVOKABLE void requestFrame(QObject* window);
     // Dock grown-band input mask (context-dismiss crash
     // audit Dec 23): while the Dock surface is expanded for
     // a context/stack/preview panel, only plate+panel rects

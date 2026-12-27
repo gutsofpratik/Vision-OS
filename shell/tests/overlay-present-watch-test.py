@@ -42,8 +42,9 @@ ck("swap answering clears stalls", "newest > lastSeenSwapMs" in watch)
 ck("present-watch never exits",
    "QCoreApplication::exit" not in watch
    and "RestartShell" not in watch)
-ck("exposed=0 normal: long no-swap only",
-   "now - newest >= 120000" in watch)
+ck("exposed=0 normal: no recovery action (gen734)",
+   'remapBudgeted("no core surface exposed")' not in watch
+   and "cs->w->hide()" not in watch)
 ck("remap budgeted", "lastRemapMs < 60000" in watch)
 ck("proof forces content damage",
    main.count("contentItem()->update()") >= 2)

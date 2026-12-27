@@ -190,7 +190,12 @@ Window {
             : win.view.charAt(0).toUpperCase() + win.view.slice(1))
         if (win.open) Qt.callLater(win.focusForView)
         if (win.open) {
-        if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
+        // Dec 27 gen734: cascade from 0 hid every row below
+        // Wi-Fi/Bluetooth until it ran (and GUI-thread paint
+        // jank stretched that) -- full CC must be present on
+        // the first frame; panel opacity/scale is the entrance.
+        if (win.view === "main" || win.view === "edit")
+            { cascadeAnim.stop(); win.cascade = 1 }
         else detailCascadeAnim.restart() }
         // Batch662 F1: view switch hides sliders by ancestor;
         // drop their focus/dwell so arrows cannot step a hidden
@@ -1549,7 +1554,15 @@ Window {
     // and consume their own clicks first.
     MouseArea { anchors.fill: parent; z: -1
                 onClicked: ShellState.closePanel("controlcentre") }
-    GlassPanel { id: panel; Accessible.role: Accessible.Pane; Accessible.name: "Control Centre" // batch892 F8 color: "transparent"; borderColor: "transparent"; shadow: false; material: false
+    // batch892 F8: Accessible pane. material:false MUST stay
+    // live code (Dec 27 gen734: it sat after // on this line,
+    // so GlassPanel defaulted material:true and painted a
+    // whole-dialog Theme.glass slab + hairline behind the
+    // floating pills -- f-0057 has no slab, pills on wallpaper).
+    GlassPanel { id: panel; Accessible.role: Accessible.Pane
+        Accessible.name: "Control Centre"
+        color: "transparent"; borderColor: "transparent"
+        shadow: false; material: false
         swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
@@ -3008,6 +3021,13 @@ Window {
     }
     onVisibleChanged: {
         if (visible) {
+        // Open on the full main tile set unless a pending
+        // detail (menu-bar Wi-Fi) was requested: never rely
+        // on the hide-side reset alone (a missed hide/remap
+        // reopened straight into Wi-Fi/Bluetooth only).
+        if (ShellState.pendingCcView === ""
+                && ShellPrefs.getString("qa/cc-view", "") === "")
+            win.view = "main"
         win.applyPendingView()
         // Take keyboard focus on open: layer-shell OnDemand
         // alone grants focus only on interaction WITH this
@@ -3024,7 +3044,7 @@ Window {
             // the panel never appeared. Last-known state paints
             // instantly; slices update when probes land.
             refreshTimer.restart()
-            cascadeAnim.restart()
+            cascadeAnim.stop(); win.cascade = 1
         } else {
             brightSlider.cancelInteraction()
             volSlider.cancelInteraction()

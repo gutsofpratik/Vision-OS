@@ -4,6 +4,7 @@
 #include "surfaces.h"
 #include <QDebug>
 #include <QQuickWindow>
+#include <QQuickItem> // contentItem()->update() in requestFrame (gen734 paint root)
 #include <QRegion>
 #include <QRectF>
 #ifdef GLASS_HAVE_LAYER_SHELL
@@ -67,6 +68,12 @@ private:
     QQuickWindow* m_window;
     const char* m_property;
 };
+void SurfaceHost::requestFrame(QObject* window) {
+    auto* w = qobject_cast<QQuickWindow*>(window);
+    if (!w) return;
+    if (w->contentItem()) w->contentItem()->update();
+    w->update();
+}
 void SurfaceHost::setInputRects(QObject* window,
                                 const QVariantList& rects) {
     auto* w = qobject_cast<QQuickWindow*>(window);

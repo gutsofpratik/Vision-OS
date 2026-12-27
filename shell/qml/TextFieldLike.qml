@@ -80,6 +80,12 @@ Rectangle {
     // down on the KWin heartbeat for that surface.
     property string backdropSurface: ""
     property string backdropAnchor: ""
+    // Capsule-class refraction (Search): panel bezel 18 /
+    // shift 16 on a 48px capsule warped the whole field
+    // (f-0050 bend lives in the outer ~10px, centre clear).
+    property real backdropBezel: Theme.panelBezel
+    property real backdropRimShift: Theme.panelRimShift
+    property real backdropRimExponent: Theme.panelRimExponent
     readonly property bool fieldFocused: input.activeFocus
     implicitHeight: Math.max(44, root.fontSize + 28)
     height: implicitHeight; radius: height / 2
@@ -114,6 +120,9 @@ Rectangle {
                  && !Theme.reduceTransparency
         surface: root.backdropSurface
         anchorKind: root.backdropAnchor
+        bezel: root.backdropBezel
+        rimShift: root.backdropRimShift
+        rimExponent: root.backdropRimExponent
         radius: root.radius }
     Rectangle { anchors.fill: parent; radius: root.radius
         visible: !root.bare && root.backdropSurface !== ""
