@@ -144,6 +144,20 @@ echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr 
 # production). Driver list matches shell
 # softwareGlass()/main.cpp exactly.
 glass_vm_effects_off() {
+  # Gen737 regression: QPainter compositing (the
+  # KWIN_COMPOSE Q value, set by gen737.1 on no-3D and
+  # unconditionally for the greeter) is refused by KWin
+  # 6.8.4 on the DRM backend and segfaults before first
+  # paint -- greeter never appeared, VMware included.
+  # Never set it, and scrub an inherited Q value (stale
+  # environment.d / manual export) on every driver; any
+  # other explicit user value still wins. No-3D keeps GL
+  # compositing (llvmpipe) with the effect stand-down
+  # below, which is what keeps input off shader work.
+  if [[ "${KWIN_COMPOSE:-}" == "Q" ]]; then
+    unset KWIN_COMPOSE
+    echo "glass-session: scrubbed KWIN_COMPOSE Q value (KWin 6.8.4 DRM segfault, gen737)"
+  fi
   [[ "${GLASS_SESSION_TEST_HARNESS:-}" == "1" \
         && "${GLASS_VM_EFFECTS:-}" == "1" ]] && return 0
   local drm_dir="/sys/class/drm"
@@ -171,7 +185,9 @@ glass_vm_effects_off() {
         vm=1 ;;
       bochs-drm|simpledrm|vboxvideo|qxl|cirrus)
         # No usable 3D: KWin GL compositing is llvmpipe
-        # texture-uploading every shm client buffer.
+        # texture-uploading every shm client buffer
+        # (QPainter compositing is not an option: gen737
+        # segfault, scrubbed above).
         vm=1; no3d=1 ;;
     esac
   done
@@ -210,21 +226,13 @@ glass_vm_effects_off() {
     fi
     return 0
   fi
-  # QPainter compositing on no-3D/software renderers
-  # (gen736 mouse P0): shell/apps already render shm
-  # buffers (QT_QUICK_BACKEND=software); KWin GL then
-  # re-uploads each as a texture and shades it on
-  # llvmpipe, on the main thread that also dispatches
-  # input and moves the cursor -- main-thread-hang
-  # warnings every ~2 s, frame callbacks stopped,
-  # cursor frozen. QPainter composites the shm buffers
-  # directly (damage-tracked memcpy class), GL effects
-  # cannot load at all, and input/cursor stop queueing
-  # behind shader work. An explicit user KWIN_COMPOSE
-  # always wins.
-  if [[ "$no3d" == "1" && -z "${KWIN_COMPOSE:-}" ]]; then
-    export KWIN_COMPOSE=Q
-    echo "glass-session: VM/no-3D: KWIN_COMPOSE=Q (QPainter compositing, input not behind llvmpipe GL)"
+  # No-3D/software renderers keep GL compositing
+  # (llvmpipe): the gen737.1 QPainter switch segfaulted
+  # KWin 6.8.4 on DRM (see scrub at function top). The
+  # effect stand-down below + software Quick clients are
+  # the input-latency mitigation that remains.
+  if [[ "$no3d" == "1" ]]; then
+    echo "glass-session: VM/no-3D: GL compositing kept (QPainter compose segfaults KWin 6.8.4 DRM, gen737); effects stand down"
   fi
   # Paint-delivery root (gen734): the shell self-selects
   # QT_QUICK_BACKEND=software on VM drivers, but glass

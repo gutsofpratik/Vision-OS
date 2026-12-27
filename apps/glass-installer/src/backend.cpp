@@ -1531,10 +1531,13 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              // CompositorCommand absolute: the root SDDM
              // daemon must never PATH-resolve the greeter
              // compositor (batch70, mirrors live profile).
+             // env -u KWIN_COMPOSE (gen737): QPainter
+             // compositing segfaults KWin 6.8.4 on DRM;
+             // scrub any inherited compose override.
              QStringLiteral("[Autologin]\nRelogin=false\n\n"
                             "[General]\nDisplayServer=wayland\n"
                             "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_QUICK_BACKEND=software\n\n"
-                            "[Wayland]\nCompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+                            "[Wayland]\nCompositorCommand=/usr/bin/env -u KWIN_COMPOSE "
                             "/usr/bin/kwin_wayland "
                             "--drm --no-lockscreen --no-global-shortcuts --locale1\n"));
     // Greeter failure must never be a silent blank screen

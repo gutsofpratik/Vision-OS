@@ -337,10 +337,13 @@ case "$stage" in
     # Qt5 greeter ignoring QtVersion=6 and dies 127 on this
     # Qt6-only system (Pratik journal Dec 21 22:10 IST).
     # Stay Wayland (qt6 greeter) and remove the GPU from
-    # the equation: llvmpipe for compositor and greeter.
+    # the equation: llvmpipe GL for compositor and greeter.
+    # Gen737: never QPainter compositing (the KWIN_COMPOSE
+    # Q value) -- KWin 6.8.4 refuses it on DRM and
+    # segfaults; env -u scrubs any inherited override.
     # Also clear any stale v2 X11 fallback conf.
     rm -f "$(dirname "$conf")/zzzz-vision-x11-fallback.conf" 2>/dev/null || true
-    printf '[General]\nDisplayServer=wayland\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[Wayland]\nCompositorCommand=/usr/bin/env LIBGL_ALWAYS_SOFTWARE=1 KWIN_COMPOSE=Q /usr/bin/kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n\n[Theme]\nCurrent=vision\n' \
+    printf '[General]\nDisplayServer=wayland\nGreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,LIBGL_ALWAYS_SOFTWARE=1,QT_QUICK_BACKEND=software\n\n[Wayland]\nCompositorCommand=/usr/bin/env -u KWIN_COMPOSE LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/kwin_wayland --drm --no-lockscreen --no-global-shortcuts --locale1\n\n[Theme]\nCurrent=vision\n' \
         > "$conf"
     systemctl restart sddm.service
     ;;

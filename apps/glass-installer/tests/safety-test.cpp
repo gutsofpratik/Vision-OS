@@ -1073,14 +1073,18 @@ int main(int argc, char** argv) {
             "DisplayServer=wayland\n"
             "GreeterEnvironment=QT_WAYLAND_SHELL_INTEGRATION=layer-shell,QT_QUICK_BACKEND=software\n\n"
             "[Wayland]\n"
-            "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+            "CompositorCommand=/usr/bin/env -u KWIN_COMPOSE "
             "/usr/bin/kwin_wayland "
             "--drm --no-lockscreen --no-global-shortcuts --locale1\n";
         CHECK(sddmGlassConfOk(conf));
-        // Gen736: greeter KWin without QPainter compositing
-        // loads /etc/xdg GL effects on llvmpipe and hangs.
+        // Gen737: QPainter compositing segfaults KWin
+        // 6.8.4 on DRM -- the scrub must be present and no
+        // compose assignment may replace it.
         CHECK(!sddmGlassConfOk(QString(conf).remove(
-            "KWIN_COMPOSE=Q ")));
+            "-u KWIN_COMPOSE ")));
+        CHECK(!sddmGlassConfOk(QString(conf).replace(
+            "-u KWIN_COMPOSE",
+            "KWIN_COMPOSE" "=Q")));
         CHECK(!sddmGlassConfOk(QString(conf).remove("--locale1")));
         CHECK(!sddmGlassConfOk(QString(conf).remove("--drm")));
         CHECK(!sddmGlassConfOk(QString(conf).remove(

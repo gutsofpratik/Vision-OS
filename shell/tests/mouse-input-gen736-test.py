@@ -10,7 +10,10 @@ no paint. Roots pinned here:
   still animated window textures on llvmpipe/vmwgfx.
 - no-3D drivers (bochs/simpledrm/qxl/cirrus/vboxvideo)
   composited shm client buffers through llvmpipe GL on
-  KWin's input/cursor main thread (KWIN_COMPOSE=Q now).
+  KWin's input/cursor main thread. (Gen737.1 tried
+  QPainter compositing for this; KWin 6.8.4 refuses it
+  on DRM and segfaults -- scrubbed everywhere now, GL
+  compositing + effect stand-down is the mitigation.)
 - greeter KWin (sddm user) never got the session
   stand-down: /etc/xdg GL effects on llvmpipe.
 - sidebar blur-behind had no VM gate and no dedupe.
@@ -61,9 +64,12 @@ KEYS = ("blurEnabled", "glassEnabled", "contrastEnabled",
         "glideEnabled")
 for k in KEYS:
     check(f"stand-down covers {k}", k in fn)
-check("QPainter on no-3D", "KWIN_COMPOSE=Q" in fn)
-check("user KWIN_COMPOSE wins",
-      '-z "${KWIN_COMPOSE:-}"' in fn)
+BAD_COMPOSE = "KWIN_COMPOSE" + "=Q"
+check("no QPainter compose anywhere in session",
+      BAD_COMPOSE not in session)
+check("inherited Q compose scrubbed",
+      '[[ "${KWIN_COMPOSE:-}" == "Q" ]]' in fn
+      and "unset KWIN_COMPOSE" in fn)
 check("marker restore on real GPU",
       ".glass-vm-effects-off" in fn)
 
@@ -113,7 +119,16 @@ check("bochs rc", r.returncode == 0)
 for k in KEYS:
     check(f"bochs {k}=false", f"{k}=false" in out)
 check("bochs zoom preserved", "zoomEnabled=true" in out)
-check("bochs KWIN_COMPOSE=Q", "COMPOSE=Q" in r.stdout)
+check("bochs keeps GL compositing (gen737)",
+      "COMPOSE=Q" not in r.stdout
+      and "GL compositing kept" in r.stdout)
+r, out, _ = run_fn("bochs-drm", "[Plugins]\nblurEnabled=true\n",
+                   extra={"KWIN_COMPOSE": "Q"})
+check("bochs inherited Q scrubbed", "COMPOSE=Q" not in r.stdout
+      and "scrubbed" in r.stdout)
+r, out, _ = run_fn("bochs-drm", "[Plugins]\nblurEnabled=true\n",
+                   extra={"KWIN_COMPOSE": "O"})
+check("user non-Q compose wins", "COMPOSE=O" in r.stdout)
 check("bochs marker written", marker)
 
 r, out, _ = run_fn("vmwgfx", "[Plugins]\nblurEnabled=true\n")
@@ -124,6 +139,10 @@ check("vmwgfx keeps GL compositing (SVGA3D)",
 r, out, _ = run_fn("i915", "[Plugins]\nblurEnabled=true\n")
 check("i915 untouched", out == "[Plugins]\nblurEnabled=true\n")
 check("i915 no QPainter", "COMPOSE=Q" not in r.stdout)
+r, out, _ = run_fn("i915", "[Plugins]\nblurEnabled=true\n",
+                   extra={"KWIN_COMPOSE": "Q"})
+check("i915 inherited Q scrubbed too",
+      "COMPOSE=Q" not in r.stdout and "scrubbed" in r.stdout)
 
 # Disk moved VM -> real GPU: our false lines removed,
 # user true lines kept, marker cleared.
@@ -138,14 +157,16 @@ check("restore drops vm falses",
 check("restore keeps user keys", "zoomEnabled=true" in out)
 check("restore clears marker", not marker)
 
-# Greeter: every CompositorCommand site QPainter + abs.
+# Greeter: every CompositorCommand site scrubs compose
+# (gen737 segfault) + absolute kwin.
 for rel in ("shell/data/sddm/conf.d/zz-vision-greeter.conf",
             "profile/airootfs/etc/sddm.conf.d/glass.conf",
             "apps/glass-installer/src/backend.cpp",
             "apps/glass-installer/src/safety.h",
             "shell/data/systemd/glass-greeter-watchdog"):
-    check(f"greeter QPainter {rel}",
-          "KWIN_COMPOSE=Q" in read(rel)
+    check(f"greeter compose scrubbed {rel}",
+          BAD_COMPOSE not in read(rel)
+          and "-u KWIN_COMPOSE" in read(rel)
           and "/usr/bin/kwin_wayland" in read(rel))
 check("greeter client software backend",
       "QT_QUICK_BACKEND=software" in read(

@@ -1733,12 +1733,12 @@ _unset = ("UnsetEnvironment=LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT "
           "BASH_ENV ENV SHELLOPTS BASHOPTS IFS CDPATH "
           "QT_PLUGIN_PATH QML_IMPORT_PATH QML2_IMPORT_PATH")
 check("D85 sddm compositor absolute, daemon units scrub env",
-      "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+      "CompositorCommand=/usr/bin/env -u KWIN_COMPOSE "
       "/usr/bin/kwin_wayland "
           in read("profile/airootfs/etc/sddm.conf.d/glass.conf")
       and "\nCompositorCommand=kwin_wayland"
           not in read("profile/airootfs/etc/sddm.conf.d/glass.conf")
-      and "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+      and "CompositorCommand=/usr/bin/env -u KWIN_COMPOSE "
           in read("apps/glass-installer/src/backend.cpp")
       and "CompositorCommand=kwin_wayland"
           not in read("apps/glass-installer/src/backend.cpp")
@@ -14061,12 +14061,8 @@ check("D860 sidebar vibrancy blur-behind shared layer",
           "apps/glass-ui/tests/sidebar-vibrancy-test.py"))
 
 check("D861 mouse/input compositor stand-down (gen736)",
-      "KWIN_COMPOSE=Q" in read(
+      "magiclampEnabled" in read(
           "profile/airootfs/usr/local/bin/glass-session")
-      and "magiclampEnabled" in read(
-          "profile/airootfs/usr/local/bin/glass-session")
-      and "KWIN_COMPOSE=Q" in read(
-          "shell/data/sddm/conf.d/zz-vision-greeter.conf")
       and "vmRenderer" in read(
           "apps/glass-ui/src/glassblur.cpp")
       and "presentReconfigureDueBackoff" in read(
@@ -14074,6 +14070,30 @@ check("D861 mouse/input compositor stand-down (gen736)",
       and "overlayName=" in read("shell/src/main.cpp")
       and "mouse-input-gen736" in read(
           "shell/tests/mouse-input-gen736-test.py"))
+
+# Gen737.1 greeter regression: QPainter compositing (the
+# KWIN_COMPOSE Q value) set unconditionally at every
+# greeter site + session no-3D path is refused by KWin
+# 6.8.4 on DRM and segfaults -- greeter never paints,
+# VMware included. Pin absence at every site, the env -u
+# scrub at greeter sites, and the session inherited-Q
+# scrub; effect stand-down/scheduler stay (D861 above).
+_bad_compose = "KWIN_COMPOSE" + "=Q"
+_greeter_sites = [
+    "shell/data/sddm/conf.d/zz-vision-greeter.conf",
+    "profile/airootfs/etc/sddm.conf.d/glass.conf",
+    "apps/glass-installer/src/backend.cpp",
+    "apps/glass-installer/src/safety.h",
+    "shell/data/systemd/glass-greeter-watchdog",
+]
+check("D862 no QPainter compose, greeter+session (gen737)",
+      all(_bad_compose not in read(f)
+          and "-u KWIN_COMPOSE" in read(f)
+          for f in _greeter_sites)
+      and _bad_compose not in read(
+          "profile/airootfs/usr/local/bin/glass-session")
+      and "unset KWIN_COMPOSE" in read(
+          "profile/airootfs/usr/local/bin/glass-session"))
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -108,8 +108,9 @@ check("never x11", "DisplayServer=x11" not in conf)
 check("layer-shell kept", "QT_WAYLAND_SHELL_INTEGRATION=layer-shell" in conf)
 check("software GL", "LIBGL_ALWAYS_SOFTWARE=1" in conf)
 check("software quick backend", "QT_QUICK_BACKEND=software" in conf)
-check("compositor software GL",
-      "env LIBGL_ALWAYS_SOFTWARE=1 KWIN_COMPOSE=Q /usr/bin/kwin_wayland" in conf)
+check("compositor software GL, compose scrubbed (gen737)",
+      "env -u KWIN_COMPOSE LIBGL_ALWAYS_SOFTWARE=1 /usr/bin/kwin_wayland" in conf
+      and "KWIN_COMPOSE" + "=Q" not in conf)
 check("theme vision", "Current=vision" in conf)
 check("fallback restart sddm", "systemctl restart sddm" in calls)
 check("stage advanced to 2", (state/"stage").read_text().strip() == "2")

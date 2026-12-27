@@ -1342,12 +1342,16 @@ inline bool symlinkTargetEndsWith(const QString& target,
 // The SDDM drop-in the installer writes must select the
 // Wayland greeter with an absolute compositor that reads the
 // system keymap (--locale1), or the greeter can come up blank
-// or with the wrong keyboard for password symbols.
+// or with the wrong keyboard for password symbols. It must
+// also scrub KWIN_COMPOSE (gen737): the QPainter value is
+// refused by KWin 6.8.4 on DRM and segfaults the greeter,
+// and no compose assignment may ride in after the scrub.
 inline bool sddmGlassConfOk(const QString& conf) {
     return conf.contains(QStringLiteral("DisplayServer=wayland"))
         && conf.contains(QStringLiteral(
-               "CompositorCommand=/usr/bin/env KWIN_COMPOSE=Q "
+               "CompositorCommand=/usr/bin/env -u KWIN_COMPOSE "
                "/usr/bin/kwin_wayland"))
+        && !conf.contains(QStringLiteral("KWIN_COMPOSE="))
         && conf.contains(QStringLiteral("--drm"))
         && conf.contains(QStringLiteral(
                "QT_WAYLAND_SHELL_INTEGRATION=layer-shell"))
