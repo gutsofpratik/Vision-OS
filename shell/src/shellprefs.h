@@ -254,6 +254,15 @@ public:
     Q_INVOKABLE void publishGlassRects(const QString& surface,
                                        const QVariantList& rects,
                                        bool claimIdentity = true) {
+        // Desktop-freeze P0 (gen739): on VM/software GL the
+        // KWin glass effect is disabled in the user kwinrc
+        // before KWin starts (glass-session stand-down), so
+        // nobody reads these rect/marker files -- yet every
+        // panel/dock/menu entrance still ran the 33 ms
+        // tracking timers into JSON builds + QSaveFile
+        // writes on the shell GUI thread. Publish only
+        // where the effect can paint.
+        if (softwareGlass()) return;
         // Fast path: every real caller passes a clean literal;
         // only rebuild (allocating) when a character actually
         // needs stripping. Tracking publishes run every 33 ms.

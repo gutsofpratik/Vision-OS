@@ -831,7 +831,14 @@ Window {
     // The gradient field stays unrotated/unzoomed behind the
     // picture, so a Rotate gesture reveals it at the corners
     // instead of the bare window colour.
+    // Desktop-freeze P0 (gen739): this full-screen gradient
+    // painted under the opaque picture on every wallpaper
+    // repaint -- a second 1280x800 software fill per frame
+    // for zero visible pixels. It is the fallback behind
+    // Fit/Centre/error only; crop/stretch cover it fully.
     Rectangle { anchors.fill: parent
+        visible: art.status !== Image.Ready
+            || win.fill === "fit" || win.fill === "centre"
         gradient: Gradient {
             GradientStop { position: 0.0
                 color: Theme.light ? "#f2e9dd" : "#232a44" }
@@ -899,6 +906,12 @@ Window {
     // (off = first frame, still shown).
     AnimatedImage { id: art; anchors.fill: parent
         asynchronous: true; cache: false
+        // Bilinear full-screen resample per repaint is a
+        // software-raster frame cost on VM (gen739 desktop
+        // freeze); the picture is already screen-sized by
+        // Settings-side downscale, nearest is invisible
+        // there and hardware keeps smooth.
+        smooth: !Theme.softwareGlass
         // Nobody sees the desktop while locked (the lock screen
         // has its own picture): decoding GIF/WebP frames behind
         // it is pure battery. Resume on unlock.

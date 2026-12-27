@@ -64,8 +64,8 @@ check("accessibility height snap on VM",
       "!Theme.softwareGlass" in acc)
 
 # pkgrel bumped with the shell change.
-check("pkgrel 300", "pkgrel=300" in read("packaging/glass-shell/PKGBUILD")
-      and "pkgrel = 300" in read("packaging/glass-shell/.SRCINFO"))
+check("pkgrel >=300 (301 gen739 desktop-freeze)", "pkgrel=301" in read("packaging/glass-shell/PKGBUILD")
+      and "pkgrel = 301" in read("packaging/glass-shell/.SRCINFO"))
 
 print(f"{n - len(fails)}/{n} passed")
 raise SystemExit(1 if fails else 0)

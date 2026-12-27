@@ -25,7 +25,23 @@ Item {
     property real flatInner: 1
     property real ringW: 0
     property bool _failed: false
+    // Desktop-freeze P0 (gen739 gate: 10/21 apps black, no
+    // sidebar seen): under the software backend (every VM
+    // session, glass-session QT_QUICK_BACKEND=software) a
+    // ShaderEffect renders NOTHING -- the capsule/toggle/
+    // group was invisible -- while its live+mipmap
+    // ShaderEffectSource still recaptured the source item
+    // every frame on the GUI thread (host bench: 10 slabs
+    // +72% frame cost vs the veil rect, for zero pixels).
+    // Same gate GlassWindow's corner clip already uses:
+    // hardware keeps the liquid-glass shader, software
+    // gets the frosted veil rect below.
+    readonly property bool _hwGraphics:
+        GraphicsInfo.api !== GraphicsInfo.Software
+        && GraphicsInfo.api !== GraphicsInfo.NullRhi
+        && GraphicsInfo.api !== GraphicsInfo.Unknown
     readonly property bool glass: !_failed && !Theme.solidGlass
+        && gs._hwGraphics
     readonly property real pad: 10
     readonly property bool own: src === null
     readonly property real ownM: 40

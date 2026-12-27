@@ -57,7 +57,7 @@ set -u
 if [ "${GLASS_WD_TEST_HARNESS:-}" != "1" ]; then
     unset GLASS_WD_STATE GLASS_WD_CONF GLASS_WD_TTY \
         GLASS_WD_LOG GLASS_WD_NOW GLASS_WD_SDDM_AGE_SEC \
-        GLASS_WD_HEARTBEAT
+        GLASS_WD_HEARTBEAT GLASS_WD_SESSIONS_DIR
 fi
 wd_tmp_path() {
     case "$1" in
@@ -113,6 +113,35 @@ if [ -n "$wd_heartbeat" ] && [ -f "$wd_heartbeat" ]; then
     fi
 fi
 
+# Desktop-freeze P0 (gen739 gate FAIL, Dec 28): the tick
+# below still burned 1.2-2.0 CPU-s logged-in and 2.8-3.9
+# at the greeter, every ~5 s -- systemctl is-active +
+# loginctl list-sessions + loginctl show-session per
+# session are process spawns + D-Bus round-trips, and on
+# a 2-vCPU software-render VM that is a permanent
+# fraction of a core competing with KWin's cursor/input
+# thread and the shell GUI thread (heartbeat stale ->
+# watchdog falls through to exactly this burn, which
+# keeps the heartbeat stale: a self-sustaining loop).
+# logind publishes the same truth as plain files:
+# /run/systemd/sessions/<id> carries TYPE/CLASS/STATE/
+# SEAT/REMOTE. Read those + pgrep for the sddm daemon;
+# zero spawns beyond pgrep, zero D-Bus in the hot path.
+# The D-Bus path remains only as fallback when the
+# sessions dir is absent (non-systemd test rigs).
+# Harness: GLASS_WD_SESSIONS_DIR under a temp root, and
+# under the harness opt-in the default is absent so the
+# stubbed D-Bus tests keep exercising the fallback.
+wd_sessions_dir=${GLASS_WD_SESSIONS_DIR:-/run/systemd/sessions}
+if [ "${GLASS_WD_TEST_HARNESS:-}" = "1" ] \
+    && [ -z "${GLASS_WD_SESSIONS_DIR:-}" ]; then
+    wd_sessions_dir=/nonexistent-glass-wd-sessions
+fi
+if [ -n "${GLASS_WD_SESSIONS_DIR:-}" ]; then
+    wd_tmp_path "$wd_sessions_dir" \
+        || wd_sessions_dir=/run/systemd/sessions
+fi
+
 # Boot-blank P0 (Pratik VMware Dec 26 21:23 IST: blank
 # screen, cursor stuck left; QEMU gen728.1 first login
 # died leaving sddm INACTIVE and it never restarted).
@@ -126,14 +155,22 @@ fi
 # stands down so getty keeps the screen. Activating is
 # not dead: never restart sddm mid-start.
 sddm_active=0
-systemctl is-active --quiet sddm.service 2>/dev/null \
-    && sddm_active=1
-if [ "$sddm_active" -eq 0 ]; then
-    sddm_state=$(systemctl show sddm.service \
-        -p ActiveState --value 2>/dev/null || echo unknown)
-    case "$sddm_state" in
-        activating|reloading|deactivating) exit 0 ;;
-    esac
+if [ -d "$wd_sessions_dir" ]; then
+    # Daemon process proof, no D-Bus. A starting sddm has
+    # its daemon up before the greeter spawns; the spawn
+    # floors below (45/180 s) own the starting window, so
+    # no activating-state query is needed here.
+    pgrep -x sddm >/dev/null 2>&1 && sddm_active=1
+else
+    systemctl is-active --quiet sddm.service 2>/dev/null \
+        && sddm_active=1
+    if [ "$sddm_active" -eq 0 ]; then
+        sddm_state=$(systemctl show sddm.service \
+            -p ActiveState --value 2>/dev/null || echo unknown)
+        case "$sddm_state" in
+            activating|reloading|deactivating) exit 0 ;;
+        esac
+    fi
 fi
 
 # A logged-in session on seat0 owns the screen -- check this
@@ -153,48 +190,90 @@ fi
 # but keep the timer: he may log out back to a greeter that
 # still needs guarding. Only loginctl's word counts.
 greeter_session=0
-for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
-        | awk '{print $1}'); do
-    case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
-    props=$(loginctl show-session "$sid" \
-        -p Type -p Seat -p State -p Remote -p Class \
-        2>/dev/null) || continue
-    case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
-    case "$props" in *"Remote=no"*) ;; *) continue ;; esac
-    case "$props" in
-        *"Class=greeter"*) greeter_session=1; continue ;;
-    esac
-    # Lane G gen647 QEMU: autologin has NO greeter and the
-    # user session sits in State=opening (not active) for
-    # >25 s on slow VM CPU while glass-session starts.
-    # Requiring State=active fell through to the stage
-    # machine, which SIGTERMed sddm mid-autologin x3 and
-    # dropped to tty1. A local seat0 Class=user session in
-    # ANY state (opening/online/active) owns the screen:
-    # stand down this tick. Only State=active also stops
-    # the timer (below); an opening session that dies must
-    # leave the watchdog armed for the greeter after it.
-    case "$props" in
-        *"State=active"*) ;;
-        *"Class=user"*) exit 0 ;;
-        *) continue ;;
-    esac
-    case "$props" in
-        *"Type=tty"*) exit 0 ;;
-        *"Class=user"*|*"Type=wayland"*|*"Type=x11"*)
-            rm -f "$state/misses" "$state/stage" "$state/stage-at" \
-                  "$state/healthy-since"
-            # Boot-blank P0 Dec 26: do NOT stop our timer.
-            # The old stop meant logout / session death /
-            # sddm death after login had no watchdog until
-            # reboot or package install -- exactly the
-            # blank-after-update shape. The tick stands
-            # down here in one loginctl pass; that is the
-            # price of never leaving a dead greeter
-            # unguarded.
-            exit 0 ;;
-    esac
-done
+if [ -d "$wd_sessions_dir" ]; then
+    # File proof (see wd_sessions_dir above): same truth
+    # loginctl reports, read from logind's session files.
+    # REMOTE is 0/1 here, not yes/no.
+    for _sf in "$wd_sessions_dir"/*; do
+        [ -f "$_sf" ] || continue
+        _type=; _seat=; _state=; _remote=; _class=
+        while IFS='=' read -r _k _v; do
+            case "$_k" in
+                TYPE) _type=$_v ;; SEAT) _seat=$_v ;;
+                STATE) _state=$_v ;; REMOTE) _remote=$_v ;;
+                CLASS) _class=$_v ;;
+            esac
+        done < "$_sf" 2>/dev/null
+        [ "$_seat" = "seat0" ] || continue
+        [ "$_remote" = "0" ] || continue
+        if [ "$_class" = "greeter" ]; then
+            greeter_session=1; continue
+        fi
+        case "$_state" in
+            active) ;;
+            *) [ "$_class" = "user" ] && exit 0; continue ;;
+        esac
+        case "$_type" in
+            tty) exit 0 ;;
+            *)
+                case "$_class" in
+                    user) ;;
+                    *) case "$_type" in
+                           wayland|x11) ;;
+                           *) continue ;;
+                       esac ;;
+                esac
+                rm -f "$state/misses" "$state/stage" \
+                      "$state/stage-at" "$state/healthy-since"
+                exit 0 ;;
+        esac
+    done
+else
+    greeter_session=0
+    for sid in $(loginctl list-sessions --no-legend 2>/dev/null \
+            | awk '{print $1}'); do
+        case "$sid" in ''|*[!A-Za-z0-9_-]*) continue ;; esac
+        props=$(loginctl show-session "$sid" \
+            -p Type -p Seat -p State -p Remote -p Class \
+            2>/dev/null) || continue
+        case "$props" in *"Seat=seat0"*) ;; *) continue ;; esac
+        case "$props" in *"Remote=no"*) ;; *) continue ;; esac
+        case "$props" in
+            *"Class=greeter"*) greeter_session=1; continue ;;
+        esac
+        # Lane G gen647 QEMU: autologin has NO greeter and the
+        # user session sits in State=opening (not active) for
+        # >25 s on slow VM CPU while glass-session starts.
+        # Requiring State=active fell through to the stage
+        # machine, which SIGTERMed sddm mid-autologin x3 and
+        # dropped to tty1. A local seat0 Class=user session in
+        # ANY state (opening/online/active) owns the screen:
+        # stand down this tick. Only State=active also stops
+        # the timer (below); an opening session that dies must
+        # leave the watchdog armed for the greeter after it.
+        case "$props" in
+            *"State=active"*) ;;
+            *"Class=user"*) exit 0 ;;
+            *) continue ;;
+        esac
+        case "$props" in
+            *"Type=tty"*) exit 0 ;;
+            *"Class=user"*|*"Type=wayland"*|*"Type=x11"*)
+                rm -f "$state/misses" "$state/stage" "$state/stage-at" \
+                      "$state/healthy-since"
+                # Boot-blank P0 Dec 26: do NOT stop our timer.
+                # The old stop meant logout / session death /
+                # sddm death after login had no watchdog until
+                # reboot or package install -- exactly the
+                # blank-after-update shape. The tick stands
+                # down here in one loginctl pass; that is the
+                # price of never leaving a dead greeter
+                # unguarded.
+                exit 0 ;;
+        esac
+    done
+
+fi
 
 # Greeter alive? The sddm-greeter process itself under the
 # sddm user (kwin alone is a black screen with a cursor,

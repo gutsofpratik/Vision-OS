@@ -163,10 +163,20 @@ SystemController::SystemController(QObject* p):QObject(p){
     m_speakTimer.setInterval(700);
     connect(&m_speakTimer, &QTimer::timeout, this,
             &SystemController::speakSelection);
+    // Desktop-freeze P0 (gen739 gate FAIL): all six 60 s
+    // probe timers started in this ctor at the same
+    // instant, VeryCoarse-aligned -- every minute a
+    // synchronized storm (sysfs walk + nmcli + brightness
+    // + Spaces D-Bus + phone + wifi/bluetooth/volume
+    // spawns + changed() binding churn across every
+    // hidden panel) landed on the one GUI thread and the
+    // 2-vCPU VM at once. Same 60 s cadence each, first
+    // ticks staggered 7 s apart; the 20 s refresh() above
+    // still seeds panel data after login.
     connect(&m_deviceTimer, &QTimer::timeout, this,
             &SystemController::checkDevices);
     m_deviceTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_deviceTimer.start(60000); // panel rebuild: >=60 s, was 15 s sysfs walk
+    QTimer::singleShot(0, this, [this] { m_deviceTimer.start(60000); }); // staggered, see below
     // No immediate checkDevices() seed (Lane F Dec 22): the
     // 4 s timer's first tick seeds identically (first call
     // never notifies) without a /sys walk inside engine.load().
@@ -177,24 +187,24 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_netTimer,&QTimer::timeout,this,
             &SystemController::refreshNetwork);
     m_netTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_netTimer.start(60000); // panel rebuild: was 30 s nmcli poll
+    QTimer::singleShot(7000, this, [this] { m_netTimer.start(60000); });
     // Auto-brightness poll: sensor + backlight sysfs reads are
     // trivial; 20s tracks room light without visible stepping.
     // Inert while the pref is off or no sensor exists.
     connect(&m_autoBrightTimer,&QTimer::timeout,this,
             [this]{ applyAutoBrightness(); applyTrueTone(); });
     m_autoBrightTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_autoBrightTimer.start(60000); // panel rebuild: >=60 s
+    QTimer::singleShot(14000, this, [this] { m_autoBrightTimer.start(60000); });
     // MRU Spaces tracker + phone-presence inhibitor: both
     // inert while their Settings row is off (checked per tick).
     connect(&m_spaceTimer,&QTimer::timeout,this,
             &SystemController::pollDesktop);
     m_spaceTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_spaceTimer.start(60000); // panel rebuild: >=60 s D-Bus poll
+    QTimer::singleShot(21000, this, [this] { m_spaceTimer.start(60000); });
     connect(&m_phoneTimer,&QTimer::timeout,this,
             [this]{ checkPhonePresence(); });
     m_phoneTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_phoneTimer.start(60000); // panel rebuild: >=60 s
+    QTimer::singleShot(28000, this, [this] { m_phoneTimer.start(60000); });
     // First checkPhonePresence rides the 20 s timer, not
     // engine.load() (Lane F Dec 22 startup probe deferral).
     // fn/Control watcher (Settings fn + dictation-shortcut
@@ -246,7 +256,7 @@ SystemController::SystemController(QObject* p):QObject(p){
         emit panelDataChanged(); emit changed();
     });
     m_panelTimer.setTimerType(Qt::VeryCoarseTimer);
-    m_panelTimer.start(60000);
+    QTimer::singleShot(35000, this, [this] { m_panelTimer.start(60000); });
     m_panelDebounce.setSingleShot(true);
     m_panelDebounce.setInterval(2000);
     connect(&m_panelDebounce,&QTimer::timeout,this,
