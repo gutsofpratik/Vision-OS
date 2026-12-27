@@ -408,7 +408,7 @@ GlassWindow {
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: 15; font.bold: true }
             Row { id: toolbarRow; spacing: 8
-                  anchors.right: parent.right; anchors.rightMargin: 12
+                  anchors.right: parent.right; anchors.rightMargin: 54
                   anchors.verticalCenter: parent.verticalCenter
                 GlassButton { label: qsTr("Save")
                     enabled: win.dirty

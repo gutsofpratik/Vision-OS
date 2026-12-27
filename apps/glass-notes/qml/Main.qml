@@ -1667,7 +1667,7 @@ GlassWindow {
                        elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.subhead } } }
         Row { id: toolbarActions
-              anchors.right: parent.right; anchors.rightMargin: 16
+              anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassGroup { pad: 3
                 GlassIconButton { id: listAnchor

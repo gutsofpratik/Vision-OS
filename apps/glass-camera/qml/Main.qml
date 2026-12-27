@@ -844,7 +844,7 @@ GlassWindow {
                    color: Qt.rgba(1, 1, 1, 0.78)
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideRight; width: 340 } }
-        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 54
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "refresh"
                 label: qsTr("Refresh devices")

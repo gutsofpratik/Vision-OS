@@ -130,7 +130,7 @@ GlassWindow {
                 text: qsTr("Vision Help"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
         GlassTextField { id: searchField
-                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.right: parent.right; anchors.rightMargin: 54
                 anchors.verticalCenter: parent.verticalCenter
                 width: win.searchWidth; search: true; clearButton: true
                 placeholder: qsTr("Search the handbook")

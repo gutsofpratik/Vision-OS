@@ -266,7 +266,7 @@ GlassWindow {
                 color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
         Row { id: toolbarRow
-              anchors.right: parent.right; anchors.rightMargin: 14
+              anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: pathField
                              width: Math.max(90, Math.min(260, win.width - 300))

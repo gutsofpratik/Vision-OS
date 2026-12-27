@@ -234,7 +234,7 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Browser"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
-        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 14
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 54
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { id: shareBtn; icon: "share"
                 label: qsTr("Share")

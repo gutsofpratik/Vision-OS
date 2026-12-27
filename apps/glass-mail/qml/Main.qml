@@ -289,7 +289,7 @@ GlassWindow {
                 font.family: Theme.font; font.pixelSize: 15
                 font.bold: true }
         Row { id: toolbarRow
-              anchors.right: parent.right; anchors.rightMargin: 12
+              anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassSegmented { id: modeSeg
                 width: win.narrow ? 148 : 196

@@ -1003,6 +1003,14 @@ Window {
     // Columns3 Tile button, titlebar right (Pratik Dec 23:
     // the prototype align icon ON the window). Visible always
     // (not hover-only), 28px hit cell, exact prototype glyph.
+    // RESERVE CONTRACT: this button is injected over every
+    // app's toolbar at rightMargin 10, z 9995 -- every app's
+    // own right toolbar cluster MUST end at rightMargin >= 54
+    // or the two glyphs superimpose (Calculator mode button:
+    // calculator + columns outlines 5px apart = the garbled/
+    // doubled top-right icon Pratik reported Dec 26 AND Dec 27;
+    // the Dec 26 glyph-geometry repair could not fix an overlap).
+    // Guard: apps/glass-ui/tests/toolbar-tile-reserve-guard-test.py
     // Fixed-size windows grey it like the green disc.
     Rectangle {
         id: tileButton

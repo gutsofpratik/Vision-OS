@@ -1054,7 +1054,7 @@ GlassWindow {
             GlassGroup {
                 GlassSidebarToggle { sidebarOpen: win.sidebarOpen
                     onToggled: win.sidebarOpen = !win.sidebarOpen } } }
-        Row { anchors.right: parent.right; anchors.rightMargin: 20
+        Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField; width: 0; visible: false
                              placeholder: qsTr("Search for a place")

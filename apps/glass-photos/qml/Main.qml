@@ -1369,7 +1369,7 @@ GlassWindow {
             value: win.browseMode
             onChanged: v => win.browseMode = v }
         Row { id: toolbarActions
-              anchors.right: parent.right; anchors.rightMargin: 14
+              anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             // Shrinks at minimum window width: segmented + search +
             // actions otherwise overflow the toolbar's left edge.

@@ -1216,7 +1216,7 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold }
             }
-        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 54
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "recents"; label: qsTr("History")
                 selected: win.sideOpen && win.sideTab === "history"

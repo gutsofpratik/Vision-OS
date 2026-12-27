@@ -1134,9 +1134,13 @@ GlassWindow {
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
         // Mode button: circular glass, drawn mini-calculator glyph.
+        // rightMargin 54 reserves the injected GlassWindow tile
+        // button (28px at rightMargin 10, z 9995): at 14 the tile
+        // columns glyph sat 5px from this calculator glyph and
+        // the pair read as one garbled/doubled icon (Dec 26/27).
         Rectangle {
             id: modeBtn
-            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.right: parent.right; anchors.rightMargin: 54
             anchors.verticalCenter: parent.verticalCenter
             width: 30; height: 30; radius: 15
             scale: modeArea.pressed && !Theme.reduceMotion

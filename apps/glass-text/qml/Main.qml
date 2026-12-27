@@ -1557,7 +1557,7 @@ GlassWindow {
                         width: 8; height: 8; radius: 4; color: Theme.accent
                         anchors.verticalCenter: parent.verticalCenter } }
         Row { id: toolbarRight; anchors.right: parent.right
-              anchors.rightMargin: 16
+              anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             // Clear save flow, always on the face (it used to
             // hide in the multi-tab row): Save is lit only

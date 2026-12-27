@@ -158,7 +158,7 @@ GlassWindow {
                 elide: Text.ElideRight
                 text: qsTr("Books"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
-        Row { anchors.right: parent.right; anchors.rightMargin: 14
+        Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField; width: win.searchWidth
                              search: true; clearButton: true

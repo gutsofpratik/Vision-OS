@@ -649,7 +649,7 @@ GlassWindow {
             value: win.mode
             onChanged: function(v) { win.setMode(v) } }
         // Bare + at rest (reference), no capsule group.
-        Item { anchors.right: parent.right; anchors.rightMargin: 16
+        Item { anchors.right: parent.right; anchors.rightMargin: 54
                      anchors.verticalCenter: parent.verticalCenter
                      width: plusBtn.implicitWidth
                      height: plusBtn.implicitHeight

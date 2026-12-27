@@ -725,7 +725,7 @@ GlassWindow {
                     elide: Text.ElideRight
                     font.family: Theme.font; font.pixelSize: Theme.title3
                     font.weight: Font.DemiBold } }
-        Row { id: rightRow; anchors.right: parent.right; anchors.rightMargin: 12
+        Row { id: rightRow; anchors.right: parent.right; anchors.rightMargin: 54
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             // View modes: 4-up pill wide, single icon+chevron
             // menu narrow (video f-0934). Search collapses to a

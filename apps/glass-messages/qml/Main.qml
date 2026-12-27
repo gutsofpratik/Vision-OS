@@ -468,7 +468,7 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: 15
                    font.bold: true }
             GlassTextField { id: searchField
-                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.right: parent.right; anchors.rightMargin: 54
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(120, Math.min(220, content.width - 140))
                 search: true; clearButton: true

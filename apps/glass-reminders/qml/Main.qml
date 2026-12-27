@@ -967,7 +967,7 @@ GlassWindow {
                         onZoomClicked: win.toggleMaximised() }
         // No app-title header (mac grammar: the list title below
         // is the title); overdue count only, quiet, when nonzero.
-        Row { anchors.right: parent.right; anchors.rightMargin: 16
+        Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassTextField { id: searchField
                              width: Math.max(110, Math.min(180,

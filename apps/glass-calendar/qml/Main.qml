@@ -1315,7 +1315,7 @@ GlassWindow {
                       { label: qsTr("Year"), value: "year" }]
             value: win.viewMode
             onChanged: v => win.viewMode = v }
-        Row { anchors.right: parent.right; anchors.rightMargin: 14
+        Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             SearchPill { id: searchField
                 width: win.searchOpen

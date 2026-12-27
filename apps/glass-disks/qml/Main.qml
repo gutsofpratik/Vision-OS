@@ -600,7 +600,7 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.title3
                font.weight: Font.DemiBold }
         Row {
-            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.right: parent.right; anchors.rightMargin: 54
             anchors.top: parent.top; anchors.topMargin: 6; spacing: 2
             ToolAction { icon: "plus"; label: qsTr("Mount")
                 accessibleName: qsTr("Mount Volume")

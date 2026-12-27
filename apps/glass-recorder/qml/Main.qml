@@ -192,7 +192,7 @@ GlassWindow {
                 text: qsTr("Voice Memos"); color: Theme.text
                 textFormat: Text.PlainText
                 font.family: Theme.font; font.pixelSize: 15; font.bold: true }
-        Row { anchors.right: parent.right; anchors.rightMargin: 14
+        Row { anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassButton { label: qsTr("Refresh"); onClicked: Recorder.refresh() } }
     }

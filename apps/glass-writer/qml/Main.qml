@@ -272,7 +272,7 @@ GlassWindow {
                 Accessible.name: win.docName
                     + (win.dirty ? qsTr(", edited") : "") }
         Row { id: toolbarRow
-              anchors.right: parent.right; anchors.rightMargin: 14
+              anchors.right: parent.right; anchors.rightMargin: 54
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassButton { label: qsTr("New")
                 onClicked: win.guarded(win.doNew) }

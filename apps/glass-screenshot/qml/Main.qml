@@ -394,7 +394,7 @@ GlassWindow {
                    elide: Text.ElideRight; width: 340
                    Accessible.role: Accessible.StaticText
                    Accessible.name: Shot.lastName + " · " + Shot.lastInfo } }
-        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 54
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "folder"
                               label: qsTr("Show %1").arg(Shot.saveLocationLabel)
