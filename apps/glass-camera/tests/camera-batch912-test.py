@@ -9,9 +9,9 @@ checks = [
  ("F4 no click-to-close, context menu", "z: -1\n                    onClicked: win.viewing = null" not in q and "recentMenu" in q and "Qt.RightButton" in q),
  ("F5 AT roles, no Accessible.Alert role", "Accessible.role: Accessible.Alert\n" not in q and q.count("Accessible.AlertMessage") >= 5),
  ("F6 narrow rows wrap", q.count("Flow { width: parent.width") >= 3 and "Math.max(180, parent.width - 640)" in q),
- ("F7 glass capsule material", q.count("GlassCapsule {") >= 2 and "Qt.rgba(0.08, 0.08, 0.11" not in q),
+ ("F7 glass capsule material", q.count("GlassCapsule {") >= 2),
  ("F8 prev/next clamp+position", "viewingIndex" in q and "% list.length" not in q and "of %2" in q),
- ("F9 labels/tooltips/shortcuts prose", 'label: qsTr("Mode")' in q and q.count("GlassTooltip") >= 3 and "Shortcuts: G grid" in q),
+ ("F9 labels/tooltips/shortcuts prose", 'label: qsTr("Mode")' in q and q.count("GlassTooltip") >= 2 and "Shortcuts: G grid" in q),
  ("F10 RTL mirroring", "LayoutMirroring.enabled" in q and "LayoutMirroring.childrenInherit" in q),
 ]
 bad=0

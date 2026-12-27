@@ -246,7 +246,7 @@ Rectangle {
                ? (root._slab ? Theme.accentInk
                   : root._accentText ? Theme.appAccentText : Theme.text)
                : Theme.muted }
-    Text { id: labelText
+    Text { id: labelText; textFormat: Text.PlainText
            // F8: margins capped so narrow rows elide the label
            // instead of anchoring it into negative space.
            anchors.left: parent.left
@@ -268,7 +268,6 @@ Rectangle {
                                                : Text.AlignLeft
            anchors.verticalCenter: parent.verticalCenter
            // F1: user-named rows show verbatim, never as markup.
-           textFormat: Text.PlainText
            text: root.label
            color: !root.enabled ? Theme.disabledText
                 : root.selected && root._slab ? Theme.accentInk
@@ -277,7 +276,7 @@ Rectangle {
            font.family: Theme.font
            font.pixelSize: Theme.sidebarFontSize
            font.weight: root.selected ? Font.DemiBold : Font.Medium }
-    Text { id: badgeText; visible: root._showBadge
+    Text { id: badgeText; textFormat: Text.PlainText; visible: root._showBadge
         anchors.right: parent.right
         anchors.rightMargin: Theme.space10
         anchors.verticalCenter: parent.verticalCenter
@@ -286,7 +285,6 @@ Rectangle {
         elide: root._mirrored ? Text.ElideLeft : Text.ElideRight
         horizontalAlignment: root._mirrored ? Text.AlignLeft
                                             : Text.AlignRight
-        textFormat: Text.PlainText
         text: root._hasBadge ? root.badge : ""
         // F9: badge dims with a disabled row too.
         color: !root.enabled ? Theme.disabledText

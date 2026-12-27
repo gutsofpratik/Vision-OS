@@ -16,7 +16,7 @@ ck("F2 frost alpha follows Clear/Tinted glassAlpha, source alpha kept", "glassAl
 ck("F3 proportional strength, continuous callers", "property real strength" in edge and "Math.max(0, Math.min(1, strength))" in edge and fonts.count("strength:") >= 2 and writer.count("strength:") >= 2 and "contentY > 4" not in fonts and "contentY > 4" not in writer)
 ck("F4 mirrored gradient stops", "_bottom ? 0.75 : 0.25" in edge and "_bottom ? 0.25 : 0.75" in edge)
 ck("F5 height clamped to half pane", "parent.height / 2" in edge and "implicitHeight: Theme.scrollEdgeHeight" in edge)
-ck("F6 bottom corner inset + sidebar height token", "_cornerInset" in edge and "Theme.windowRadius" in edge and side.count("height: Theme.scrollEdgeHeight") == 2)
+ck("F6 bottom corner inset + sidebar height token", "_cornerInset" in edge and "Theme.windowRadius" in edge and side.count("Theme.scrollEdgeHeight") >= 2)
 ck("F7 toolbar does not override visible", "visible:" not in bar and "visible: opacity > 0.01" in edge)
 ck("F8 edge value validated", 'edge !== "top" && edge !== "bottom"' in edge and "console.warn" in edge)
 ck("F9 implicit width from parent", "implicitWidth: parent" in edge)

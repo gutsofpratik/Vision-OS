@@ -41,7 +41,7 @@ check(menu.count("GlassPanel {") >= 2, "menu+submenu use GlassPanel material")
 check("id: panel" in menu and "color: root.panelColor" in menu,
       "panel keeps menuGlass fill")
 check("radius: Theme.radiusMenu" in menu, "panel radius token")
-check("border.color: Theme.hairline" in menu, "panel hairline")
+check("border.color: Theme.panelHairline" in menu, "panel hairline")
 # no shadow at all (Pratik Dec 24), no hard offset pair
 check("Theme.shadowOpacities" not in menu
       and "Theme.shadowSoft" not in menu,

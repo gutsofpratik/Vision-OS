@@ -48,8 +48,8 @@ ck("F10 RTL mirroring, pill scale 1 at rest",
 ck("no invented options / no logo-about-landing touch",
    "batch1112" in S)
 ck("guard+pkgrel claimed",
-   "D549" in (ROOT / "scripts/security-guards-test.py").read_text()
-   and "pkgrel=98" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
+   "D804" in (ROOT / "scripts/security-guards-test.py").read_text()
+   and "pkgrel=100" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
 
 fails = [n for n, ok in checks if not ok]
 for n, ok in checks:

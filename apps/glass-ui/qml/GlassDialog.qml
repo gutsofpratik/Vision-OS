@@ -542,16 +542,21 @@ Item {
                                     surface.cycleFocus(1)
                                     event.accepted = true
                                 }
-                                Keys.onHomePressed: event => {
-                                    Theme.noteKeyboard()
-                                    surface.focusVisual(0)
-                                    event.accepted = true
-                                }
-                                Keys.onEndPressed: event => {
-                                    Theme.noteKeyboard()
-                                    surface.focusVisual(
-                                        root._model.length - 1)
-                                    event.accepted = true
+                                // Home/End via onPressed: Keys
+                                // has no onHome/onEndPressed
+                                // signal (Dec 26 load P0).
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_Home) {
+                                        Theme.noteKeyboard()
+                                        surface.focusVisual(0)
+                                        event.accepted = true
+                                    } else if (event.key
+                                               === Qt.Key_End) {
+                                        Theme.noteKeyboard()
+                                        surface.focusVisual(
+                                            root._model.length - 1)
+                                        event.accepted = true
+                                    }
                                 }
                             }
                         }

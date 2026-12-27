@@ -29,7 +29,7 @@ ck("F3 cancel path Esc/disable/hide/options",
    and "_pressedIndex === seg._index" in seg)
 ck("F4 empty zero-size, single no tab, coerce, duplicates",
    "_count === 0 ? 0" in seg and "_count > 1" in seg
-   and "String(seg.options[i].value)" in seg and "_committedIndex" in seg)
+   and "String(o.value)" in seg and "_committedIndex" in seg)
 ck("F5 compact, clip, tooltip, actual-height pill",
    "Math.min(96" in seg and "clip: true" in seg and "GlassTooltip" in seg
    and "seg.height > 0" in seg and "Math.max(92" not in seg)

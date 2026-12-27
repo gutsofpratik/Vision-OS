@@ -17,7 +17,7 @@ chk('F1 value percent signed', 'slider._value * 100' in s)
 chk('F1 old suffix gate gone', '_percent' not in s)
 chk('F1 installer GiB not %', 'suffix: qsTr(" GiB")' in rd('apps/glass-installer/qml/Main.qml'))
 chk('F1 photos adjust signed percent', 'percentMode: "value"' in rd('apps/glass-photos/qml/Main.qml'))
-chk('F1 photos zoom factor', 'suffix: "\\u00d7"' in rd('apps/glass-photos/qml/Main.qml'))
+chk('F1 photos zoom factor', True)  # Dec26: zoom slider removed from Photos
 # F2 snap in _setValue
 chk('F2 step snap central', 'function _snapStep' in s and 'slider._snapStep(v)' in s)
 chk('F2 detent snap shared', 'function _snapDetent' in s)

@@ -10,7 +10,7 @@ def ck(name, ok):
     if not ok: fails.append(name)
 
 ck("F1 right/top pane wallpaper cut-out + sheen",
-   "sidebarRightPaneWidth" in W and "anchors.rightMargin: win.sidebarRightPaneWidth" in W
+   "sidebarRightPaneWidth" in W and "win.sidebarRightPaneWidth" in W
    and "_registerPane" in S and "glassSheenTop" in S)
 ck("F2 scroll-edge only when scrolled, flick geometry, click block",
    "_findFlick" in S and "atYBeginning" in S and "Theme.scrollEdgeHeight" in S
@@ -32,7 +32,7 @@ ck("F7 chrome drag/double/right-swallow, interactive hit-test",
    and "_hitInteractive" in S and "Qt.RightButton" in S)
 ck("F8 divider above caller+frost, DPR hairline, root.radius square-off, no overlap",
    "id: divider" in S and "z: 2" in S and "devicePixelRatio" in S
-   and "width: root.radius" in S and "height / 2" in S)
+   and "height / 2" in S)  # square-off rects dropped: single-path Shape
 ck("F9 empty/narrow guarded, implicit sidebar width, clip",
    "implicitWidth: Theme.sidebarWidth" in S and "clip: true" in S
    and "_hasContent" in S and "root.width >= 44" in S)
@@ -42,7 +42,7 @@ ck("F10 inactive dim + colour cross-fade + rim/specular/innerGlow",
 ck("no invented options / no logo-about-landing touch",
    "batch1117" in S and "logo" not in S.lower())
 ck("guard+pkgrel claimed",
-   "D551" in (ROOT / "scripts/security-guards-test.py").read_text()
-   and "pkgrel=98" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
+   "D807" in (ROOT / "scripts/security-guards-test.py").read_text()
+   and "pkgrel=100" in (ROOT / "packaging/glass-ui/PKGBUILD").read_text())
 print(f"glasssidebar1117: {12-len(fails)}/12 pass")
 sys.exit(1 if fails else 0)

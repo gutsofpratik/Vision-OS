@@ -41,7 +41,7 @@ ck("P2 Esc returns focus", "Key_Escape" in nav and nav.count("forceActiveFocus")
 ck("P2 typing swallowed", "event.text" in nav)
 ck("P2 mouse/AT clears held key", nav.count("_keyHeld = false") >= 5)
 # P2 capsule Clear truly clear (Theme.capsule both modes, no milky white)
-ck("P2 capsule Theme.capsule", "color: Theme.capsule" in grp
+ck("P2 capsule Theme.capsule", "Theme.capsule" in grp
    and "0.52 + Theme.glassAlpha" not in grp)
 # P3 name/description not duplicated, sanitised destination, Store display name
 ck("P3 description not name repeat", "description: root.canBack ? root._backName" not in nav

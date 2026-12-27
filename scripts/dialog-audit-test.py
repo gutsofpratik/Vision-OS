@@ -73,7 +73,7 @@ for token in ["Theme.backdrop", "Theme.panelColor",
               'sequence: "Escape"']:
     check(f"GlassDialog has {token}", token in gd)
 gs = read("apps/glass-ui/qml/GlassSheet.qml")
-for token in ["Theme.backdrop", "Theme.panelColor",
+for token in ["Theme.backdrop", "Theme.sheetPanel",
               'Keys.onEscapePressed']:
     check(f"GlassSheet has {token}", token in gs)
 

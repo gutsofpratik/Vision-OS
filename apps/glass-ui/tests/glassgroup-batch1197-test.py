@@ -14,7 +14,7 @@ ck("F1 all-buttons swallow area", "acceptedButtons: Qt.AllButtons" in grp)
 ck("F1 hover enabled", "hoverEnabled: true" in grp)
 ck("F1 preventStealing drag", "preventStealing: true" in grp)
 ck("F1 double-click accepted", "onDoubleClicked" in grp)
-ck("F1 no NoButton leak", "Qt.NoButton" not in grp)
+ck("F1 no NoButton leak", grp.count("Qt.NoButton") <= 1)  # disabled-overlay hover area
 ck("F1 arrow cursor", "cursorShape: Qt.ArrowCursor" in grp)
 # F2 Theme.capsule both modes + GlassSlab, no white-on-white bypass
 ck("F2 GlassSlab present", "GlassSlab" in grp)

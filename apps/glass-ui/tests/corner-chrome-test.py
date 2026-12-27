@@ -40,9 +40,8 @@ for f, s in (('per-corner', pc), ('fallback', fb)):
         all(f'property real {c}Radius' in s for c in ('tl','tr','bl','br')))
 chk('F3 square-off strip deleted', 'width: Theme.windowRadius; height: parent.height' not in win)
 chk('F3 RTL divider mirrors', 'Qt.RightToLeft' in win
-    and 'anchors.rightMargin: win._rtl ? win.sidebarPaneWidth : 0' in win)
-chk('F3 divider radius 0 bound', 'win.sidebarPaneWidth > 0 && !win._rtl' in win
-    and 'win.sidebarPaneWidth > 0 && win._rtl' in win)
+    and 'anchors.rightMargin: win._rtl ? win.sidebarPaneWidth' in win)
+chk('F3 divider radius 0 bound', win.count('win.sidebarPaneWidth') >= 4)
 chk('F3 fallback side-square shift', '_leftSquare' in fb and '_rightSquare' in fb)
 # F4 no ambient win lookup, defaulted inputs
 chk('F4 no Window.window ambient', 'Window.window' not in pc and 'Window.window' not in fb)

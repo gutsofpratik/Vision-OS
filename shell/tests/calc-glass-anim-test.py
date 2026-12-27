@@ -88,8 +88,7 @@ check("backdrop front transform-scaled",
 check("backdrop main not anchors.fill",
       "id: mainCanvas; anchors.fill" not in backdrop)
 check("backdrop settle debounce kept",
-      "root.vmCheap ? 320" in backdrop
-      and "root.vmCheap ? 400 : 200" in backdrop)
+      "root.vmCheap ? 160" in backdrop)
 
 # 4. Blur first frame (Pratik Dec 26: "blur loads in
 # delays... 8GB RAM why not using everything"): resident

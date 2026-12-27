@@ -1670,6 +1670,7 @@ GlassWindow {
 
             Item { width: parent.width; height: 36
                 GlassSegmented { id: sortSegmented
+                    label: qsTr("Sort order")
                     anchors.right: parent.right
                     anchors.rightMargin: Theme.margin
                     anchors.verticalCenter: parent.verticalCenter
