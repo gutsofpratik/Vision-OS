@@ -46,7 +46,11 @@ Window {
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
     width: Math.min(win.view === "add" ? 640 : 339, win.screen ? Math.max(280, win.screen.width - 24) : 640) // batch892 F9 clamp
-    Behavior on width { enabled: !Theme.reduceMotion
+    // Window-geometry springs resize the layer surface
+    // every frame (configure/commit churn on KWin's main
+    // thread); on software/VM graphics geometry snaps and
+    // only content opacity/scale animates (gen738 root).
+    Behavior on width { enabled: !Theme.reduceMotion && !Theme.softwareGlass
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     // Height follows content (hidden tiles / detail views shrink the
@@ -59,7 +63,7 @@ Window {
             : win.view === "add" ? 560
             : 53 + detailCol.implicitHeight,
             win.screen ? Math.max(320, win.screen.height - 60) : 9999) // batch892 F9 clamp
-    Behavior on height { enabled: !Theme.reduceMotion
+    Behavior on height { enabled: !Theme.reduceMotion && !Theme.softwareGlass
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property string status: ""

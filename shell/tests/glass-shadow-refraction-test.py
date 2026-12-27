@@ -99,10 +99,12 @@ check("window decoration shadow kept",
 check("glass slab shader shadow off",
       "property real shadowAmt: 0" in read("apps/glass-ui/qml/GlassSlab.qml"))
 
-# 2. VM backdrop paints (cheap), never stands down entirely.
+# 2. VM backdrop stands down (gen738 expose root supersedes
+# Dec 23 VM refraction: hidden-panel Canvases all paint in the
+# first visible sync, CC never painted, cursor froze; veil is
+# the VM material, hardware recipe unchanged below).
 check("vmCheap flag", "property bool vmCheap: ShellPrefs.softwareGlass()" in backdrop)
-check("canvas never fully off", "property bool canvasEnabled: true" in backdrop)
-check("no software stand-down", "!ShellPrefs.softwareGlass()" not in backdrop)
+check("canvas off on VM", "property bool canvasEnabled: !root.vmCheap" in backdrop)
 check("half-res VM layer", "root.vmCheap ? 0.5 : 0.5" in backdrop or "layerScale: 0.5" in backdrop)
 check("cheap branch present", "if (root.vmCheap) {" in backdrop)
 check("cheap branch one draw",
@@ -117,7 +119,8 @@ check("rim shift token wired", "root.rimShift" in backdrop)
 check("bezel token wired", "root.bezel" in backdrop)
 # Dec 26 blur-delay gate: probe decode is resident from
 # creation (login pre-warm), not restarted on show.
-check("probe loads on VM", "source: root.effSource" in backdrop)
+check("probe gated off on VM (gen738 stand-down)",
+      'source: root.canvasEnabled ? root.effSource : ""' in backdrop)
 for p in ("shell/qml/NotificationCentre.qml",
           "shell/qml/PillButton.qml",
           "shell/qml/NotificationCard.qml"):

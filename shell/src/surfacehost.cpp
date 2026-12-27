@@ -80,12 +80,22 @@ void SurfaceHost::requestFrame(QObject* window) {
     w->requestUpdate();
 }
 void SurfaceHost::reconfigureFrame(QObject* window) {
+    // Damage-only (gen738 gate: CC retry blacked the whole
+    // desktop, reconfigs 2->4, ageMs to 386 s). The gen735
+    // escalation re-committed layer-shell configure
+    // (anchors/layer/exclusive-zone) on MAPPED surfaces;
+    // KWin answers with a fresh configure + layer
+    // rearrangement on its main thread, which is itself a
+    // black-frame generator and never produced a paint in
+    // any gate (reconfigs with no swap, gen736+738). A
+    // mapped surface's geometry/layer must never cycle as
+    // recovery. Name kept for the panel-watchdog call
+    // site; semantics are now requestFrame() only.
     auto* w = qobject_cast<QQuickWindow*>(window);
     if (!w || !w->isVisible()) return;
-    qWarning() << "glass-shell: reconfigureFrame"
+    qWarning() << "glass-shell: reconfigureFrame (damage-only)"
                << w->objectName()
                << "exposed=" << w->isExposed();
-    configureWindow(w);
     requestFrame(w);
 }
 void SurfaceHost::setInputRects(QObject* window,

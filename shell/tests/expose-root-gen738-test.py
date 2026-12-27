@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Expose/cursor repaint root guards (gen738 VM gate FAIL).
+
+Gate: greeter fixed, desktop cursor frames 4/5 byte-identical,
+CC never paints and retry blacks desktop, ageMs to 386 s with
+exposed=0, apps black/stale, no sidebar seen. Roots pinned:
+ 1. Canvas backdrop composites cannot be scheduler-bounded:
+    paintNow() only requestPaint()s; onPaint executes in the
+    window render sync and every hidden-panel Canvas paints
+    in the first visible sync before first frameSwapped
+    (offscreen software-backend proof in REPORT). CC first
+    frame waited on ~15 composites on the GUI thread.
+    Fix: Lane H stand-down restored -- canvas off on
+    software/VM, veil material; hardware unchanged.
+ 2. Layer-configure recovery on mapped surfaces blacked the
+    desktop (reconfigs, no paint ever answered). Damage-only.
+ 3. Window-geometry springs resize layer surfaces per frame
+    on software/VM. Snap geometry, animate content only.
+"""
+import pathlib
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+fails = []; n = 0
+def check(name, cond):
+    global n; n += 1
+    if not cond: fails.append(name); print("FAIL", name)
+def read(p): return (ROOT / p).read_text()
+
+bd = read("shell/qml/GlassBackdrop.qml")
+cc = read("shell/qml/ControlCentre.qml")
+search = read("shell/qml/SearchOverlay.qml")
+acc = read("shell/qml/AccessibilityPanel.qml")
+main_cpp = read("shell/src/main.cpp")
+host_cpp = read("shell/src/surfacehost.cpp")
+panel = read("shell/qml/GlassPanel.qml")
+
+# 1. VM canvas stand-down, veil remains, hardware recipe kept.
+check("canvas off on VM", "property bool canvasEnabled: !root.vmCheap" in bd)
+check("canvas not unconditional", "canvasEnabled: true" not in bd)
+check("probe decode gated", 'source: root.canvasEnabled ? root.effSource : ""' in bd)
+check("loadImages gated", "if (!root.canvasEnabled" in bd)
+check("ready gated on canvasEnabled", "readonly property bool ready: root.canvasEnabled" in bd)
+check("plate timer gated", "running: root.canvasEnabled" in bd)
+check("hardware recipe kept", "function paintMain(canvas)" in bd
+      and "rim refraction" in bd.lower())
+check("veil material remains", "Rectangle { id: body" in panel
+      and "color: root.material ? root.color" in panel)
+check("cc veil remains", "color: ccg.effVeil" in cc)
+
+# 2. Damage-only recovery, no configure on mapped surfaces.
+check("reconfigureFrame damage-only",
+      "damage-only" in host_cpp
+      and host_cpp.count("configureWindow(w);") == 1)  # configure() only
+check("present-watch damage-only",
+      "damage-only recovery" in main_cpp
+      and "damage+reconfigure" not in main_cpp)
+check("no hide/show recovery", "cs->w->hide()" not in main_cpp)
+
+# 3. Window-geometry springs off on software/VM.
+check("cc geometry snap on VM",
+      cc.count("!Theme.softwareGlass") >= 2)
+check("search height snap on VM",
+      "enabled: !win.motionOff && !Theme.softwareGlass" in search)
+check("accessibility height snap on VM",
+      "!Theme.softwareGlass" in acc)
+
+# pkgrel bumped with the shell change.
+check("pkgrel 300", "pkgrel=300" in read("packaging/glass-shell/PKGBUILD")
+      and "pkgrel = 300" in read("packaging/glass-shell/.SRCINFO"))
+
+print(f"{n - len(fails)}/{n} passed")
+raise SystemExit(1 if fails else 0)

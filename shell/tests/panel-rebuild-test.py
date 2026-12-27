@@ -100,8 +100,8 @@ bd = read("shell/qml/GlassBackdrop.qml")
 check("backdrop panels ignore effect heartbeat",
       "coreSurface" in bd and "glassEffectActive" in bd)
 check("backdrop no 1.5s poll", "interval: 1500" not in bd)
-check("backdrop VM cheap recipe (Dec 23 refraction)",
-      "vmCheap" in bd and "canvasEnabled: true" in bd)
+check("backdrop VM stand-down (gen738 expose root)",
+      "vmCheap" in bd and "canvasEnabled: !root.vmCheap" in bd)
 check("backdrop release on hide", "releaseImages" in bd)
 
 menu = read("shell/qml/MenuBar.qml")

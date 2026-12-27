@@ -57,7 +57,7 @@ Window {
     height: Math.min(86 + mainCol.implicitHeight,
                      Math.min(Screen.height,
                               Math.max(96, Screen.height - 14)))
-    Behavior on height { enabled: !Theme.reduceMotion
+    Behavior on height { enabled: !Theme.reduceMotion && !Theme.softwareGlass
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool showScreenReader: false

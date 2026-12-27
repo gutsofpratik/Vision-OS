@@ -160,7 +160,7 @@ Window {
         easing.type: Easing.OutQuint }
     // Spring, not timed: typing retargets mid-flight and the glass
     // keeps its velocity instead of restarting an easing curve.
-    Behavior on height { enabled: !win.motionOff
+    Behavior on height { enabled: !win.motionOff && !Theme.softwareGlass
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true

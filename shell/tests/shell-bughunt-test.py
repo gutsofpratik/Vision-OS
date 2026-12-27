@@ -177,8 +177,8 @@ check("paint storm cap", "Paint-storm cap" in bd)
 check("softwareGlass gate", "softwareGlass" in prefs
       and "vmwgfx" in prefs and "bochs-drm" in prefs
       and "GLASS_CANVAS_BACKDROP" in prefs)
-check("backdrop VM cheap gate (Dec 23 refraction)",
-      "vmCheap" in bd and "canvasEnabled: true" in bd)
+check("backdrop VM stand-down (gen738 expose root)",
+      "vmCheap" in bd and "canvasEnabled: !root.vmCheap" in bd)
 check("backdrop load visible-only", "function loadImages" in bd
       and "function releaseImages" in bd
       and "unloadImage" in bd)

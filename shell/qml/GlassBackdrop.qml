@@ -74,7 +74,37 @@ Item {
     // like hardware; panels still map instantly on the
     // veil, backdrop lands behind it. Hardware unchanged.
     readonly property bool vmCheap: ShellPrefs.softwareGlass()
-    readonly property bool canvasEnabled: true
+    // Expose/cursor root (gen738 gate FAIL, Dec 28): Canvas
+    // composites CANNOT be scheduler-bounded. paintNow()
+    // only calls requestPaint(); the actual onPaint runs
+    // in the window's render sync, and every Canvas in a
+    // hidden panel auto-paints in the FIRST visible sync
+    // before the first frameSwapped (proven offscreen,
+    // software backend: 15 hidden canvases, all paints
+    // before first swap, timer ticks 0 throughout;
+    // Cooperative/Threaded strategies sync the same way
+    // under the software backend). CC carries ~15
+    // backdrops x 3 canvases, so its first frame waited
+    // on ~15 rim composites on the one GUI thread --
+    // seconds each under TCG/VMware software GL: CC
+    // never painted, retry blacked the desktop, typing/
+    // Esc queued behind composites, heartbeat went stale
+    // (watchdog D-Bus burn), ageMs grew to 386 s with
+    // exposed=0, and KWin's llvmpipe composite + cursor
+    // starved for CPU on 2 vCPUs (desktop cursor frames
+    // byte-identical while greeter/black-desktop cursor
+    // moved). This is the Lane H gen647 stand-down
+    // (dddd5e7a) that Dec 23 VM-refraction (8c91cc2c)
+    // reversed. Restore it: on software/VM graphics the
+    // material is the veil (GlassPanel body / CcGlass
+    // veil rect, counted once) over live wallpaper --
+    // Clear stays truly clear, Tinted firms via veil
+    // alpha, same VM material rule as the sidebar
+    // frost+veil. Hardware keeps the full Canvas
+    // blur+refraction recipe unchanged. Refraction on
+    // VM returns only via an off-GUI-thread renderer,
+    // never by re-enabling this.
+    readonly property bool canvasEnabled: !root.vmCheap
     property string surface: ""
     property string anchorKind: ""
     readonly property bool coreSurface:
@@ -421,7 +451,7 @@ Item {
     // as the wallpaper window, so the decode is cache-shared.
     Image { id: probe; visible: false; asynchronous: true
         Accessible.ignored: true
-        source: root.effSource
+        source: root.canvasEnabled ? root.effSource : ""
         onStatusChanged: root.schedule() }
     // Decode at creation / source change, hidden or not
     // (Canvas loadImage completes while hidden; only the
@@ -431,7 +461,8 @@ Item {
     // Theme._solid gate kept (batch682 F3): no decode
     // while solid; leaving solid reloads via Theme hooks.
     function loadImages() {
-        if (root.effSource === "" || Theme._solid
+        if (!root.canvasEnabled
+                || root.effSource === "" || Theme._solid
                 || root._loadedSource === root.effSource)
             return
         if (root._loadedSource !== "")

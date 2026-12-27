@@ -155,9 +155,9 @@ check("reconfigure budget 60s",
       "kPresentReconfigureBudgetMs = 60000" in panel)
 check("overlay-open still issues proof",
       "if (overlayOpen)" in main and "issueProof()" in main)
-check("core recovery reconfigures, never hide/show",
-      "damage+reconfigure recovery" in main
-      and "SurfaceHost::configureWindow(cs->w)" in main)
+check("core recovery damage-only, never hide/show (gen738)",
+      "damage-only recovery" in main
+      and "SurfaceHost::configureWindow(cs->w)" not in main)
 check("present file exposes reconfigs",
       "reconfigs=" in main)
 check("requestFrame also requestUpdate",

@@ -503,7 +503,7 @@ Window {
         // scrolls inside the cap.
         height: Math.min(stageCol.implicitHeight + 24,
                          Math.max(180, (Screen.height > 0 ? Screen.height : 1000) - 128))
-        Behavior on height { enabled: !Theme.reduceMotion
+        Behavior on height { enabled: !Theme.reduceMotion && !Theme.softwareGlass
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.25 } }
         onHeightChanged: win.trackStageRects()

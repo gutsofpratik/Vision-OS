@@ -580,22 +580,22 @@ Window {
     // next frame callback commits a fresh buffer; the
     // surface, its buffer and its stacking never cycle.
     auto remapCore = [coreSurfaces](const char* why) {
-        // Gen735: damage alone never recovered the black
-        // desktop (ageMs 435s) -- a non-exposed window's
-        // render loop waits for a frame callback that
-        // never comes, so queued damage never commits.
-        // Escalation re-commits the layer-shell configure
-        // (anchors/layer/exclusive-zone): KWin answers
-        // with a fresh configure, Qt re-exposes and
-        // renders. Still never hide/show: unmapping is
-        // what blacked a healthy desktop in gen734.
+        // Gen738: the gen735 configure escalation is
+        // removed. Re-committing layer-shell configure on
+        // mapped core surfaces blacked the desktop in the
+        // gate (CC retry, reconfigs 2->4, no paint ever
+        // answered it in gen736/738) and churns KWin's
+        // main thread -- the thread that moves the cursor
+        // and sends frame callbacks. Recovery is damage
+        // only; the root fix is that the GUI thread no
+        // longer blocks in Canvas composites (GlassBackdrop
+        // VM stand-down), so damage commits next sync.
         qWarning() << "glass-shell: present-watch"
-                      " damage+reconfigure recovery"
+                      " damage-only recovery"
                    << why;
         for (CoreSurface* cs : *coreSurfaces) {
             cs->proofMs = 0;
             if (!cs->w->isVisible()) continue;
-            SurfaceHost::configureWindow(cs->w);
             if (cs->w->contentItem())
                 cs->w->contentItem()->update();
             cs->w->update();
