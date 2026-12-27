@@ -16969,12 +16969,12 @@ void SettingsBackend::setLockdown(bool on) {
         QStringLiteral(
             "v=\"$1\"; s=\"$2\"; persist=\"$3\"; conf=\"$4\"; "
             "v4=\"$5\"; v6=\"$6\"; "
-            "rule=\"$5\"; ruletext=\"$6\"; "
+            "rule=\"$7\"; ruletext=\"$8\"; "
             "if [ \"$v\" = 0 ]; then "
             "mkdir -p \"$(dirname \"$rule\")\" && "
             "printf %s \"$ruletext\" > \"$rule\" || exit 1; "
             "else rm -f \"$rule\" || exit 1; fi; "
-            "shift 6; for p in \"$@\"; do "
+            "shift 8; for p in \"$@\"; do "
             "echo \"$v\" > \"$p\" || exit 1; done; "
             "printf %s \"$s\" > \"$v4\" && "
             "{ [ ! -e \"$v6\" ] || "
@@ -16984,8 +16984,8 @@ void SettingsBackend::setLockdown(bool on) {
         QStringLiteral("sh"),
         on ? QStringLiteral("0") : QStringLiteral("1"),
         on ? QStringLiteral("1") : QStringLiteral("0"),
-        persist, conf, stealthV4Path(), stealthV6Path()};
-        persist, conf, usbDenyRulePath(), usbDenyRuleContent()};
+        persist, conf, stealthV4Path(), stealthV6Path(),
+        usbDenyRulePath(), usbDenyRuleContent()};
     args += paths;
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
         [this, on](const CmdResult& r) {
