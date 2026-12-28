@@ -76,8 +76,23 @@ Item {
         onTriggered: {
             for (var id in root._outsidePending) {
                 var win = root._outsidePending[id]
+                // Gen744: a panel that has never presented
+                // a frame (_panelOpenMs still set) cannot
+                // have been outside-clicked away -- the
+                // user has not seen it. Deactivation in
+                // that window is the map/activation race
+                // (Spotlight blacked the output, lost
+                // activation, closed itself in 250 ms;
+                // watchdog + overlay truth vanished and
+                // typing/Esc went nowhere). Protect the
+                // first 20 s / until first frame so the
+                // panel watchdog can requestFrame +
+                // requestActivate; Esc/toggle still close.
+                var unpresented = root._panelOpenMs[id]
+                    && Date.now() - root._panelOpenMs[id] < 20000
                 if (ShellState.isOpen(id) && !win.active
                         && root._panelWasActive[id]
+                        && !unpresented
                         && ShellState.systemDialogAction === ""
                         && !ShellState.locked
                         && !(welcomeLoader.item
@@ -172,6 +187,25 @@ Item {
                 // the escalation steps.
                 pending = true
                 var lastTry = root._panelRemapMs[id] || 0
+                // Gen744 bound: a panel still unpresented
+                // after two reconfigures + 60 s is holding
+                // a black output hostage -- present-watch
+                // defers core recovery while any overlay
+                // is open, so this state was permanent
+                // until Esc. Close it (logged, non-outside
+                // reason so the next toggle is not
+                // consumed); the close edge damages core
+                // and the black-stall stages recover the
+                // desktop. User can reopen immediately.
+                if (elapsed > 60000
+                        && (root._panelReconfigCount[id] || 0) >= 2) {
+                    System.logShellEvent("panel " + id
+                        + " no first frame in 60s after 2"
+                        + " reconfigures, closing to recover"
+                        + " desktop")
+                    ShellState.closePanel(id, "watchdog")
+                    continue
+                }
                 // Gen736: reconfigure-every-20s-forever fed
                 // fresh layer-layout work to a KWin main
                 // thread already hanging (reconfigs=6, no

@@ -12,11 +12,11 @@ unanswered, watch re-damaged on backoff forever.
 
 Fix pinned here: overlay-close damage + fresh proof
 cycle when frames are stale at close; black-stall
-stage 1 cycles the menubar surface at 120 s frame
+stage 1 cycles the menubar surface at 60 s frame
 age (proof + reconfigure unanswered, no overlay --
 the none-exposed branch is unreachable under
 overlay/locked/fullscreen); stage 2 exits for
-supervisor restart at 240 s after an unanswered
+supervisor restart at 150 s after an unanswered
 cycle. Healthy/static/overlay cases stay stage 0.
 """
 import pathlib
@@ -38,8 +38,8 @@ main = read("shell/src/main.cpp")
 check("close-damage helper", "presentCloseDamageDue" in panel
       and "kPresentCloseDamageStaleMs = 5000" in panel)
 check("black-stage helper", "presentBlackStallStage" in panel
-      and "kPresentBlackCycleStaleMs = 120000" in panel
-      and "kPresentBlackRestartStaleMs = 240000" in panel)
+      and "kPresentBlackCycleStaleMs = 60000" in panel
+      and "kPresentBlackRestartStaleMs = 150000" in panel)
 check("close transition wired",
       "prevOverlayOpen && !overlayOpen" in main
       and 'remapCore("overlay closed stale")' in main)
@@ -71,10 +71,10 @@ def stage(newest, proof, unans_reconf, last_cycle,
             or unans_reconf < 1:
         return 0
     age = now - newest
-    if age >= 240000 and cycles >= 1 and last_cycle > 0 \
+    if age >= 150000 and cycles >= 1 and last_cycle > 0 \
             and now - last_cycle >= 60000:
         return 2
-    if age >= 120000 and (last_cycle <= 0
+    if age >= 60000 and (last_cycle <= 0
             or now - last_cycle >= 300000):
         return 1
     return 0
@@ -82,16 +82,16 @@ def stage(newest, proof, unans_reconf, last_cycle,
 T = 1_000_000  # last swap
 # Gate timeline: proof at +15 s, reconfigure at +92 s
 # (unanswered=1), still black after.
-check("gate +92s reconfigure: keep damaging",
-      stage(T, T + 15000, 1, 0, 0, T + 92000) == 0)
-check("gate +120s: cycle menubar",
-      stage(T, T + 15000, 1, 0, 0, T + 120000) == 1)
-check("gate +158s after cycle: no re-cycle (budget)",
-      stage(T, T + 15000, 2, T + 120000, 1,
-            T + 158000) == 0)
-check("gate +240s cycle unanswered: restart",
-      stage(T, T + 15000, 2, T + 120000, 1,
-            T + 240000) == 2)
+check("gate +45s reconfigure: keep damaging",
+      stage(T, T + 15000, 1, 0, 0, T + 45000) == 0)
+check("gate +60s: cycle menubar",
+      stage(T, T + 15000, 1, 0, 0, T + 60000) == 1)
+check("gate +90s after cycle: no re-cycle (budget)",
+      stage(T, T + 15000, 2, T + 60000, 1,
+            T + 90000) == 0)
+check("gate +150s cycle unanswered: restart",
+      stage(T, T + 15000, 2, T + 60000, 1,
+            T + 150000) == 2)
 check("healthy static desktop: no stage",
       stage(T, T + 15000, 0, 0, 0, T + 300000) == 0)
 check("proof answered by swap: no stage",
@@ -100,10 +100,10 @@ check("proof answered by swap: no stage",
 check("no proof issued: no stage",
       stage(T, 0, 1, 0, 0, T + 300000) == 0)
 check("restart needs a prior cycle",
-      stage(T, T + 15000, 2, 0, 0, T + 240000) == 1)
+      stage(T, T + 15000, 2, 0, 0, T + 150000) == 1)
 check("cycle budget 5 min",
-      stage(T, T + 15000, 2, T + 120000, 1,
-            T + 419000) == 2)  # restart wins past 240 s
+      stage(T, T + 15000, 2, T + 60000, 1,
+            T + 419000) == 2)  # restart wins past 150 s
 
 # Mirror of presentCloseDamageDue.
 def close_due(newest, now):

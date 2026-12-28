@@ -642,6 +642,9 @@ Window {
     // (paneldata.h presentCloseDamageDue /
     // presentBlackStallStage).
     bool prevOverlayOpen = false;
+    // Gen744: last ShellState.openPanelEdgeMs seen;
+    // -1 = unobserved (first tick never fires).
+    double lastPanelEdgeMs = -1;
     qint64 lastBlackCycleMs = 0;
     int blackCycleCount = 0;
     const qint64 presentWatchStartMs = monoMsNow();
@@ -806,7 +809,34 @@ Window {
             // as the proof, so the reconfigure clock
             // runs from the close, not from whenever
             // backoff next allowed a menubar proof.
-            if (prevOverlayOpen && !overlayOpen && !locked
+            // Gen744: latched panel edge (ShellState).
+            // A panel opening+self-closing between 2 s
+            // ticks never sets prevOverlayOpen, so the
+            // close damage below never fired for
+            // Spotlight and recovery waited out the
+            // slow stages. Edge change + overlay now
+            // closed + stale frames = same damage.
+            // Edge change + overlay open = fresh proof
+            // cycle (no inherited backoff competing
+            // with the panel's first frame).
+            const double panelEdgeMs = shellStateObj
+                ? shellStateObj->property(
+                      "openPanelEdgeMs").toDouble()
+                : 0;
+            const bool edgeChanged =
+                GlassPanel::presentPanelEdgeChanged(
+                    panelEdgeMs, lastPanelEdgeMs);
+            if (edgeChanged && overlayOpen && !locked) {
+                for (CoreSurface* cs : *coreSurfaces)
+                    cs->proofMs = 0;
+                lastProofIssueMs = 0;
+                proofIssues = 0;
+            }
+            if (((prevOverlayOpen && !overlayOpen)
+                    || GlassPanel::presentEdgeDamageDue(
+                           panelEdgeMs, lastPanelEdgeMs,
+                           overlayOpen, newest, now))
+                    && !locked
                     && GlassPanel::presentCloseDamageDue(
                            newest, now)) {
                 qWarning() << "glass-shell: present-watch"
@@ -821,6 +851,7 @@ Window {
                 lastProofIssueMs = now;
                 proofIssues = 1;
             }
+            lastPanelEdgeMs = panelEdgeMs;
             prevOverlayOpen = overlayOpen;
             // Locked: stand down completely (lock owns the
             // screen). Overlay open: clear banked stalls

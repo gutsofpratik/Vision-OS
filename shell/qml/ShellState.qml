@@ -80,8 +80,18 @@ QtObject {
     property string lockConfirmAction: ""
     property string _openPanel: ""
     readonly property string openPanel: _openPanel
+    // Gen744 Spotlight-open black: present-watch polls
+    // overlay state every 2 s, so a panel that opens and
+    // self-closes between ticks (activation race before
+    // first frame) left no transition for its close-damage
+    // path and recovery fell to the 90/120 s slow stages.
+    // Latch every panel edge here; main.cpp compares the
+    // value for change only (wall clock, never mixed with
+    // its monotonic frame clock).
+    property double openPanelEdgeMs: 0
     // F5: partial swipe travel never leaks across panels.
-    on_OpenPanelChanged: { swipeAccum = 0; swipeCooldownUntil = 0 }
+    on_OpenPanelChanged: { swipeAccum = 0; swipeCooldownUntil = 0
+                           openPanelEdgeMs = Date.now() }
     // Compatibility views for MenuBar/Dock/QA bindings.
     readonly property bool searchOpen: openPanel === "search"
     readonly property bool launcherOpen: openPanel === "launcher"

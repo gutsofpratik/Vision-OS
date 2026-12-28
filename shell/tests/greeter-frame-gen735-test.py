@@ -148,8 +148,8 @@ hosth = (ROOT / "shell/src/surfacehost.h").read_text()
 qml = (ROOT / "shell/qml/Main.qml").read_text()
 check("proof on staleness alone (presentProofStale)",
       "presentProofStale" in panel and "presentProofStale" in main)
-check("reconfigure only proof-unanswered + 90s stale",
-      "kPresentReconfigureStaleMs = 90000" in panel
+check("reconfigure only proof-unanswered + 40s stale",
+      "kPresentReconfigureStaleMs = 40000" in panel
       and "presentReconfigureDue" in main)
 check("reconfigure budget 60s",
       "kPresentReconfigureBudgetMs = 60000" in panel)

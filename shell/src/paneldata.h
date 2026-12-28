@@ -325,7 +325,7 @@ inline bool presentStalled(qint64 lastFrameMs, qint64 proofMs,
 // never an exit: black persistence is bounded at
 // ~2 min instead of unbounded.
 inline constexpr qint64 kPresentProofStaleMs = 15000;
-inline constexpr qint64 kPresentReconfigureStaleMs = 90000;
+inline constexpr qint64 kPresentReconfigureStaleMs = 40000;
 inline constexpr qint64 kPresentReconfigureBudgetMs = 60000;
 inline bool presentProofStale(qint64 newestFrameMs,
                               qint64 nowMs) {
@@ -434,7 +434,22 @@ inline bool presentProofReissueDue(qint64 proofMs,
 //    the menubar surface hide/show once per 5 min to
 //    force a fresh layer-shell map/configure/expose;
 //    age >= 240 s after a cycle also went unanswered
-//    exits for supervisor shell restart. Hide/show
+//    exits for supervisor shell restart.
+// Gen744 gate: CC-close damage works (ageMs 68 ms,
+// exposed=1) but Spotlight open blacked the output,
+// overlay never read "search", ageMs 61 -> 111 s and
+// recovery waited for the 120 s cycle (storm wedge
+// identical). The stages work; they are simply too
+// slow to be the user-visible path, and healthy core
+// swaps in the same gate answered in <8 s (CC close,
+// Dock hover) -- proof+reconfigure both unanswered
+// is proven wedge, not slow paint. Thresholds now:
+// reconfigure damage at 40 s frame age (was 90),
+// menubar cycle at 60 s (was 120), restart at 150 s
+// (was 240). A healthy static desktop answers the
+// menubar proof with a swap and never reaches any
+// stage; overlay/locked/fullscreen still return
+// before the stage computation. Hide/show
 //    and exit were both black/crash generators when
 //    fired on healthy static desktops (gen731/734);
 //    here they are gated behind minutes of proven
@@ -447,9 +462,34 @@ inline bool presentCloseDamageDue(qint64 newestFrameMs,
         && nowMs - newestFrameMs
                >= kPresentCloseDamageStaleMs;
 }
-inline constexpr qint64 kPresentBlackCycleStaleMs = 120000;
+// Gen744 Spotlight-open: the 2 s poll can miss a panel
+// that opens and self-closes between ticks, so the
+// close transition above never fires. ShellState
+// latches every openPanel edge (wall-clock ms); main.cpp
+// passes the latched value + last seen value here --
+// change detection only, clocks never mixed. A missed
+// edge with the overlay now closed and frames stale
+// earns the same close damage; a missed edge with the
+// overlay open earns a fresh proof cycle instead of
+// inheriting backoff. First observation (lastSeen < 0)
+// never fires: boot state is not a transition.
+inline bool presentPanelEdgeChanged(double edgeMs,
+                                    double lastSeenEdgeMs) {
+    return lastSeenEdgeMs >= 0 && edgeMs > 0
+        && edgeMs != lastSeenEdgeMs;
+}
+inline bool presentEdgeDamageDue(double edgeMs,
+                                 double lastSeenEdgeMs,
+                                 bool overlayOpen,
+                                 qint64 newestFrameMs,
+                                 qint64 nowMs) {
+    return presentPanelEdgeChanged(edgeMs, lastSeenEdgeMs)
+        && !overlayOpen
+        && presentCloseDamageDue(newestFrameMs, nowMs);
+}
+inline constexpr qint64 kPresentBlackCycleStaleMs = 60000;
 inline constexpr qint64 kPresentBlackCycleBudgetMs = 300000;
-inline constexpr qint64 kPresentBlackRestartStaleMs = 240000;
+inline constexpr qint64 kPresentBlackRestartStaleMs = 150000;
 inline constexpr qint64 kPresentBlackRestartAfterCycleMs = 60000;
 // 0 = keep damaging, 1 = cycle menubar surface,
 // 2 = exit for supervisor restart.
