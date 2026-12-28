@@ -5,6 +5,7 @@
 #include <QDebug>
 #include <QQuickWindow>
 #include <QQuickItem> // contentItem()->update() in requestFrame (gen734 paint root)
+#include <QMetaType>
 #include <QRegion>
 #include <QRectF>
 #include <QSurfaceFormat>
@@ -60,8 +61,13 @@ public:
         : QObject(w), m_window(w), m_property(property) {}
 public slots:
     void changed() {
-        const bool open
-            = !m_window->property(m_property).toString().isEmpty();
+        // Menu properties are strings (openMenu/contextName/
+        // keyboardHold); panel open is bool -- "false" is a
+        // non-empty string, so toString() alone would read
+        // a closed panel as open forever (gen741 Esc root).
+        const QVariant v = m_window->property(m_property);
+        const bool open = v.typeId() == QMetaType::Bool
+            ? v.toBool() : !v.toString().isEmpty();
         applyKeyboard(m_window, open);
         if (open) m_window->requestActivate();
     }
@@ -266,7 +272,8 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
                          || !w->property("contextName")
                                  .toString().isEmpty()
                          || !w->property("keyboardHold")
-                                 .toString().isEmpty());
+                                 .toString().isEmpty()
+                         || w->property("open").toBool());
 #endif
 }
 #include "surfacehost.moc"

@@ -2180,10 +2180,16 @@ int main(int argc, char** argv) {
                "lock takes keys exclusively");
         for (const char16_t* panel :
              {u"search", u"launcher", u"notifications", u"widgets",
-              u"controlcentre", u"accessibility"})
+              u"controlcentre", u"accessibility"}) {
             expect(keyboardModeFor(panel, false)
                        == KeyboardMode::OnDemand,
-                   "panel takes keys on demand");
+                   "panel closed takes keys on demand");
+            // Gen741 Esc/dismiss FAIL: OnDemand panel never
+            // activated, Esc + outside-click dead.
+            expect(keyboardModeFor(panel, true)
+                       == KeyboardMode::Exclusive,
+                   "panel open takes keys exclusively");
+        }
     }
 
     // Fail-closed lock (lockstate.h): marker round-trip, stale

@@ -319,6 +319,19 @@ Window {
                     // (context-dismiss crash audit Dec 23).
                     SurfaceHost::watchMenuKeyboard(w, SIGNAL(keyboardHoldChanged()),
                                       "keyboardHold");
+                if (n == QLatin1String("search")
+                    || n == QLatin1String("launcher")
+                    || n == QLatin1String("controlcentre")
+                    || n == QLatin1String("notifications")
+                    || n == QLatin1String("widgets")
+                    || n == QLatin1String("accessibility"))
+                    // Gen741 Esc/dismiss: panels are
+                    // Exclusive while open (surfaces.h);
+                    // flip keyboard interactivity on the
+                    // panel's own open state, same watcher
+                    // as menubar/dock menus.
+                    SurfaceHost::watchMenuKeyboard(
+                        w, SIGNAL(openChanged()), "open");
                 if (n == QLatin1String("wallpaper") || n == QLatin1String("menubar")
                     || n == QLatin1String("dock"))
                     w->show();
@@ -722,15 +735,37 @@ Window {
                 // is CORRECT now, not a stall signal.
                 for (CoreSurface* cs : *coreSurfaces) {
                     if (!cs->w->isVisible()) continue;
-                    cs->proofMs = now;
                     if (QLatin1String(cs->name)
                             != QLatin1String("menubar"))
                         continue;
+                    // Gen741 storm black (ageMs 143.7s):
+                    // proof was one-shot -- proofMs latched
+                    // on ALL surfaces, globalProofMs() != 0
+                    // forever, so a lost/coalesced proof
+                    // was never re-driven until the 90s
+                    // remap, and clicks alone never revived
+                    // frame delivery. Latch proofMs on the
+                    // menubar only, keep the ORIGINAL
+                    // proofMs as the escalation clock, and
+                    // re-damage past the deadline (below).
+                    if (cs->proofMs == 0) cs->proofMs = now;
                     if (cs->w->contentItem())
                         cs->w->contentItem()->update();
                     cs->w->update();
                     cs->w->requestUpdate();
                 }
+            };
+            auto proofReissueDue = [&]() {
+                const qint64 g = [&]() {
+                    qint64 m = 0;
+                    for (CoreSurface* cs : *coreSurfaces)
+                        m = qMax(m, cs->proofMs);
+                    return m;
+                }();
+                return g > 0 && newest < g
+                    && now - g
+                           >= GlassPanel::
+                               kPresentProofDeadlineMs;
             };
             auto globalProofMs = [&]() {
                 qint64 g = 0;
@@ -757,7 +792,8 @@ Window {
                 noneExposedStalls = 0;
                 noneExposedSinceMs = 0;
                 if (GlassPanel::presentProofStale(newest, now)
-                        && globalProofMs() == 0)
+                        && (globalProofMs() == 0
+                            || proofReissueDue()))
                     issueProof();
                 return;
             }
@@ -854,7 +890,12 @@ Window {
                     remapCore("proof unanswered");
                 } else if (GlassPanel::presentProofStale(
                                newest, now)
-                           && globalProofMs() == 0) {
+                           && (globalProofMs() == 0
+                               || proofReissueDue())) {
+                    // Re-damage every tick past the proof
+                    // deadline until a swap answers or the
+                    // 90s remap above fires (gen741 storm:
+                    // one lost proof = black to 143s).
                     issueProof();
                 }
                 return;

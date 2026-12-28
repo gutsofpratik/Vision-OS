@@ -2408,4 +2408,26 @@ Window {
         win.collapsing = false
         field.forceActiveFocus()
     }
+    // Gen741 Esc FAIL: Search was the only panel without
+    // an Escape Shortcut -- Esc lived only in the field's
+    // Keys handler, so focus anywhere else (chips, list)
+    // or a field that never took focus made Esc dead.
+    // Same unwind grammar as the field: clear text first,
+    // then mode, then close.
+    Shortcut { sequence: "Escape"; enabled: win.open
+               onActivated: {
+                   if (field.text !== "") field.clear()
+                   else if (win.mode === "filter") {
+                       field.text = ""
+                       field.forceActiveFocus() }
+                   else if (!win.introOpen
+                            && (win.explicitMode !== ""
+                                || win.mode !== "")) {
+                       win.explicitMode = ""
+                       win.appCategory = ""
+                       var keep = win.termRaw
+                       if (field.text === keep) win.rebuild()
+                       else field.text = keep
+                       field.forceActiveFocus() }
+                   else ShellState.closeTopmost() } }
 }

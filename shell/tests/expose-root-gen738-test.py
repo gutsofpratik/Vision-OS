@@ -17,7 +17,7 @@ exposed=0, apps black/stale, no sidebar seen. Roots pinned:
  3. Window-geometry springs resize layer surfaces per frame
     on software/VM. Snap geometry, animate content only.
 """
-import pathlib
+import pathlib, re
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 fails = []; n = 0
 def check(name, cond):
@@ -64,8 +64,10 @@ check("accessibility height snap on VM",
       "!Theme.softwareGlass" in acc)
 
 # pkgrel bumped with the shell change.
-check("pkgrel >=302 (302 gen740 kwin-composite)", "pkgrel=302" in read("packaging/glass-shell/PKGBUILD")
-      and "pkgrel = 302" in read("packaging/glass-shell/.SRCINFO"))
+_pr = re.search(r"^pkgrel=(\d+)", read("packaging/glass-shell/PKGBUILD"), re.M)
+_prs = re.search(r"pkgrel = (\d+)", read("packaging/glass-shell/.SRCINFO"))
+check("pkgrel >=302 (302 gen740 kwin-composite)", bool(_pr and _prs)
+      and int(_pr.group(1)) >= 302 and _pr.group(1) == _prs.group(1))
 
 print(f"{n - len(fails)}/{n} passed")
 raise SystemExit(1 if fails else 0)

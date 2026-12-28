@@ -108,7 +108,10 @@ USER_SESS = {"2": "TYPE=wayland\nSEAT=seat0\n"
 TTY_SESS = {"3": "TYPE=tty\nSEAT=seat0\n"
                  "STATE=active\nREMOTE=0\nCLASS=user\n"}
 SDDM = (400, "sddm", 0, (UPTIME - 500) * 100)
-GREETER = (433, "sddm-greeter", 961, (UPTIME - 400) * 100)
+# Real comm: sddm-greeter-qt6 truncated to 15 chars
+# (gen741: the fictional "sddm-greeter" fixture masked
+# the watchdog's exact-match false negative).
+GREETER = (433, "sddm-greeter-qt", 961, (UPTIME - 400) * 100)
 KWIN = (383, "kwin_wayland", 961, (UPTIME - 400) * 100)
 SHELL = (1392, "glass-shell", 1000, (UPTIME - 300) * 100)
 
@@ -214,9 +217,9 @@ check("no-3D 30fps cap",
 svc = read("shell/data/systemd/glass-greeter-watchdog.service")
 check("watchdog deprioritised", "Nice=10" in svc
       and "CPUWeight=10" in svc)
-check("pkgrel shell 302",
-      "pkgrel=302" in read("packaging/glass-shell/PKGBUILD")
-      and "pkgrel = 302" in read("packaging/glass-shell/.SRCINFO"))
+check("pkgrel shell 303",
+      "pkgrel=303" in read("packaging/glass-shell/PKGBUILD")
+      and "pkgrel = 303" in read("packaging/glass-shell/.SRCINFO"))
 check("pkgrel glass-ui 104",
       "pkgrel=104" in read("packaging/glass-ui/PKGBUILD")
       and "pkgrel = 104" in read("packaging/glass-ui/.SRCINFO"))

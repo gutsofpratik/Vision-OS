@@ -35,9 +35,22 @@ inline KeyboardMode keyboardModeFor(QStringView name, bool menuOpen) {
     // same flip as menubar/dock menus.
     if (name == u"menubar" || name == u"dock" || name == u"stage")
         return menuOpen ? KeyboardMode::OnDemand : KeyboardMode::None;
-    // search, launcher, notifications, widgets, controlcentre,
-    // accessibility, and any future panel: focus on interaction.
-    return KeyboardMode::OnDemand;
+    // Panels (search, launcher, notifications, widgets,
+    // controlcentre, accessibility): Exclusive while open,
+    // OnDemand while closed. Gen741 gate: OnDemand +
+    // requestActivate from the menu-bar click never gave
+    // CC/Spotlight keyboard focus -- Escape (WindowShortcut,
+    // needs an active window) did nothing in 3/3 tests and
+    // desktop-click dismiss never fired because a panel
+    // that never activated produces no deactivation
+    // transition for Main.qml's outside-close. Exclusive
+    // is the layer-shell guarantee that the open panel
+    // owns keys (macOS panel grammar); closing flips back
+    // to OnDemand so focus returns to the app. main.cpp
+    // watches each panel's openChanged and flips the mode
+    // (menuOpen carries the panel open state here).
+    return menuOpen ? KeyboardMode::Exclusive
+                    : KeyboardMode::OnDemand;
 }
 
 } // namespace ShellSurfaces
