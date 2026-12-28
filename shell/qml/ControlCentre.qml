@@ -1118,15 +1118,24 @@ Window {
         property bool slash: true
         readonly property bool rtl:
             Qt.application.layoutDirection === Qt.RightToLeft
+        // Gen740 gate: Wi-Fi/Bluetooth arrows expanded
+        // NOTHING in the VM -- live required `available`,
+        // and with no radio (or radio off) the arrow
+        // MouseArea was disabled and expand() returned.
+        // macOS grammar (Pratik Dec 23): the arrow always
+        // opens the detail card (available networks /
+        // devices, honest Off/empty state); only the
+        // pill TOGGLE needs the radio. live = presented/
+        // open/not-editing; activate() gates on available.
         readonly property bool live: tile.presented
-            && tile.available && !win.editing
+            && !win.editing
             && ShellState.controlCentreOpen
         LayoutMirroring.enabled: tile.rtl
         LayoutMirroring.childrenInherit: true
         signal clicked()
         signal expanded()
         function activate() {
-            if (!tile.live) return
+            if (!tile.live || !tile.available) return
             if (!win.capsuleActionAllowed()) return
             tile.dwellCancel()
             tile.clicked()

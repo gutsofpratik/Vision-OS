@@ -470,17 +470,26 @@ QtObject {
     readonly property real pressScale: 0.97
     readonly property real pressScaleIcon: 0.92
     readonly property int reduceMotionFadeMs: 100
-    readonly property int dialogInMs: 110
-    readonly property int dialogOutMs: 70
-    readonly property int popoverInMs: 90
-    readonly property int popoverOutMs: 60
-    readonly property int menuInMs: 70
-    readonly property int menuOutMs: 50
+    // Gen740 gate: panel/dialog/menu entrances fade from
+    // opacity 0; on software rendering a frame can take
+    // seconds under load, so a 110 ms fade is minutes of
+    // invisible-but-open panel (CC attempt 1 never
+    // painted, Esc frame identical). Entrance/exit
+    // durations snap to 0 on softwareGlass -- first
+    // frame is the settled panel. Dock magnification
+    // (spring transform, Pratik Dec 23) and hover fades
+    // are untouched; real GPUs keep full motion.
+    readonly property int dialogInMs: reduceMotion || softwareGlass ? 0 : 110
+    readonly property int dialogOutMs: reduceMotion || softwareGlass ? 0 : 70
+    readonly property int popoverInMs: reduceMotion || softwareGlass ? 0 : 90
+    readonly property int popoverOutMs: reduceMotion || softwareGlass ? 0 : 60
+    readonly property int menuInMs: reduceMotion || softwareGlass ? 0 : 70
+    readonly property int menuOutMs: reduceMotion || softwareGlass ? 0 : 50
     readonly property int springMs: reduceMotion ? 0 : 190
-    readonly property int panelInMs: reduceMotion ? 0 : 110
-    readonly property int panelOutMs: reduceMotion ? 0 : 70
-    readonly property int popInMs: reduceMotion ? 0 : 90
-    readonly property int popOutMs: reduceMotion ? 0 : 60
+    readonly property int panelInMs: reduceMotion || softwareGlass ? 0 : 110
+    readonly property int panelOutMs: reduceMotion || softwareGlass ? 0 : 70
+    readonly property int popInMs: reduceMotion || softwareGlass ? 0 : 90
+    readonly property int popOutMs: reduceMotion || softwareGlass ? 0 : 60
     readonly property int fadeMs: reduceMotion ? 100 : 70
     // Qt SpringAnimation constants (Team1 measured on this Qt build,
     // step 0->100): damping >= 0.5 peaks at exactly 100.00 = zero
@@ -496,7 +505,7 @@ QtObject {
     readonly property real springJelly: 5.6
     readonly property real jellyDamping: 0.38
     readonly property real jellySquash: 0.035
-    readonly property int cascadeMs: reduceMotion ? 0 : 90
+    readonly property int cascadeMs: reduceMotion || softwareGlass ? 0 : 90
     // Row/cell entry cascade (Search f-0055, Launcher, Widgets):
     // step x index pause + row settle; last Search row done ~204ms
     // (was 8x14+200=312). Zero input delay: rows clickable frame 1.

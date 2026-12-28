@@ -199,7 +199,15 @@ glass_vm_effects_off() {
   # (focus reporter, tile manager, mission-control
   # edges) are event-driven and stay: they are the
   # compat layer, not a paint load.
-  local keys="blurEnabled glassEnabled contrastEnabled magiclampEnabled scaleEnabled fadeEnabled fadingpopupsEnabled slidingpopupsEnabled translucencyEnabled wobblywindowsEnabled minimizeanimationEnabled sheetEnabled glideEnabled"
+  # Gen740: the 13-key list missed default-on animation
+  # effects that still ran on llvmpipe -- dialogparent
+  # (dims parent per dialog), login/logout (full-screen
+  # session fades), squash (minimise), screenedge,
+  # thumbnailaside, windowgeometry, highlightwindow.
+  # Each animates a window texture in software GL on
+  # KWin's render path while the software cursor queues
+  # behind it (bochs: no cursor plane).
+  local keys="blurEnabled glassEnabled contrastEnabled magiclampEnabled scaleEnabled fadeEnabled fadingpopupsEnabled slidingpopupsEnabled translucencyEnabled wobblywindowsEnabled minimizeanimationEnabled sheetEnabled glideEnabled dialogparentEnabled loginEnabled logoutEnabled squashEnabled screenedgeEnabled thumbnailasideEnabled windowgeometryEnabled highlightwindowEnabled"
   if [[ "$vm" != "1" ]]; then
     # Back on a real GPU (disk moved out of the VM):
     # remove only the false lines WE wrote (marker), so
@@ -210,11 +218,15 @@ glass_vm_effects_off() {
     local rtmp
     rtmp="$(mktemp "$cfg_dir/.kwinrc.XXXXXX" 2>/dev/null)" || return 0
     if awk -v keys="$keys" '
-      BEGIN { inplug=0; n=split(keys, k, " ") }
-      /^\[Plugins\][[:space:]]*$/ { inplug=1; print; next }
-      /^\[/ { inplug=0; print; next }
+      BEGIN { inplug=0; inkde=0; incomp=0; n=split(keys, k, " ") }
+      /^\[Plugins\][[:space:]]*$/ { inplug=1; inkde=0; incomp=0; print; next }
+      /^\[KDE\][[:space:]]*$/ { inkde=1; inplug=0; incomp=0; print; next }
+      /^\[Compositing\][[:space:]]*$/ { incomp=1; inplug=0; inkde=0; print; next }
+      /^\[/ { inplug=0; inkde=0; incomp=0; print; next }
       { if (inplug) { for (i=1;i<=n;i++)
             if ($0 == k[i] "=false") next }
+        if (inkde && $0 == "AnimationDurationFactor=0") next
+        if (incomp && ($0 == "MaxFPS=30" || $0 == "RefreshRate=30")) next
         print }
     ' "$kwinrc" > "$rtmp" 2>/dev/null; then
       cmp -s "$rtmp" "$kwinrc" 2>/dev/null \
@@ -282,6 +294,22 @@ glass_vm_effects_off() {
     rm -f "$tmp"; return 0
   fi
   printf 'vm\n' > "$marker" 2>/dev/null || true
+  # Gen740 composite budget: AnimationDurationFactor=0
+  # kills remaining KWin-internal animation timing on
+  # every VM driver (shell QML motion is the grammar
+  # there; Dock magnification is shell-side and kept).
+  # No-3D only (bochs/simpledrm/qxl/vbox/cirrus +
+  # forced software): cap composite rate at 30 fps --
+  # llvmpipe chasing 60 fps on 2 vCPUs saturates both
+  # threads and the software cursor (no cursor plane
+  # on bochs) starves behind full-stack blends.
+  # vmwgfx/virtio keep their refresh rate.
+  glass_kwinrc_set KDE AnimationDurationFactor 0
+  if [[ "$no3d" == "1" ]]; then
+    glass_kwinrc_set Compositing MaxFPS 30
+    glass_kwinrc_set Compositing RefreshRate 30
+    echo "glass-session: VM/no-3D: KWin animation factor 0, composite capped 30fps"
+  fi
 }
 # Upstream-ABI guard (Pratik Dec 26 2026: after a Linux/
 # driver/KWin update "Vision OS is crashing like it's not

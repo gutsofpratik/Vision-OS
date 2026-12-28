@@ -664,7 +664,19 @@ Window {
         win.contentItem.y = 0
     }
     function _exitWith(action) {
-        if (!win.animateTransitions || Theme.reduceMotion) {
+        // Gen740 app sweep: 20/22 apps desktop-only in
+        // 22 s. Entrance fades from opacity 0 + scale
+        // 0.96 + y 10 over 200 ms; on the software
+        // backend every frame is a full-window raster +
+        // resample, and under KWin/shell load a frame
+        // takes seconds -- the window sits invisible
+        // mid-entrance for minutes. Software graphics
+        // (_hwGraphics false: same gate as the corner
+        // clip / GlassSlab) gets instant transitions:
+        // first frame is the settled window. GL
+        // (incl. vmwgfx/llvmpipe) keeps full motion.
+        if (!win.animateTransitions || Theme.reduceMotion
+                || !win._hwGraphics) {
             if (action === "minimise") win.showMinimized()
             else { win._closeApproved = true; win.close() }
             return
@@ -696,6 +708,7 @@ Window {
         }
         if (win._closeApproved) { win._closeApproved = false; return }
         if (!win.animateTransitions || Theme.reduceMotion
+                || !win._hwGraphics
                 || !win.visible
                 || win.visibility === Window.Minimized) return
         // Animate first, then really close (the exit animation sets approved).
@@ -734,7 +747,8 @@ Window {
             win._hwGraphics = true
         }
         win.contentItem.transformOrigin = Item.Center
-        if (win.animateTransitions && !Theme.reduceMotion && win.visible)
+        if (win.animateTransitions && !Theme.reduceMotion
+                && win._hwGraphics && win.visible)
             win._startEntrance()
     }
     property int _prevVisibility: Window.Hidden
@@ -747,6 +761,7 @@ Window {
         if (was === Window.Minimized
                 && win.visibility !== Window.Minimized
                 && win.animateTransitions && !Theme.reduceMotion
+                && win._hwGraphics
                 && !win._exitRunning) {
             win._resetContentTransform()
             win._startEntrance()
@@ -759,7 +774,8 @@ Window {
         if (win.visible && win.contentItem.opacity < 1
                 && !win._exitRunning) {
             win._resetContentTransform()
-            if (win.animateTransitions && !Theme.reduceMotion)
+            if (win.animateTransitions && !Theme.reduceMotion
+                    && win._hwGraphics)
                 win._startEntrance()
         }
     }

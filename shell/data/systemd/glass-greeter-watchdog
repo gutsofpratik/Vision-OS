@@ -57,7 +57,8 @@ set -u
 if [ "${GLASS_WD_TEST_HARNESS:-}" != "1" ]; then
     unset GLASS_WD_STATE GLASS_WD_CONF GLASS_WD_TTY \
         GLASS_WD_LOG GLASS_WD_NOW GLASS_WD_SDDM_AGE_SEC \
-        GLASS_WD_HEARTBEAT GLASS_WD_SESSIONS_DIR
+        GLASS_WD_HEARTBEAT GLASS_WD_SESSIONS_DIR \
+        GLASS_WD_PROC_DIR GLASS_WD_PASSWD
 fi
 wd_tmp_path() {
     case "$1" in
@@ -77,9 +78,65 @@ wd_tmp_path "$tty" || tty=/dev/tty1
 logfile=${GLASS_WD_LOG:-/var/log/glass-greeter-watchdog.log}
 wd_tmp_path "$logfile" || \
     logfile=/var/log/glass-greeter-watchdog.log
-now=${GLASS_WD_NOW:-$(date +%s)}
-case "$now" in ''|*[!0-9]*) now=$(date +%s) ;; esac
-mkdir -p "$state" 2>/dev/null || exit 0
+# Gen740 gate FAIL: tick still 1.0-1.5 CPU-s logged-in /
+# 1.6-3.1 at the greeter AFTER the file-proof change --
+# because file proof still SPAWNED: date + mkdir every
+# tick, pgrep x4 at the greeter, rm on the user-session
+# path, cat for stage files, systemctl for sddm age.
+# Under TCG each dynamic-binary exec (ld.so + libc) is
+# a large fraction of a CPU-second; 2-6 spawns/tick at
+# 5 s cadence is the measured burn, not D-Bus. Hot path
+# is now shell BUILTINS ONLY: epoch from /proc/stat
+# btime + /proc/uptime, process proof from /proc/*/comm
+# + status, state files via read, mkdir/rm only when
+# the filesystem actually needs them. Spawns remain
+# only on stage actions (rare) and the D-Bus fallback
+# (sessions dir absent: non-systemd rigs / harness).
+wd_proc=${GLASS_WD_PROC_DIR:-/proc}
+if [ -n "${GLASS_WD_PROC_DIR:-}" ]; then
+    wd_tmp_path "$wd_proc" || wd_proc=/proc
+fi
+wd_passwd=${GLASS_WD_PASSWD:-/etc/passwd}
+if [ -n "${GLASS_WD_PASSWD:-}" ]; then
+    wd_tmp_path "$wd_passwd" || wd_passwd=/etc/passwd
+fi
+wd_uptime=0
+read -r wd_uptime _wd_rest < "$wd_proc/uptime" 2>/dev/null \
+    || wd_uptime=0
+wd_uptime=${wd_uptime%%.*}
+case "$wd_uptime" in ''|*[!0-9]*) wd_uptime=0 ;; esac
+now=${GLASS_WD_NOW:-}
+case "$now" in ''|*[!0-9]*)
+    now=0
+    while read -r _k _v _rest; do
+        if [ "$_k" = "btime" ]; then now=$((_v + wd_uptime)); break; fi
+    done < "$wd_proc/stat" 2>/dev/null
+    [ "$now" -gt 0 ] 2>/dev/null || now=$(date +%s)
+    ;;
+esac
+[ -d "$state" ] || mkdir -p "$state" 2>/dev/null || exit 0
+# Marker clear without a spawn in the common case
+# (markers already gone): rm only if one exists.
+wd_clear_markers() {
+    if [ -e "$state/misses" ] || [ -e "$state/stage" ] \
+        || [ -e "$state/stage-at" ] \
+        || [ -e "$state/healthy-since" ]; then
+        rm -f "$state/misses" "$state/stage" \
+              "$state/stage-at" "$state/healthy-since"
+    fi
+}
+wd_read_int() { # file default -> stdout via $wd_int
+    wd_int=$2
+    if [ -f "$1" ]; then
+        # read returns nonzero on EOF without newline
+        # even though it set the variable -- never let
+        # that clobber a valid value with the default.
+        wd_int=
+        read -r wd_int < "$1" 2>/dev/null || true
+        [ -n "$wd_int" ] || wd_int=$2
+    fi
+    case "$wd_int" in ''|*[!0-9-]*) wd_int=$2 ;; esac
+}
 
 # Gen736 mouse/input P0: this timer fires every 5 s for
 # the whole session, and the stand-down proof below is
@@ -154,13 +211,87 @@ fi
 # stage itself stops sddm on purpose; stage>=3 below
 # stands down so getty keeps the screen. Activating is
 # not dead: never restart sddm mid-start.
+# /proc scan (builtins only): sddm daemon pid/start-tick,
+# greeter + kwin comm under the sddm uid, any sddm-uid
+# process. comm is truncated to 15 chars by the kernel;
+# sddm/sddm-greeter/kwin_wayland all fit. sddm uid from
+# /etc/passwd read with builtins (no getent spawn).
+wd_sddm_pid=; wd_sddm_start=0
+wd_greeter_proc=0; wd_kwin_proc=0; wd_sddm_user_proc=0
+wd_scan_procs() {
+    _sddm_uid=
+    while IFS=: read -r _n _x _u _rest; do
+        if [ "$_n" = "sddm" ]; then _sddm_uid=$_u; break; fi
+    done < "$wd_passwd" 2>/dev/null
+    for _pd in "$wd_proc"/[0-9]*; do
+        [ -d "$_pd" ] || continue
+        _comm=
+        read -r _comm < "$_pd/comm" 2>/dev/null || continue
+        case "$_comm" in
+            sddm)
+                wd_sddm_pid=${_pd##*/}
+                # stat field 22 (starttime, ticks since
+                # boot); comm in parens may hold spaces,
+                # so split after the LAST ") " -- the
+                # remainder starts at field 3, starttime
+                # is its 20th word. USER_HZ=100 (x86_64).
+                _stat=
+                read -r _stat < "$_pd/stat" 2>/dev/null || _stat=
+                _rest=${_stat##*) }
+                # shellcheck disable=SC2086
+                set -- $_rest
+                if [ $# -ge 20 ]; then
+                    shift 19; wd_sddm_start=$1
+                fi
+                case "$wd_sddm_start" in
+                    ''|*[!0-9]*) wd_sddm_start=0 ;;
+                esac
+                ;;
+            sddm-greeter|kwin_wayland)
+                if [ -n "$_sddm_uid" ]; then
+                    _uid=
+                    while read -r _k _v _rest; do
+                        if [ "$_k" = "Uid:" ]; then
+                            _uid=$_v; break
+                        fi
+                    done < "$_pd/status" 2>/dev/null
+                    [ "$_uid" = "$_sddm_uid" ] || continue
+                fi
+                if [ "$_comm" = "sddm-greeter" ]; then
+                    wd_greeter_proc=1
+                else
+                    wd_kwin_proc=1
+                fi
+                wd_sddm_user_proc=1
+                ;;
+            *)
+                if [ -n "$_sddm_uid" ] \
+                    && [ "$wd_sddm_user_proc" -eq 0 ]; then
+                    while read -r _k _v _rest; do
+                        if [ "$_k" = "Uid:" ]; then
+                            [ "$_v" = "$_sddm_uid" ] \
+                                && wd_sddm_user_proc=1
+                            break
+                        fi
+                    done < "$_pd/status" 2>/dev/null
+                fi
+                ;;
+        esac
+    done
+}
 sddm_active=0
 if [ -d "$wd_sessions_dir" ]; then
-    # Daemon process proof, no D-Bus. A starting sddm has
-    # its daemon up before the greeter spawns; the spawn
-    # floors below (45/180 s) own the starting window, so
-    # no activating-state query is needed here.
-    pgrep -x sddm >/dev/null 2>&1 && sddm_active=1
+    # Daemon process proof, no D-Bus, no spawn: scan
+    # /proc comm files with builtins (gen740: pgrep was
+    # one of 4 execs per greeter tick). A starting sddm
+    # has its daemon up before the greeter spawns; the
+    # spawn floors below (45/180 s) own the starting
+    # window, so no activating-state query is needed.
+    # One scan also collects greeter/kwin/sddm-user proof
+    # and the sddm start tick for the age floor, so the
+    # greeter probe below never rescans or spawns.
+    wd_scan_procs
+    [ -n "$wd_sddm_pid" ] && sddm_active=1
 else
     systemctl is-active --quiet sddm.service 2>/dev/null \
         && sddm_active=1
@@ -223,8 +354,7 @@ if [ -d "$wd_sessions_dir" ]; then
                            *) continue ;;
                        esac ;;
                 esac
-                rm -f "$state/misses" "$state/stage" \
-                      "$state/stage-at" "$state/healthy-since"
+                wd_clear_markers
                 exit 0 ;;
         esac
     done
@@ -259,8 +389,7 @@ else
         case "$props" in
             *"Type=tty"*) exit 0 ;;
             *"Class=user"*|*"Type=wayland"*|*"Type=x11"*)
-                rm -f "$state/misses" "$state/stage" "$state/stage-at" \
-                      "$state/healthy-since"
+                wd_clear_markers
                 # Boot-blank P0 Dec 26: do NOT stop our timer.
                 # The old stop meant logout / session death /
                 # sddm death after login had no watchdog until
@@ -287,7 +416,13 @@ fi
 # the dead-process shapes and the shell present-watch
 # bounds the session shape.)
 greeter_proc=0; kwin_proc=0; sddm_user_proc=0
-if [ "$sddm_active" -eq 1 ]; then
+if [ "$sddm_active" -eq 1 ] && [ -d "$wd_sessions_dir" ]; then
+    # File-proof path: the /proc scan above already
+    # collected all three proofs with zero spawns.
+    greeter_proc=$wd_greeter_proc
+    kwin_proc=$wd_kwin_proc
+    sddm_user_proc=$wd_sddm_user_proc
+elif [ "$sddm_active" -eq 1 ]; then
     pgrep -u sddm -f 'sddm-greeter' >/dev/null 2>&1 \
         && greeter_proc=1
     pgrep -u sddm -f 'kwin_wayland' >/dev/null 2>&1 \
@@ -308,19 +443,16 @@ fi
 if [ "$sddm_active" -eq 1 ] \
     && [ "$greeter_proc" -eq 1 ] \
     && [ "$kwin_proc" -eq 1 ]; then
-    healthy_since=0
-    [ -f "$state/healthy-since" ] && \
-        healthy_since=$(cat "$state/healthy-since" 2>/dev/null || echo 0)
-    case "$healthy_since" in ''|*[!0-9]*) healthy_since=0 ;; esac
+    wd_read_int "$state/healthy-since" 0
+    healthy_since=$wd_int
     if [ "$healthy_since" -eq 0 ]; then
         printf '%s\n' "$now" > "$state/healthy-since"
     elif [ $((now - healthy_since)) -ge 120 ]; then
-        rm -f "$state/misses" "$state/stage" "$state/stage-at" \
-              "$state/healthy-since"
+        wd_clear_markers
     fi
     exit 0
 fi
-rm -f "$state/healthy-since"
+[ -e "$state/healthy-since" ] && rm -f "$state/healthy-since"
 
 # How long has sddm been active? With spawn proof the
 # greeter is coming up, just slowly: never act before
@@ -337,10 +469,18 @@ if [ "$sddm_active" -eq 0 ] && [ -z "$age" ]; then
     # above keep this off a still-starting boot.
     age=999
 fi
+if [ -z "$age" ] && [ "$wd_sddm_start" -gt 0 ]; then
+    # File-proof age: sddm start tick / USER_HZ vs
+    # uptime, builtins only (gen740: systemctl show was
+    # a D-Bus spawn on every greeter tick that reached
+    # the floor check).
+    age=$((wd_uptime - wd_sddm_start / 100))
+    [ "$age" -lt 0 ] && age=0
+fi
 if [ -z "$age" ]; then
     mono=$(systemctl show sddm.service \
         -p ActiveEnterTimestampMonotonic --value 2>/dev/null)
-    up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+    up=$wd_uptime
     case "$mono" in ''|*[!0-9]*) mono=0 ;; esac
     case "$up" in ''|*[!0-9]*) up=0 ;; esac
     if [ "$mono" -gt 0 ]; then
@@ -363,11 +503,9 @@ fi
 # window), 60s daemon-only. Worst case tty offer is
 # ~9 min with proof, ~3 min without -- bounded, and
 # never at the cost of killing a live greeter.
-stage=0
-[ -f "$state/stage" ] && stage=$(cat "$state/stage" 2>/dev/null || echo 0)
+wd_read_int "$state/stage" 0; stage=$wd_int
 case "$stage" in ''|*[!0-9]*) stage=0 ;; esac
-stage_at=0
-[ -f "$state/stage-at" ] && stage_at=$(cat "$state/stage-at" 2>/dev/null || echo 0)
+wd_read_int "$state/stage-at" 0; stage_at=$wd_int
 case "$stage_at" in ''|*[!0-9]*) stage_at=0 ;; esac
 stage_gap=60
 [ "$spawn_proof" -eq 1 ] && stage_gap=180

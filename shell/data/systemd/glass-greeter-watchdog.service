@@ -5,3 +5,10 @@ After=sddm.service
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/glassos/glass-greeter-watchdog
+# Gen740: the tick must never compete with KWin's
+# cursor/input thread or the shell GUI thread on a
+# 2-vCPU software-render VM. Hot path is builtins-only
+# now; deprioritise what remains (stage actions are
+# rare and latency-tolerant at 5 s cadence).
+Nice=10
+CPUWeight=10

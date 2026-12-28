@@ -7,6 +7,7 @@
 #include <QQuickItem> // contentItem()->update() in requestFrame (gen734 paint root)
 #include <QRegion>
 #include <QRectF>
+#include <QSurfaceFormat>
 #ifdef GLASS_HAVE_LAYER_SHELL
 #include <LayerShellQt/Window>
 #endif
@@ -133,6 +134,36 @@ void SurfaceHost::configureWindow(QQuickWindow* w) {
                << w->width() << "x" << w->height()
                << "layerShell=" << (ls != nullptr);
     if (!ls) return;
+    // KWin composite root (gen740 gate FAIL: desktop
+    // cursor frozen, storm black, ageMs 155 s): every
+    // shell surface carried an alpha format, so Qt
+    // Wayland set NO opaque region on any of them
+    // (QWaylandWindow::isOpaque == requestedFormat
+    // alphaBufferSize <= 0; setMask(empty)+opaque sets
+    // the full-geometry opaque region -- verified in
+    // the Qt 6.4 client disassembly). KWin on
+    // bochs/llvmpipe therefore alpha-blended the whole
+    // stack (wallpaper 1.02 Mpx + menubar + Dock band +
+    // app + panel = ~1.86 Mpx at 1280x800) on every
+    // repaint, with no occlusion culling, and the
+    // software cursor (bochs has no cursor plane)
+    // queued behind those composites. Wallpaper and
+    // Welcome paint opaque colours and never fade the
+    // window itself, so they take an alpha-0 format:
+    // XRGB buffer, full opaque region, KWin culls
+    // everything beneath and blends nothing for the
+    // largest surface on screen. Lock keeps alpha
+    // (window-opacity fade over the desktop); glass
+    // surfaces keep alpha (Clear material by design).
+    if (name == QLatin1String("wallpaper")
+            || name == QLatin1String("welcome")) {
+        QSurfaceFormat fmt = w->format();
+        if (fmt.alphaBufferSize() > 0) {
+            fmt.setAlphaBufferSize(0);
+            w->setFormat(fmt);
+            w->setMask(QRegion());
+        }
+    }
     ls->setScope(QStringLiteral("glass-") + name);
     if (name == QLatin1String("wallpaper")) {
         ls->setLayer(LS::LayerBackground);

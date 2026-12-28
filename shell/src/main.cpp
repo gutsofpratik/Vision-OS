@@ -704,9 +704,28 @@ Window {
             // under an overlay is harmless (no remap, no
             // reconfigure, no exit under an overlay).
             auto issueProof = [&]() {
+                // Gen740 composite root: proof used to
+                // damage ALL core surfaces, forcing a
+                // full-screen wallpaper software repaint
+                // (1.02 Mpx raster + shm upload + KWin
+                // llvmpipe blend) to prove frame delivery
+                // -- the proof itself was a storm-black
+                // generator, and identical ageMs across
+                // wallpaper/menubar/dock in every gate
+                // sample is its fingerprint. One surface
+                // swapping proves the GUI->KWin commit
+                // path; damage only the menu bar (1280x28
+                // = 0.036 Mpx, 32x less than all-core).
+                // remapCore (budgeted escalation) still
+                // damages every core surface. Wallpaper
+                // ageMs going stale on a static desktop
+                // is CORRECT now, not a stall signal.
                 for (CoreSurface* cs : *coreSurfaces) {
                     if (!cs->w->isVisible()) continue;
                     cs->proofMs = now;
+                    if (QLatin1String(cs->name)
+                            != QLatin1String("menubar"))
+                        continue;
                     if (cs->w->contentItem())
                         cs->w->contentItem()->update();
                     cs->w->update();

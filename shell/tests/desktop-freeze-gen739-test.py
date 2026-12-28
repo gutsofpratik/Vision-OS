@@ -22,8 +22,8 @@ def check(name, cond):
 wd = (ROOT / "shell/data/systemd/glass-greeter-watchdog").read_text()
 check("watchdog reads logind session files",
       "/run/systemd/sessions" in wd and 'TYPE)' in wd)
-check("watchdog hot path pgrep sddm daemon",
-      "pgrep -x sddm" in wd)
+check("watchdog hot path proc-scan sddm daemon (gen740 zero-spawn)",
+      "wd_scan_procs" in wd)
 check("watchdog D-Bus only fallback",
       'if [ -d "$wd_sessions_dir" ]' in wd)
 
