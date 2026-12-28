@@ -41,7 +41,12 @@ Window {
     // Loader-created panel windows never presented in VM
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
-    visible: open
+    // Gen745 paint-arch: Main.qml incubates panels after
+    // the first core frame and flips surfaceReady only
+    // after SurfaceHost.configure() -- visible:open must
+    // never map an unconfigured layer surface.
+    property bool surfaceReady: false
+    visible: open && surfaceReady
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: Math.min(356, Screen.width)
     // Cap by screen (Search/Menu grammar): every shortcut

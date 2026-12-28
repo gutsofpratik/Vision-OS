@@ -15,7 +15,13 @@ Window {
     // Loader-created panel windows never presented in VM
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
-    visible: open; color: "transparent"
+    // Gen745 paint-arch: Main.qml incubates panels after
+    // the first core frame and flips surfaceReady only
+    // after SurfaceHost.configure() -- visible:open must
+    // never map an unconfigured layer surface.
+    property bool surfaceReady: false
+    visible: open && surfaceReady
+    color: "transparent"
     // batch872 (Testing batch869 F1,F2,F4-F10; F3 AutoText
     // is Security batch871 READY -- no new Text sink here,
     // its checked sink strings stay verbatim so the two

@@ -42,7 +42,13 @@ Window {
     // Loader-created panel windows never presented in VM
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
-    visible: open; color: "transparent"
+    // Gen745 paint-arch: Main.qml incubates panels after
+    // the first core frame and flips surfaceReady only
+    // after SurfaceHost.configure() -- visible:open must
+    // never map an unconfigured layer surface.
+    property bool surfaceReady: false
+    visible: open && surfaceReady
+    color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
     width: Math.min(win.view === "add" ? 640 : 339, win.screen ? Math.max(280, win.screen.width - 24) : 640) // batch892 F9 clamp
@@ -187,7 +193,7 @@ Window {
         win.status = ""
         if (win.view === "wifi") System.scanWifi()
         else if (win.view === "bluetooth") System.scanBluetooth()
-        win.nightShiftOn = System.nightShiftEnabled()
+        if (win.open) openDataTimer.restart()
         win.announce(win.view === "main" ? "Control Centre"
             : win.view === "add" ? "Add Controls"
             : win.view === "edit" ? "Edit Controls"
@@ -208,8 +214,18 @@ Window {
         volSlider.cancelInteraction()
         detailSlider.cancelInteraction()
         win.lastView = win.view }
-    onOpenChanged: { win.nightShiftOn = System.nightShiftEnabled()
-                      }
+    // First-frame-first (gen745): nightShiftEnabled()
+    // re-parses kwinrc and loadPrefs() re-reads the pref
+    // store; both ran synchronously on the open/visible
+    // path before CC's first frame could commit. Coalesce
+    // them 34 ms past first paint (Launcher pattern);
+    // last-known tiles paint instantly.
+    Timer { id: openDataTimer; interval: 34
+            onTriggered: if (win.open) {
+                win.nightShiftOn
+                    = System.nightShiftEnabled()
+                win.loadPrefs() } }
+    onOpenChanged: { if (win.open) openDataTimer.restart() }
     // Menu-bar Wi-Fi icon lands here on the Wi-Fi detail
     // (ShellState.pendingCcView): consume on open, and
     // immediately when already open.
@@ -3048,7 +3064,7 @@ Window {
         // bar -- without this, typing/Escape went to the app
         // behind until the panel itself was clicked.
         win.requestActivate()
-            win.status = ""; win.loadPrefs()
+            win.status = ""; openDataTimer.restart()
             Qt.callLater(win.focusForView) // batch892 F1
             // Probes after first paint (Lane F Dec 22):
             // System.refresh() spawns nmcli/bluetoothctl/wpctl;

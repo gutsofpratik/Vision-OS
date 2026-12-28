@@ -14,8 +14,8 @@ check("F1 watchdog retries+reconfigures (gen735)", "_panelWatchdogLogged" in m a
 check("F1 hide clears state", "else if (!root._panelRemapping[id])" in m)
 check("F2 debounce+dialog/welcome grace", "outsideCloseTimer" in m and m.count("ShellState.systemDialogAction === \"\"")>=1 and "_panelRemapMs" in m and "welcomeLoader.item.entered" in m)
 check("F3 try/finally sync", "try {" in m and "} catch (e) {" in m and "} finally {" in m)
-check("F4 search verify-hide", "searchVerifyTimer" in m and "searchPanel.closing = false" in m)
-check("F5 emoji live apply", "applyPendingSearchText" in s and "searchPanel.applyPendingSearchText()" in m and "pendingSearchClearTimer" in m)
+check("F4 search verify-hide", "searchVerifyTimer" in m and "sp.closing = false" in m and 'root.panels["search"]' in m)  # gen745 deferred panel
+check("F5 emoji live apply", "applyPendingSearchText" in s and ".applyPendingSearchText()" in m and 'root.panels["search"]' in m and "pendingSearchClearTimer" in m)  # gen745 deferred panel
 check("F6 lock all outputs", "for (QScreen* screen : screens)" in c and "QGuiApplication::screens()" in c and "m_lockPresented.contains(screen->name())" in c and "!m_lockPresented.isEmpty()" not in c)
 check("F6 wall time", "lockedSinceMs" in m and "lockedSecs" not in m)
 check("F7 welcome recheck+error", "Loader.Error" in m and "welcome hello load failed" in m)

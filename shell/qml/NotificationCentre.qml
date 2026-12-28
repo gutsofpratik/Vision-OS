@@ -18,7 +18,12 @@ Window {
     // Loader-created panel windows never presented in VM
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
-    visible: open
+    // Gen745 paint-arch: Main.qml incubates panels after
+    // the first core frame and flips surfaceReady only
+    // after SurfaceHost.configure() -- visible:open must
+    // never map an unconfigured layer surface.
+    property bool surfaceReady: false
+    visible: open && surfaceReady
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: Math.min(372, Math.max(260, Screen.width - 24)) // batch867 F6 narrow
     // Cap by screen (Accessibility/Search grammar): fixed
@@ -157,11 +162,15 @@ Window {
                       if (win.open) win.queueRebuild()
                       else win.groupsDirty = true } }
 
-    onOpenChanged: if (win.open) {
-                       if (win.groupsDirty) {
-                           win.groupsDirty = false; win.rebuild() }
-                        }
-                   else {  }
+    // First-frame-first (gen745): group rebuild recreates
+    // every card delegate; defer past the plate's first
+    // frame instead of blocking it synchronously on open.
+    Timer { id: openDataTimer; interval: 34
+            onTriggered: if (win.open) {
+                if (win.groupsDirty) {
+                    win.groupsDirty = false; win.rebuild() }
+                win.refreshCards(); win.refreshWeather() } }
+    onOpenChanged: if (win.open) openDataTimer.restart()
     Component.onCompleted: win.rebuild()
     // Shared mini widget card (WidgetsPanel card grammar at
     // NC scale): the four merged cards below were four inline
@@ -662,7 +671,7 @@ Window {
         win.focusRestoreId = -1; win.focusRestoreGroup = ""
         win.focusRestorePending = false
         win.primed = false; primeTimer.restart()
-        win.refreshCards(); win.refreshWeather()
+        openDataTimer.restart()
         // onOpenChanged already rebuilt if items changed while
         // closed; rebuilding again here recreated every card.
         dateLine.tick()

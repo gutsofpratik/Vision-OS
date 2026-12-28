@@ -32,7 +32,13 @@ Window {
     // closing keeps the surface mapped through the reverse
     // fade/scale (closeTimer hides it); visible:open alone
     // cut dismissal in one frame wherever the binding held.
-    visible: open || closing; color: "transparent"
+    // Gen745 paint-arch: Main.qml incubates panels after
+    // the first core frame and flips surfaceReady only
+    // after SurfaceHost.configure() -- visible:open must
+    // never map an unconfigured layer surface.
+    property bool surfaceReady: false
+    visible: (open || closing) && surfaceReady
+    color: "transparent"
     // batch897 F3: clamp to narrow displays.
     flags: Qt.FramelessWindowHint
     width: Math.min(512, Screen.width - 16)
@@ -2366,6 +2372,17 @@ Window {
     Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible && !win.closing)
                           win.prepareOpen()
+    // First-frame-first (gen745, Launcher gen664 pattern):
+    // Apps.entries() + rebuild() ran synchronously in
+    // onVisibleChanged, before the capsule's first frame
+    // could commit -- on a software VM that GUI-thread work
+    // is exactly the unpainted-Spotlight window. Light
+    // state paints first; entries/results land 34 ms on.
+    Timer { id: prepareTimer; interval: 34
+            onTriggered: if (win.open) {
+                win.appEntries = win.qaEntries()
+                    || Apps.entries()
+                win.rebuild() } }
     // F5 (batch994): fn-key emoji handoff while Spotlight is
     // already open applies live instead of going stale.
     function applyPendingSearchText() {
@@ -2393,7 +2410,7 @@ Window {
         win.morph = win.introOpen ? 1 : 0
         if (!win.introOpen) morphAnim.restart()
         win.primed = false; primeTimer.restart()
-        win.appEntries = win.qaEntries() || Apps.entries()
+        prepareTimer.restart()
         win.status = ""
         field.clear()
         // Pending handoff text (emoji/look-up) applies after
@@ -2402,7 +2419,8 @@ Window {
         if (ShellState.pendingSearchText.length > 0) {
             field.text = ShellState.pendingSearchText
             ShellState.pendingSearchText = "" }
-        win.rebuild()
+        // Results rebuild deferred with entries (above);
+        // field text changes rebuild immediately as before.
         // Batch107: the clear above is a reopen, not a
         // collapse -- the liquid morph owns width on open.
         win.collapsing = false

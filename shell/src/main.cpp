@@ -31,6 +31,7 @@
 #include "paneldata.h"
 #include "compatguard.h"
 #include <QQmlComponent>
+#include <QQmlIncubator>
 #include <QQmlContext>
 #include <QProcess>
 #include "lockstate.h"
@@ -202,6 +203,37 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-shell"));
     QQmlApplicationEngine engine;
+    // Gen745 paint-arch: panels incubate asynchronously
+    // after the first core frame (Main.qml ensurePanel).
+    // QQmlIncubator::Asynchronous only progresses when an
+    // incubation controller ticks it; the engine installs
+    // none by default and a non-exposed core surface may
+    // never drive one, which would strand panels
+    // uncreated. Drive it from a GUI timer with a bounded
+    // slice per tick: construction yields to frame commit
+    // + input between slices instead of blocking first
+    // paint. Timer runs only while objects incubate.
+    struct ShellIncubationController
+            : QQmlIncubationController {
+        QTimer timer;
+        ShellIncubationController() {
+            timer.setInterval(16);
+            QObject::connect(&timer, &QTimer::timeout,
+                [this] {
+                    if (incubatingObjectCount() > 0)
+                        incubateFor(6);
+                    else
+                        timer.stop();
+                });
+        }
+        void incubatingObjectCountChanged(int count)
+                override {
+            if (count > 0 && !timer.isActive())
+                timer.start();
+        }
+    };
+    ShellIncubationController incubationController;
+    engine.setIncubationController(&incubationController);
     engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
 
     // loadFromModule cannot see the qrc-embedded module (not installed
@@ -324,14 +356,17 @@ Window {
                     || n == QLatin1String("controlcentre")
                     || n == QLatin1String("notifications")
                     || n == QLatin1String("widgets")
-                    || n == QLatin1String("accessibility"))
+                    || n == QLatin1String("accessibility")) {
                     // Gen741 Esc/dismiss: panels are
                     // Exclusive while open (surfaces.h);
                     // flip keyboard interactivity on the
                     // panel's own open state, same watcher
                     // as menubar/dock menus.
+                    w->setProperty(
+                        "_glassKeyboardWatched", true);
                     SurfaceHost::watchMenuKeyboard(
                         w, SIGNAL(openChanged()), "open");
+                }
                 if (n == QLatin1String("wallpaper") || n == QLatin1String("menubar")
                     || n == QLatin1String("dock"))
                     w->show();
@@ -652,6 +687,19 @@ Window {
         [&, monoMsNow, remapCore, overlayOpenNow,
          overlayNameNow] {
             if (coreSurfaces->empty()) return;
+            // Gen745 paint-arch: panels incubate after
+            // startup, so the startup shellWindows list
+            // never contains them. Refresh from the root's
+            // current children each tick (2 s) so overlay
+            // window-truth covers deferred panels too;
+            // ShellState.openPanel remains primary truth.
+            shellWindows.clear();
+            for (QObject* root : engine.rootObjects())
+                for (QObject* child : root->children())
+                    if (auto* w
+                            = qobject_cast<QQuickWindow*>(
+                                child))
+                        shellWindows.push_back(w);
             const qint64 now = monoMsNow();
             const QString marker = GlassLock::markerPath();
             const bool locked = !marker.isEmpty()

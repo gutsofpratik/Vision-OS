@@ -86,8 +86,12 @@ check("requestFrame invokable",
 # 3. Pre-warm behind first core frame.
 check("shellPresented gate", "shellPresented" in theme
       and "pick < 0 && shellPresented" in theme)
+# Gen745 paint-arch: one corePresented() helper (sets
+# shellPresented + starts panel incubation queue), called
+# from all three core frameSwapped handlers.
 check("core frame releases pre-warm",
-      main_qml.count("Theme.shellPresented = true") == 3)
+      main_qml.count("root.corePresented()") == 3
+      and "Theme.shellPresented = true" in main_qml)
 
 # 4. Session-level VM backend for apps.
 check("session software backend on VM",

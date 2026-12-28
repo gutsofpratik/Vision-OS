@@ -13,13 +13,29 @@
 #include <LayerShellQt/Window>
 #endif
 void SurfaceHost::configure(QObject* window) {
-    // Persistent panels are configured by main.cpp at
-    // startup (root children, like Dock/MenuBar) before
-    // any show(); visible:open maps them on click. No
-    // Loader, no entered gate (Dec 23: Loader-created
-    // panel windows never presented in the VM).
-    if (auto* w = qobject_cast<QQuickWindow*>(window))
-        configureWindow(w);
+    // Gen745 paint-arch: panels incubate asynchronously
+    // after the first core frame (Main.qml ensurePanel),
+    // so they are created after main.cpp's startup pass.
+    // This is the same configureWindow() that pass runs,
+    // plus the gen741 panel keyboard watch that pass
+    // installed -- both before Main.qml flips
+    // surfaceReady and visible:open can map the surface.
+    // Welcome (Loader) takes the same path; it is not a
+    // panel, so no keyboard watch is installed for it.
+    auto* w = qobject_cast<QQuickWindow*>(window);
+    if (!w) return;
+    configureWindow(w);
+    const QString n = w->objectName();
+    if ((n == QLatin1String("search")
+            || n == QLatin1String("launcher")
+            || n == QLatin1String("controlcentre")
+            || n == QLatin1String("notifications")
+            || n == QLatin1String("widgets")
+            || n == QLatin1String("accessibility"))
+        && !w->property("_glassKeyboardWatched").toBool()) {
+        w->setProperty("_glassKeyboardWatched", true);
+        watchMenuKeyboard(w, SIGNAL(openChanged()), "open");
+    }
 }
 // Apply the surfaces.h keyboard policy to one window. Called at
 // configure time (menu closed) and again whenever the menu bar /

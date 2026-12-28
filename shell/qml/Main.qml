@@ -20,34 +20,138 @@ Item {
     // (Theme scheduler): pre-warm composites must never
     // compete with the desktop's first paint (gen734
     // desktop black >2 min, full paint ~4 min in QEMU).
+    function corePresented() {
+        if (Theme.shellPresented) return
+        Theme.shellPresented = true
+        _panelQueueTimer.restart()
+    }
     Connections { target: wallpaper
-        function onFrameSwapped() {
-            Theme.shellPresented = true } }
+        function onFrameSwapped() { root.corePresented() } }
     Connections { target: menuBar
-        function onFrameSwapped() {
-            Theme.shellPresented = true } }
+        function onFrameSwapped() { root.corePresented() } }
     Connections { target: dock
-        function onFrameSwapped() {
-            Theme.shellPresented = true } }
-    // Panels (Dec 23 panel fix, Pratik licence simplify):
-    // PERSISTENT surfaces instantiated directly here, exactly
-    // like MenuBar/Dock/Wallpaper which map reliably.
-    // Loader-created panel windows (pre-rebuild async loaders
-    // AND the Dec 22 PanelHost sync Loader) never presented
-    // in the VM: click toggled ShellState + menu highlight
-    // persisted, panel stayed logically open minutes, no
-    // surface ever mapped (gen648 + gen659.1). So no Loader
-    // in the panel path at all. main.cpp configures every
-    // root child window (layer/anchors/keyboard) before
-    // show(); panels start visible:false via open=false and
-    // map on the click that flips ShellState. Content data
-    // still loads onVisibleChanged, never at idle.
-    SearchOverlay { id: searchPanel }
-    Launcher { id: launcherPanel }
-    ControlCentre { id: controlCentrePanel }
-    NotificationCentre { id: notificationsPanel }
-    WidgetsPanel { id: widgetsPanel }
-    AccessibilityPanel { id: accessibilityPanel }
+        function onFrameSwapped() { root.corePresented() } }
+    // Panels: DEFERRED asynchronous construction (gen745
+    // paint-arch root). All six panels used to instantiate
+    // synchronously inside engine.load() -- ~10,300 lines /
+    // ~560 objects of Search+Launcher+CC+Notifications+
+    // Widgets+Accessibility built on the GUI thread before
+    // main.cpp could show() the core or enter app.exec(),
+    // so the desktop's first frame queued behind panel
+    // construction nobody had opened (gen745: ~110 s black
+    // after login, cursor frozen, CC/Spotlight unpainted).
+    // Panels now incubate one at a time, asynchronously
+    // (creation sliced across event-loop turns, frames and
+    // input drain between slices), starting only after the
+    // first core frame presented; an open request for a
+    // not-yet-ready panel jumps the queue and shows on
+    // ready. This is NOT the Dec 22/23 Loader path that
+    // never presented (gen648/gen659.1): no Loader, the
+    // window is parented to root exactly like the old
+    // persistent declaration, SurfaceHost.configure()
+    // applies layer/anchors/keyboard before surfaceReady
+    // lets visible:open map it, and the imperative
+    // show()/requestActivate() sync below is unchanged.
+    Component { id: searchComp; SearchOverlay {} }
+    Component { id: launcherComp; Launcher {} }
+    Component { id: controlCentreComp; ControlCentre {} }
+    Component { id: notificationsComp; NotificationCentre {} }
+    Component { id: widgetsComp; WidgetsPanel {} }
+    Component { id: accessibilityComp; AccessibilityPanel {} }
+    property var panels: ({})
+    property var _panelIncubating: ({})
+    property bool _panelQueueForced: false
+    readonly property var _panelOrder: ["controlcentre",
+        "search", "launcher", "notifications", "widgets",
+        "accessibility"]
+    function panelComponent(id) {
+        return id === "search" ? searchComp
+            : id === "launcher" ? launcherComp
+            : id === "controlcentre" ? controlCentreComp
+            : id === "notifications" ? notificationsComp
+            : id === "widgets" ? widgetsComp
+            : accessibilityComp
+    }
+    function ensurePanel(id) {
+        if (root.panels[id] || root._panelIncubating[id])
+            return
+        root._panelIncubating[id] = true
+        var t0 = Date.now()
+        var inc = root.panelComponent(id).incubateObject(
+            root, {}, Component.Asynchronous)
+        // Incubation may complete synchronously inside
+        // incubateObject() (small/already-compiled panel on
+        // a fast host) before onStatusChanged is assigned;
+        // check status after assigning or ready is lost and
+        // the panel never registers (host-verified).
+        var finished = false
+        var finish = function(status) {
+            if (finished) return
+            if (status !== Component.Ready
+                    && status !== Component.Error) return
+            finished = true
+            if (status === Component.Error) {
+                delete root._panelIncubating[id]
+                System.logShellEvent("panel " + id
+                    + " incubation failed")
+                _panelQueueTimer.restart()
+                return
+            }
+            if (status !== Component.Ready) return
+            var win = inc.object
+            delete root._panelIncubating[id]
+            var m = {}
+            for (var k in root.panels) m[k] = root.panels[k]
+            m[id] = win
+            root.panels = m
+            // Configure BEFORE surfaceReady: visible:open
+            // must never map an unconfigured layer surface.
+            SurfaceHost.configure(win)
+            win.activeChanged.connect(function() {
+                root.panelActiveChanged(id, win) })
+            win.visibleChanged.connect(function() {
+                root.panelVisibleChanged(id, win) })
+            win.frameSwapped.connect(function() {
+                root.panelFrameSwapped(id) })
+            win.surfaceReady = true
+            System.logShellEvent("panel " + id + " ready"
+                + " incubation " + (Date.now() - t0) + "ms")
+            // Open requested while incubating shows now;
+            // otherwise this is a no-op sync.
+            root.syncPanels()
+            _panelQueueTimer.restart()
+        }
+        inc.onStatusChanged = finish
+        if (inc.status === Component.Ready
+                || inc.status === Component.Error)
+            finish(inc.status)
+    }
+    // One panel at a time with a real gap on software
+    // rendering: incubation slices already yield, the gap
+    // guarantees frame/input windows between panels.
+    Timer { id: _panelQueueTimer
+            interval: Theme.softwareGlass ? 120 : 0
+        onTriggered: {
+            if (!Theme.shellPresented
+                    && !root._panelQueueForced
+                    && ShellState.openPanel === "")
+                return
+            for (var i = 0; i < root._panelOrder.length; ++i) {
+                var id = root._panelOrder[i]
+                if (!root.panels[id]
+                        && !root._panelIncubating[id]) {
+                    root.ensurePanel(id)
+                    return
+                }
+            }
+        } }
+    // Fallback: if no core frame ever presents, panels
+    // still incubate (open requests ensurePanel directly
+    // regardless); construction must not wait forever on
+    // the very paint failure it exists to relieve.
+    Timer { interval: 5000; running: true
+        onTriggered: { root._panelQueueForced = true
+                       _panelQueueTimer.restart() } }
     // System dialog (Restart/Shut Down/Log Out): persistent
     // full-output surface like the panels, driven
     // imperatively below -- binding-only surfaces never
@@ -163,12 +267,7 @@ Item {
             repeat: true
         onTriggered: {
             var pending = false
-            var wins = { "search": searchPanel,
-                "launcher": launcherPanel,
-                "controlcentre": controlCentrePanel,
-                "notifications": notificationsPanel,
-                "widgets": widgetsPanel,
-                "accessibility": accessibilityPanel }
+            var wins = root.panels
             for (var id in wins) {
                 if (!root._panelOpenMs[id]
                         || !ShellState.isOpen(id))
@@ -238,54 +337,8 @@ Item {
             }
             if (!pending) stop()
         } }
-    Connections { target: searchPanel
-        function onActiveChanged() {
-            root.panelActiveChanged("search", searchPanel) }
-        function onVisibleChanged() {
-            root.panelVisibleChanged("search", searchPanel) }
-        function onFrameSwapped() {
-            root.panelFrameSwapped("search") } }
-    Connections { target: launcherPanel
-        function onActiveChanged() {
-            root.panelActiveChanged("launcher", launcherPanel) }
-        function onVisibleChanged() {
-            root.panelVisibleChanged("launcher", launcherPanel) }
-        function onFrameSwapped() {
-            root.panelFrameSwapped("launcher") } }
-    Connections { target: controlCentrePanel
-        function onActiveChanged() {
-            root.panelActiveChanged("controlcentre",
-                                    controlCentrePanel) }
-        function onVisibleChanged() {
-            root.panelVisibleChanged("controlcentre",
-                                     controlCentrePanel) }
-        function onFrameSwapped() {
-            root.panelFrameSwapped("controlcentre") } }
-    Connections { target: notificationsPanel
-        function onActiveChanged() {
-            root.panelActiveChanged("notifications",
-                                    notificationsPanel) }
-        function onVisibleChanged() {
-            root.panelVisibleChanged("notifications",
-                                     notificationsPanel) }
-        function onFrameSwapped() {
-            root.panelFrameSwapped("notifications") } }
-    Connections { target: widgetsPanel
-        function onActiveChanged() {
-            root.panelActiveChanged("widgets", widgetsPanel) }
-        function onVisibleChanged() {
-            root.panelVisibleChanged("widgets", widgetsPanel) }
-        function onFrameSwapped() {
-            root.panelFrameSwapped("widgets") } }
-    Connections { target: accessibilityPanel
-        function onActiveChanged() {
-            root.panelActiveChanged("accessibility",
-                                    accessibilityPanel) }
-        function onVisibleChanged() {
-            root.panelVisibleChanged("accessibility",
-                                     accessibilityPanel) }
-        function onFrameSwapped() {
-            root.panelFrameSwapped("accessibility") } }
+    // Panel active/visible/frameSwapped are connected in
+    // ensurePanel() when each incubated window is ready.
     Connections { target: ShellState
         function onSystemDialogActionChanged() {
             if (ShellState.systemDialogAction !== "") {
@@ -367,12 +420,17 @@ Item {
             // main.cpp. So drive the surface imperatively
             // here, exactly like them; visible:open stays
             // as the declarative state for content/opacity.
-            var wins = { "search": searchPanel,
-                "launcher": launcherPanel,
-                "controlcentre": controlCentrePanel,
-                "notifications": notificationsPanel,
-                "widgets": widgetsPanel,
-                "accessibility": accessibilityPanel }
+            // Open-before-ready: incubate now (async, sliced);
+            // ensurePanel's ready handler re-runs syncPanels
+            // and shows it then. The toggle is never lost.
+            if (ShellState.openPanel !== ""
+                    && !root.panels[ShellState.openPanel]) {
+                System.logShellEvent("panel "
+                    + ShellState.openPanel
+                    + " open queued, incubating")
+                root.ensurePanel(ShellState.openPanel)
+            }
+            var wins = root.panels
             for (var id in wins) {
                 var win = wins[id]
                 if (ShellState.openPanel === id) {
@@ -398,18 +456,20 @@ Item {
     // next panel stealing clicks/keys. Root verifies.
     Timer { id: searchVerifyTimer; interval: 450
         onTriggered: {
+            var sp = root.panels["search"]
             if (ShellState.openPanel !== "search"
-                    && searchPanel.visible && !searchPanel.open) {
+                    && sp && sp.visible && !sp.open) {
                 System.logShellEvent(
                     "search still mapped after close, hiding")
-                searchPanel.closing = false
-                searchPanel.hide()
+                sp.closing = false
+                sp.hide()
             } } }
     Connections { target: ShellState
         function onOpenPanelChanged() {
             root.syncPanels()
             if (ShellState.openPanel !== "search"
-                    && searchPanel.visible)
+                    && root.panels["search"]
+                    && root.panels["search"].visible)
                 searchVerifyTimer.restart()
         } }
     // First-run hello: once per installed user (marker in
@@ -689,7 +749,11 @@ Item {
             if (ShellState.searchOpen) {
                 ShellState.pendingSearchText = "emoji"
                 pendingSearchClearTimer.restart()
-                searchPanel.applyPendingSearchText()
+                if (root.panels["search"])
+                    root.panels["search"]
+                        .applyPendingSearchText()
+                // Not ready yet: pendingSearchText stays set
+                // and prepareOpen consumes it on first show.
             } else ShellState.openSearchWithText("emoji") } }
     Timer { id: pendingSearchClearTimer; interval: 5000
         onTriggered: ShellState.pendingSearchText = "" }

@@ -4,18 +4,19 @@
 #include <QtQml/qqmlregistration.h>
 class QQuickWindow;
 // Layer-shell configuration for shell surfaces, extracted from
-// main.cpp (Dec 20 2026 startup crash-loop): the overlay panels
-// (Search/Launcher/ControlCentre/Notifications/Widgets/
-// Accessibility) are no longer instantiated during engine.load()
-// -- Main.qml loads each on first open via Loader, so a slow VM
-// reaches a painted desktop + ticking heartbeat instead of
-// blocking the GUI thread on ~6,000 lines of panel QML. A panel
-// created after main.cpp's startup pass must still get its
-// layer/anchors/keyboard/input-mask before it maps, so Main.qml
-// calls SurfaceHost.configure(item) from Loader.onLoaded --
-// the same pattern LockSurfaces uses for per-output lock
-// surfaces. configureWindow() is the one implementation;
-// main.cpp's startup pass and the QML entry both call it.
+// main.cpp (Dec 20 2026 startup crash-loop). Gen745 paint-arch:
+// the overlay panels (Search/Launcher/ControlCentre/
+// Notifications/Widgets/Accessibility) incubate asynchronously
+// in Main.qml after the first core frame instead of
+// instantiating synchronously inside engine.load(), so a slow
+// VM reaches a painted desktop + ticking heartbeat instead of
+// blocking the GUI thread on ~10,300 lines of panel QML before
+// first paint. A panel created after main.cpp's startup pass
+// must still get its layer/anchors/keyboard before it maps, so
+// Main.qml calls SurfaceHost.configure(win) on incubation
+// ready, before flipping surfaceReady. configureWindow() is
+// the one implementation; main.cpp's startup pass and the QML
+// entry both call it.
 class SurfaceHost : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(SurfaceHost)

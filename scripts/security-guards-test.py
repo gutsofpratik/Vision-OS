@@ -2270,7 +2270,10 @@ check("D106 invisible-lock fresh-login clear + watchdog + first-click panels",
       and "invisible lock: no lock surface presented" in _main106
       and "lockSurfacePresented" in _main106
       and "force-unlocking" in _main106
-      and all("visible: open" in read(f)
+      and all(("visible: open && surfaceReady" in read(f)
+               or "visible: (open || closing) && surfaceReady"
+               in read(f))  # gen745 deferred panels: map only
+              # after SurfaceHost.configure() sets surfaceReady
               and "entered && open" not in read(f)
               and "surfaceConfigured" not in read(f) for f in (
           "shell/qml/SearchOverlay.qml",

@@ -54,7 +54,12 @@ Window {
     // Loader-created panel windows never presented in VM
     // (gen648/659: state toggled, highlight persisted,
     // no surface) -- no Loader, no entered gate.
-    visible: open
+    // Gen745 paint-arch: Main.qml incubates panels after
+    // the first core frame and flips surfaceReady only
+    // after SurfaceHost.configure() -- visible:open must
+    // never map an unconfigured layer surface.
+    property bool surfaceReady: false
+    visible: open && surfaceReady
     color: "transparent"; flags: Qt.FramelessWindowHint
     // Batch667 F8: cap width like height on narrow displays.
     width: Math.min(372, Math.max(240, Screen.width - 24))
@@ -146,8 +151,12 @@ Window {
         win.weatherHiText = win.weatherTemp(win.weather.hi)
         win.weatherLoText = win.weatherTemp(win.weather.lo)
     }
+    // First-frame-first (gen745): weatherWidget() reads
+    // the weather/calendar caches; defer past first frame.
+    Timer { id: openDataTimer; interval: 34
+            onTriggered: if (win.open) win.refreshWeather() }
     onOpenChanged: { if (win.open) { win.refreshClock()
-                                     win.refreshWeather() }
+                                     openDataTimer.restart() }
                       }
 
 

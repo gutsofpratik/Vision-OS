@@ -62,8 +62,13 @@ for prop in ("searchOpen", "launcherOpen", "controlCentreOpen",
 
 for name, pid in PANELS.items():
     s = read(f"shell/qml/{name}.qml")
+    # Gen745 paint-arch: panels incubate after first core
+    # frame; visible gates on open + surfaceReady (set
+    # after SurfaceHost.configure), never an entered gate.
     check(f"{name} persistent visible gate",
-          "visible: open" in s and "entered && open" not in s)
+          ("visible: open" in s
+           or "visible: (open || closing) && surfaceReady" in s)
+          and "entered && open" not in s)
     check(f"{name} no surfaceConfigured",
           "surfaceConfigured" not in s)
     check(f"{name} no dismiss layer", "dismissTimer" not in s
