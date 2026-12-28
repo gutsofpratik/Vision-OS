@@ -367,6 +367,46 @@ inline bool presentReconfigureDueBackoff(
                >= kPresentReconfigureStaleMs
         && nowMs - lastReconfigureMs >= budget;
 }
+// Gen742 gate FAIL (paint/present root): proof re-issue
+// was unbounded -- past the 10 s deadline EVERY 2 s
+// present-watch tick re-damaged the menubar until a swap
+// answered or the 90 s remap fired, then the cycle
+// repeated. Each damage is a full surface raster +
+// shm commit + KWin llvmpipe blend of the alpha stack;
+// when one composite takes longer than the 2 s tick
+// (TCG/bochs, load 4-6 on 2 vCPUs) the recovery itself
+// enqueues repaint debt faster than the compositor
+// drains it, so CC/Spotlight/app first frames queue
+// behind core proof repaints and ageMs grows monotonic
+// (45-260 s, exposed=0, black Dock/storm, apps 0/22).
+// Bound in-flight proof: one damage in flight, re-issue
+// only after a doubling backoff (10/20/40/80/160 s,
+// cap 300 s). A swap answering resets the count
+// (main.cpp), so a recovered desktop proofs fast again.
+// While an overlay is open its own first frame is the
+// delivery that matters; core proof defers to 30 s
+// staleness so it never competes with panel first paint.
+inline constexpr qint64 kPresentProofReissueBaseMs = 10000;
+inline constexpr qint64 kPresentProofReissueCapMs = 300000;
+inline constexpr qint64 kPresentOverlayProofStaleMs = 30000;
+inline qint64 presentProofReissueIntervalMs(int issues) {
+    qint64 interval = kPresentProofReissueBaseMs;
+    for (int i = 1; i < issues
+             && interval < kPresentProofReissueCapMs; ++i)
+        interval *= 2;
+    return interval < kPresentProofReissueCapMs
+        ? interval : kPresentProofReissueCapMs;
+}
+inline bool presentProofReissueDue(qint64 proofMs,
+                                   qint64 lastIssueMs,
+                                   int issues,
+                                   qint64 newestFrameMs,
+                                   qint64 nowMs) {
+    return proofMs > 0 && lastIssueMs > 0 && issues > 0
+        && newestFrameMs < proofMs
+        && nowMs - lastIssueMs
+               >= presentProofReissueIntervalMs(issues);
+}
 inline bool presentNoneExposedStall(qint64 noneExposedSinceMs,
                                     qint64 nowMs,
                                     bool fullscreenApp) {

@@ -295,7 +295,9 @@ check("leaked GLASS_WD_* state ignored",
 
 # Static pins: timer speed, scriptlet, depends, theme.
 timer = (ROOT/"shell/data/systemd/glass-greeter-watchdog.timer").read_text()
-check("timer 5s", "OnUnitActiveSec=5s" in timer)
+# Gen742: 5s respawn burned 1.0-1.8 CPU-s/tick under
+# TCG logged-in; 15s cadence, same 45/180s stage bounds.
+check("timer 15s", "OnUnitActiveSec=15s" in timer)
 check("timer boot 10s", "OnBootSec=10s" in timer)
 install = (ROOT/"packaging/glass-shell/glass-shell.install").read_text()
 for s in ("_fix_sddm_home", "/var/lib/sddm/.cache", "chown sddm:sddm",

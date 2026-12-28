@@ -626,6 +626,10 @@ Window {
     qint64 lastReconfigureMs = 0;
     int reconfigCount = 0;
     int unansweredReconfigs = 0;
+    // Gen742 bounded proof: in-flight issue clock/count
+    // for the doubling re-issue backoff (paneldata.h).
+    qint64 lastProofIssueMs = 0;
+    int proofIssues = 0;
     const qint64 presentWatchStartMs = monoMsNow();
     QObject::connect(&presentWatch, &QTimer::timeout, &app,
         [&, monoMsNow, remapCore, overlayOpenNow,
@@ -663,6 +667,8 @@ Window {
                     for (CoreSurface* cs : *coreSurfaces)
                         cs->proofMs = 0;
                     unansweredReconfigs = 0;
+                    lastProofIssueMs = 0;
+                    proofIssues = 0;
                 }
                 lastSeenSwapMs = newest;
             }
@@ -749,29 +755,28 @@ Window {
                     // proofMs as the escalation clock, and
                     // re-damage past the deadline (below).
                     if (cs->proofMs == 0) cs->proofMs = now;
+                    lastProofIssueMs = now;
+                    ++proofIssues;
                     if (cs->w->contentItem())
                         cs->w->contentItem()->update();
                     cs->w->update();
                     cs->w->requestUpdate();
                 }
             };
-            auto proofReissueDue = [&]() {
-                const qint64 g = [&]() {
-                    qint64 m = 0;
-                    for (CoreSurface* cs : *coreSurfaces)
-                        m = qMax(m, cs->proofMs);
-                    return m;
-                }();
-                return g > 0 && newest < g
-                    && now - g
-                           >= GlassPanel::
-                               kPresentProofDeadlineMs;
-            };
             auto globalProofMs = [&]() {
                 qint64 g = 0;
                 for (CoreSurface* cs : *coreSurfaces)
                     g = qMax(g, cs->proofMs);
                 return g;
+            };
+            auto proofReissueDue = [&]() {
+                // Gen742: NOT every tick past the deadline
+                // (that re-damaged every 2 s into a slower
+                // composite queue -- repaint debt). One
+                // proof in flight; doubling backoff.
+                return GlassPanel::presentProofReissueDue(
+                    globalProofMs(), lastProofIssueMs,
+                    proofIssues, newest, now);
             };
             // Locked: stand down completely (lock owns the
             // screen). Overlay open: clear banked stalls
@@ -785,13 +790,20 @@ Window {
                 noneExposedSinceMs = 0;
                 for (CoreSurface* cs : *coreSurfaces)
                     cs->proofMs = 0;
+                lastProofIssueMs = 0;
+                proofIssues = 0;
                 return;
             }
             if (overlayOpen) {
                 presentStalls = 0;
                 noneExposedStalls = 0;
                 noneExposedSinceMs = 0;
-                if (GlassPanel::presentProofStale(newest, now)
+                // Gen742: panel first frame owns delivery
+                // while an overlay is open; core proof
+                // only at 30 s staleness, bounded backoff.
+                if (newest > 0
+                        && now - newest >= GlassPanel::
+                               kPresentOverlayProofStaleMs
                         && (globalProofMs() == 0
                             || proofReissueDue()))
                     issueProof();
@@ -892,10 +904,12 @@ Window {
                                newest, now)
                            && (globalProofMs() == 0
                                || proofReissueDue())) {
-                    // Re-damage every tick past the proof
-                    // deadline until a swap answers or the
-                    // 90s remap above fires (gen741 storm:
-                    // one lost proof = black to 143s).
+                    // Bounded re-damage (gen742): backoff
+                    // 10/20/40...s, never every tick -- a
+                    // lost proof still re-drives, but the
+                    // proof queue can no longer outrun the
+                    // compositor and starve panel/app
+                    // first frames behind core repaints.
                     issueProof();
                 }
                 return;

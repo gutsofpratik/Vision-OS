@@ -20,7 +20,7 @@ Roots pinned here:
  * glass-session VM stand-down: extra effects,
    AnimationDurationFactor=0, no-3D 30 fps cap.
 """
-import os, pathlib, subprocess, tempfile, time
+import os, pathlib, re, subprocess, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WD = ROOT / "shell/data/systemd/glass-greeter-watchdog"
@@ -217,9 +217,10 @@ check("no-3D 30fps cap",
 svc = read("shell/data/systemd/glass-greeter-watchdog.service")
 check("watchdog deprioritised", "Nice=10" in svc
       and "CPUWeight=10" in svc)
-check("pkgrel shell 303",
-      "pkgrel=303" in read("packaging/glass-shell/PKGBUILD")
-      and "pkgrel = 303" in read("packaging/glass-shell/.SRCINFO"))
+_pr = re.search(r"^pkgrel=(\d+)", read("packaging/glass-shell/PKGBUILD"), re.M)
+_prs = re.search(r"pkgrel = (\d+)", read("packaging/glass-shell/.SRCINFO"))
+check("pkgrel >=303 (303 gen741 watchdog-regression)", bool(_pr and _prs)
+      and int(_pr.group(1)) >= 303 and _pr.group(1) == _prs.group(1))
 check("pkgrel glass-ui 104",
       "pkgrel=104" in read("packaging/glass-ui/PKGBUILD")
       and "pkgrel = 104" in read("packaging/glass-ui/.SRCINFO"))

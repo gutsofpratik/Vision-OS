@@ -2232,8 +2232,11 @@ check("D104 signed-auto-allow + vpn killswitch verified is-active, honest",
 # stand-down only (rescue TTY must not mask), sddm home
 # ownership + stale X11 fallback cleared on upgrade.
 _wd103 = read("shell/data/systemd/glass-greeter-watchdog")
+# Gen742 paint-fast: timer 5s->15s (respawn burn 1.0-1.8
+# CPU-s/tick under TCG; stage floors/gaps 45/180s, 60/180s
+# unchanged, so no recovery bound moves).
 check("D105 greeter watchdog v3 tty stand-down, no X11 stage",
-      "OnUnitActiveSec=5s" in read(
+      "OnUnitActiveSec=15s" in read(
           "shell/data/systemd/glass-greeter-watchdog.timer")
       and "QT_WAYLAND_SHELL_INTEGRATION=layer-shell" in _wd103
       and "DisplayServer=wayland" in _wd103

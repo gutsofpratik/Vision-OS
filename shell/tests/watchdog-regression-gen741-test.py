@@ -33,7 +33,7 @@ Roots pinned here:
    re-issues past the deadline, menubar-only, keeping
    the original proofMs escalation clock.
 """
-import os, pathlib, subprocess, tempfile
+import os, pathlib, re, subprocess, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 WD = ROOT / "shell/data/systemd/glass-greeter-watchdog"
@@ -202,9 +202,10 @@ check("watchdog matches truncated greeter comm",
 check("watchdog healthy needs active greeter session",
       "greeter_session_active" in wd)
 
-check("pkgrel shell 303",
-      "pkgrel=303" in read("packaging/glass-shell/PKGBUILD")
-      and "pkgrel = 303" in read("packaging/glass-shell/.SRCINFO"))
+_pr = re.search(r"^pkgrel=(\d+)", read("packaging/glass-shell/PKGBUILD"), re.M)
+_prs = re.search(r"pkgrel = (\d+)", read("packaging/glass-shell/.SRCINFO"))
+check("pkgrel >=303 (303 gen741 watchdog-regression)", bool(_pr and _prs)
+      and int(_pr.group(1)) >= 303 and _pr.group(1) == _prs.group(1))
 
 print(f"{n - len(fails)}/{n} passed")
 raise SystemExit(1 if fails else 0)
