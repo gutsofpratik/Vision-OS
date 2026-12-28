@@ -53,7 +53,13 @@ check("reconfigureFrame damage-only",
 check("present-watch damage-only",
       "damage-only recovery" in main_cpp
       and "damage+reconfigure" not in main_cpp)
-check("no hide/show recovery", "cs->w->hide()" not in main_cpp)
+# Gen743: exactly one hide/show pair, only as the
+# black-stall stage-1 menubar cycle (120 s frame age,
+# proof+reconfigure unanswered, no overlay).
+check("hide/show only at black-stall stage 1 (gen743)",
+      main_cpp.count("cs->w->hide()") == 1
+      and main_cpp.count("cs->w->show()") == 1
+      and "blackStage == 1" in main_cpp)
 
 # 3. Window-geometry springs off on software/VM.
 check("cc geometry snap on VM",

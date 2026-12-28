@@ -39,12 +39,19 @@ ck("stand-down clears banked stalls+proof",
    and "noneExposedStalls = 0" in watch
    and "cs->proofMs = 0" in watch)
 ck("swap answering clears stalls", "newest > lastSeenSwapMs" in watch)
-ck("present-watch never exits",
-   "QCoreApplication::exit" not in watch
+# Gen743 supersedes the absolute never-exit / no-hide
+# pins: both levers now exist ONLY behind
+# presentBlackStallStage (120 s cycle / 240 s restart,
+# proof+reconfigure unanswered, overlay/locked/fullscreen
+# return before the branch). Exactly one exit, one hide.
+ck("present-watch exits only at black-stall stage 2",
+   watch.count("QCoreApplication::exit") == 1
+   and "blackStage == 2" in watch
    and "RestartShell" not in watch)
-ck("exposed=0: no hide/show remap, proof+reconfigure (gen735)",
+ck("exposed=0: hide/show only at black-stall stage 1 (gen735/743)",
    'remapBudgeted("no core surface exposed")' not in watch
-   and "cs->w->hide()" not in watch)
+   and watch.count("cs->w->hide()") == 1
+   and "blackStage == 1" in watch)
 ck("remap budgeted", "lastRemapMs < 60000" in watch)
 ck("proof forces content damage",
    main.count("contentItem()->update()") >= 2)

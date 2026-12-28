@@ -56,10 +56,14 @@ check("stall escalation remap only, never exit (Dec 27)",
 # Recovery is damage-only (gen734 paint-delivery root:
 # hide/show unmaps the layer surface = black frame +
 # KWin reconfigure churn; it was itself a black source).
-check("remap forced damage, no hide/show",
+# Gen743 sole exception: one hide/show pair as the
+# black-stall stage-1 menubar cycle behind 120 s of
+# proven no-frame-delivery (screen already black).
+check("remap forced damage, hide/show only stage 1",
       "cs->w->contentItem()->update()" in main
-      and "cs->w->hide()" not in main
-      and "cs->w->show()" not in main)
+      and main.count("cs->w->hide()") == 1
+      and main.count("cs->w->show()") == 1
+      and "blackStage == 1" in main)
 
 # None-exposed is the NORMAL painted layer-shell state
 # (gen734 paint-delivery root): no recovery action on it

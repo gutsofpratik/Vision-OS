@@ -60,10 +60,17 @@ check("rim strips 2px hardware / 4px VM",
       and "vmCheap ? 1 : 2" not in backdrop)
 
 # 2. Damage-only recovery: no hide/show of mapped surfaces.
+# Gen743 supersedes the absolute pin: damage-only was a
+# terminal state in the CC-close black stall (proof +
+# reconfigure unanswered, ageMs 324 s). Hide/show is now
+# allowed ONLY as the black-stall stage-1 menubar cycle
+# (120 s frame age, proof+reconfigure unanswered, no
+# overlay); exactly one hide/show pair, gated on stage 1.
 check("core recovery damage-only, no unmap (gen738)",
       "damage-only recovery" in main_cpp
-      and "cs->w->hide()" not in main_cpp
-      and "cs->w->show()" not in main_cpp)
+      and main_cpp.count("cs->w->hide()") == 1
+      and main_cpp.count("cs->w->show()") == 1
+      and "blackStage == 1" in main_cpp)
 check("none-exposed earns no hide/show remap (gen735)",
       'remapBudgeted("no core surface exposed")' not in main_cpp)
 check("panel watchdog damage-only",

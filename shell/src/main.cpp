@@ -420,12 +420,19 @@ Window {
     //    watch stands down and clears banked stalls/proof:
     //    no remap, no exit, no 60 s cap maturing under a
     //    panel the user is still reading.
-    //  * Present-watch NEVER exit(1)s. This timer runs on
-    //    the GUI thread, so a ticking watch proves the GUI
-    //    heartbeat is advancing; killing a live shell for
-    //    not swapping is the bug. A genuinely wedged GUI
+    //  * Present-watch does not exit(1) on stall
+    //    suspicion. This timer runs on the GUI thread,
+    //    so a ticking watch proves the GUI heartbeat is
+    //    advancing; killing a live shell for not
+    //    swapping is the bug. A genuinely wedged GUI
     //    stops this timer AND the heartbeat, and the
     //    supervisor hang-kill remains the restart path.
+    //    Sole exception (gen743): minutes of proven
+    //    no-frame-delivery with proof, reconfigure and
+    //    a surface cycle all unanswered and no overlay
+    //    (presentBlackStallStage stage 2) -- permanent
+    //    black with a live PID is worse than a
+    //    supervisor shell restart.
     //  * Recovery is remap-only, never under an overlay,
     //    and a swap answering clears all banked stalls.
     struct CoreSurface {
@@ -630,6 +637,13 @@ Window {
     // for the doubling re-issue backoff (paneldata.h).
     qint64 lastProofIssueMs = 0;
     int proofIssues = 0;
+    // Gen743 CC-close black stall: overlay-close
+    // transition + black-stall cycle bookkeeping
+    // (paneldata.h presentCloseDamageDue /
+    // presentBlackStallStage).
+    bool prevOverlayOpen = false;
+    qint64 lastBlackCycleMs = 0;
+    int blackCycleCount = 0;
     const qint64 presentWatchStartMs = monoMsNow();
     QObject::connect(&presentWatch, &QTimer::timeout, &app,
         [&, monoMsNow, remapCore, overlayOpenNow,
@@ -669,6 +683,8 @@ Window {
                     unansweredReconfigs = 0;
                     lastProofIssueMs = 0;
                     proofIssues = 0;
+                    lastBlackCycleMs = 0;
+                    blackCycleCount = 0;
                 }
                 lastSeenSwapMs = newest;
             }
@@ -778,6 +794,34 @@ Window {
                     globalProofMs(), lastProofIssueMs,
                     proofIssues, newest, now);
             };
+            // Gen743: overlay-close transition. Core
+            // surfaces come out from under the panel
+            // here; if frames are already stale, damage
+            // all core once and start a FRESH proof
+            // cycle -- inheriting the overlay period's
+            // re-issue backoff left a black desktop
+            // waiting out 10/20/40 s between damages
+            // that never answered. Healthy close (recent
+            // swap) damages nothing. The damage counts
+            // as the proof, so the reconfigure clock
+            // runs from the close, not from whenever
+            // backoff next allowed a menubar proof.
+            if (prevOverlayOpen && !overlayOpen && !locked
+                    && GlassPanel::presentCloseDamageDue(
+                           newest, now)) {
+                qWarning() << "glass-shell: present-watch"
+                    " overlay closed with stale frames,"
+                    " newest frame" << (now - newest)
+                    << "ms old, damaging core";
+                remapCore("overlay closed stale");
+                for (CoreSurface* cs : *coreSurfaces)
+                    if (QLatin1String(cs->name)
+                            == QLatin1String("menubar"))
+                        cs->proofMs = now;
+                lastProofIssueMs = now;
+                proofIssues = 1;
+            }
+            prevOverlayOpen = overlayOpen;
             // Locked: stand down completely (lock owns the
             // screen). Overlay open: clear banked stalls
             // and proof-cycle state, but still issue a
@@ -887,6 +931,59 @@ Window {
                 // a black one is bounded at ~2 min.
                 if (noneExposedSinceMs == 0)
                     noneExposedSinceMs = now;
+                // Gen743 terminal black stall: proof +
+                // reconfigure damage unanswered for
+                // minutes, no overlay/locked/fullscreen
+                // (those returned above), desktop has
+                // presented before. Damage has failed;
+                // cycle the menubar surface once per
+                // 5 min for a fresh map/configure/expose,
+                // and if that also goes unanswered past
+                // 240 s frame age, exit so the supervisor
+                // restarts the shell -- permanent black
+                // with a live PID (gate: ageMs 324 s,
+                // storm/Dock/Esc all black) is the worst
+                // state, and these levers only fire
+                // behind proven no-frame-delivery.
+                const int blackStage = ever
+                    ? GlassPanel::presentBlackStallStage(
+                          newest, globalProofMs(),
+                          unansweredReconfigs,
+                          lastBlackCycleMs, blackCycleCount,
+                          now)
+                    : 0;
+                if (blackStage == 2) {
+                    qWarning() << "glass-shell: present-watch"
+                        " black stall: no frame for"
+                        << (now - newest)
+                        << "ms after proof, reconfigure and"
+                        " surface cycle; exiting for"
+                        " supervisor shell restart";
+                    QCoreApplication::exit(1);
+                    return;
+                }
+                if (blackStage == 1) {
+                    lastBlackCycleMs = now;
+                    ++blackCycleCount;
+                    ++noneExposedStalls;
+                    qWarning() << "glass-shell: present-watch"
+                        " black stall: no frame for"
+                        << (now - newest)
+                        << "ms after proof+reconfigure,"
+                        " cycling menubar surface";
+                    for (CoreSurface* cs : *coreSurfaces) {
+                        if (QLatin1String(cs->name)
+                                != QLatin1String("menubar"))
+                            continue;
+                        cs->w->hide();
+                        cs->w->show();
+                        if (cs->w->contentItem())
+                            cs->w->contentItem()->update();
+                        cs->w->update();
+                        cs->w->requestUpdate();
+                    }
+                    return;
+                }
                 if (GlassPanel::presentReconfigureDueBackoff(
                         newest, globalProofMs(),
                         lastReconfigureMs, now,

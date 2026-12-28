@@ -407,6 +407,75 @@ inline bool presentProofReissueDue(qint64 proofMs,
         && nowMs - lastIssueMs
                >= presentProofReissueIntervalMs(issues);
 }
+// Gen743 gate FAIL (CC-close -> Spotlight black stall):
+// CC painted (ageMs 0.78 s at hold), Esc/desktop-click
+// closed it, then the screen went black and NEVER
+// recovered -- overlay=0 (Spotlight never became
+// "search"), core ageMs grew monotonic 56 -> 324 s,
+// exposed=0, reconfigs=2, shell PID stable, cursor
+// moving. Damage-only recovery is a terminal state
+// here: proof damage (menubar) and both reconfigure
+// damages (all core) went unanswered, and the watch
+// had no escalation left -- it re-damaged on backoff
+// forever behind a black screen. Two bounded levers,
+// neither of which can fire on a healthy desktop:
+//  * Overlay-close damage: the close transition is
+//    when core surfaces come out from under a panel;
+//    if frames are already stale then, damage all
+//    core ONCE and start a fresh proof cycle instead
+//    of inheriting the overlay period's backoff
+//    (proof issued under CC could otherwise sit in
+//    10/20/40 s re-issue backoff while black).
+//  * Black-stall stages: age >= 120 s with proof AND
+//    a reconfigure damage unanswered (screen already
+//    black, no overlay -- main.cpp only calls this
+//    from the none-exposed branch, which overlay /
+//    locked / fullscreen all return before) cycles
+//    the menubar surface hide/show once per 5 min to
+//    force a fresh layer-shell map/configure/expose;
+//    age >= 240 s after a cycle also went unanswered
+//    exits for supervisor shell restart. Hide/show
+//    and exit were both black/crash generators when
+//    fired on healthy static desktops (gen731/734);
+//    here they are gated behind minutes of proven
+//    no-frame-delivery, where the screen is already
+//    black and damage has demonstrably failed.
+inline constexpr qint64 kPresentCloseDamageStaleMs = 5000;
+inline bool presentCloseDamageDue(qint64 newestFrameMs,
+                                  qint64 nowMs) {
+    return newestFrameMs > 0
+        && nowMs - newestFrameMs
+               >= kPresentCloseDamageStaleMs;
+}
+inline constexpr qint64 kPresentBlackCycleStaleMs = 120000;
+inline constexpr qint64 kPresentBlackCycleBudgetMs = 300000;
+inline constexpr qint64 kPresentBlackRestartStaleMs = 240000;
+inline constexpr qint64 kPresentBlackRestartAfterCycleMs = 60000;
+// 0 = keep damaging, 1 = cycle menubar surface,
+// 2 = exit for supervisor restart.
+inline int presentBlackStallStage(qint64 newestFrameMs,
+                                  qint64 proofMs,
+                                  int unansweredReconfigures,
+                                  qint64 lastCycleMs,
+                                  int cycleCount,
+                                  qint64 nowMs) {
+    if (newestFrameMs <= 0 || proofMs <= 0
+            || newestFrameMs >= proofMs
+            || unansweredReconfigures < 1)
+        return 0;
+    const qint64 age = nowMs - newestFrameMs;
+    if (age >= kPresentBlackRestartStaleMs
+            && cycleCount >= 1 && lastCycleMs > 0
+            && nowMs - lastCycleMs
+                   >= kPresentBlackRestartAfterCycleMs)
+        return 2;
+    if (age >= kPresentBlackCycleStaleMs
+            && (lastCycleMs <= 0
+                || nowMs - lastCycleMs
+                       >= kPresentBlackCycleBudgetMs))
+        return 1;
+    return 0;
+}
 inline bool presentNoneExposedStall(qint64 noneExposedSinceMs,
                                     qint64 nowMs,
                                     bool fullscreenApp) {

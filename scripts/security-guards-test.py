@@ -14041,14 +14041,19 @@ check("D857 Podcasts subscriptions store owner-only",
 
 # Dec 27 gen731.1 landing guards
 _main858 = read("shell/src/main.cpp")
+# Gen743: exit exists only at black-stall stage 2
+# (240 s frame age, proof+reconfigure+cycle unanswered;
+# overlay/locked/fullscreen return before the branch),
+# so never under overlays still holds.
 check("D858 present-watch never exits under overlays",
       "engine.singletonInstance" not in _main858
       and "presentWatchShellState" in _main858
       and "present-watch restarting shell" not in _main858
       and "noneExposedStalls=" in _main858
       and "overlay=" in _main858
-      and "present-watch never exits" in read(
-          "shell/tests/overlay-present-watch-test.py"))
+      and "blackStage == 2" in _main858
+      and "present-watch exits only at black-stall stage 2"
+          in read("shell/tests/overlay-present-watch-test.py"))
 check("D859 toolbar tile-button reserve (Calculator garble)",
       "RESERVE CONTRACT" in read(
           "apps/glass-ui/qml/GlassWindow.qml")
