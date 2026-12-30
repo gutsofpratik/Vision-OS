@@ -12118,7 +12118,10 @@ check("D754 Dock batch1014 findings fixed",
       and _dock1017.count("textFormat: Text.PlainText") >= 6
       and "dir < 0 ? 0 : -1" in _dock1017
       and "toggleCoalesced" in _dock1017
-      and "200 * win.uiScale" in _dock1017
+      and "width: 272 * win.uiScale" in _dock1017
+      and "width: previewCol.implicitWidth + 16 * win.uiScale" in _dock1017
+      and "Math.max(176, ctxMetrics.width + 56)" in _dock1017
+      and "win.width - 8" in _dock1017
       and "Open at Login" in _dock1017
       and "launchingExec" in _dock1017
       and "setOpensAtLogin" in read("shell/src/appsmodel.cpp"))

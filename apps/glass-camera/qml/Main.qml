@@ -1107,6 +1107,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     Text { visible: Camera.deviceDetails.length === 0
+                           textFormat: Text.PlainText
                            width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Connect a camera, then refresh.")
                            color: Theme.muted; font.family: Theme.font

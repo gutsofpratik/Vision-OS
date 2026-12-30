@@ -1181,15 +1181,6 @@ GlassWindow {
         }
     }
 
-    // GlassSidebar cuts out the entire window height. Continue the
-    // content surface behind the toolbar when history is visible.
-    Rectangle {
-        anchors.fill: parent
-        z: -9
-        radius: win.chromeActive ? Theme.windowRadius : 0
-        color: Theme.contentSurface
-        visible: tapeSidebar.width > 0
-    }
     // ================= body =================
     // Full-height row: the history sidebar material must cover
     // the toolbar strip too. GlassWindow cuts its opaque body
@@ -1206,7 +1197,7 @@ GlassWindow {
         Item {
             id: tapeSidebar
             visible: width > 1; clip: true
-            width: win.tapeW; height: parent.height
+            width: win.showTape ? win.tapeW : 0; height: parent.height
             Behavior on width { NumberAnimation {
                 duration: Theme.sidebarAnimMs
                 easing.type: Easing.OutCubic } }

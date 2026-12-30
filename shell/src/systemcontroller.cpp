@@ -1496,7 +1496,9 @@ void SystemController::refreshDisplayModes(){
             m_displayModes.clear();
             emit panelDataChanged(); emit changed();
         }
-        panelSliceLanded(QStringLiteral("display"),true);
+        // An opt-out is not a completed query. Re-enabling the menu
+        // must request the current output immediately.
+        m_sliceTryAt.remove(QStringLiteral("display"));
         return;
     }
     if(m_displayProbeBusy) return;
@@ -1573,8 +1575,10 @@ QVariantList SystemController::displayModes(){
     // list. Gate first: row off = no list at all.
     if(!sharedPrefOn(
             "displays-allow-resolution-changes-from-the-menu-bar",
-            false))
+            false)) {
+        m_sliceTryAt.remove(QStringLiteral("display"));
         return {};
+    }
     if(panelSliceDue(QStringLiteral("display"),true))
         refreshDisplayModes();
     return m_displayModes;
@@ -5089,6 +5093,14 @@ bool SystemController::applyMissionControlDefaults(){
                 ==QLatin1String("Overview"))
             setKey(QStringLiteral("TouchEdges"),corner,
                    QStringLiteral("None"));
+    }
+    // KWin uses side names for touch swipes in addition to the
+    // corner keys handled above. Preserve other assigned actions.
+    for (const char* side : {"Top", "Right", "Bottom", "Left"}) {
+        const QString key = QLatin1String(side);
+        if (iniGet(kwin, QStringLiteral("TouchEdges"), key)
+                == QLatin1String("Overview"))
+            setKey(QStringLiteral("TouchEdges"), key, QStringLiteral("None"));
     }
     if(dirty) kwinReconfigure();
     if(ok) GlassWallpaper::sharedSet(migratedKey,true);

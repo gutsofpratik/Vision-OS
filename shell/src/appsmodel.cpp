@@ -102,7 +102,10 @@ AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     // disk/CPU on a VM during first paint and input
     // bring-up. Dock/Search populate ~1.5 s later;
     // wallpaper/menubar/Dock plate are already live.
-    QTimer::singleShot(1500, this, [this] { startScan(true); });
+    QTimer::singleShot(1500, this, [this] {
+        // A manual refresh during startup already started this scan.
+        if (m_initialScanScheduled) startScan(true);
+    });
 }
 QHash<int,QByteArray> AppsModel::roleNames() const {
     return {{NameRole,"name"},{ExecRole,"exec"},{IconRole,"icon"},{CommentRole,"comment"},
@@ -316,8 +319,10 @@ void AppsModel::startScan(bool force){
         m_scanPendingForce = m_scanPendingForce || force;
         return;
     }
+    const bool wasLoading = loading();
+    m_initialScanScheduled = false;
     m_scanInFlight = true;
-    emit loadingChanged();
+    if (!wasLoading) emit loadingChanged();
     const QString knownFingerprint = m_appsFingerprint;
     const auto gate = m_scanGate;
     std::thread([this, gate, force, knownFingerprint] {

@@ -18,6 +18,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QElapsedTimer>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QSettings>
@@ -37,6 +38,29 @@ static void spin(int ms = 300) {
         QThread::msleep(10);
     }
 }
+// Drive the event loop until the async operation actually completes.
+template<typename Predicate>
+static bool waitFor(Predicate ready, int limitMs = 5000) {
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (!ready()) {
+        if (elapsed.elapsed() >= limitMs) return false;
+        spin(10);
+    }
+    return true;
+}
+
+// Trigger the real tool pair without waiting for the production 60 s
+// cadence or its 5 min failure backoff. No production timer overrides.
+struct NotificationProbeTest {
+    static void poll(NotificationServer& server) {
+        auto idle = [&] { return !server.m_sharingPollBusy; };
+        expect(waitFor(idle), "previous sharing probe completed");
+        server.pollSharing();
+        expect(waitFor(idle), "sharing probe completed");
+    }
+};
+
 // Apps scan is async (worker thread, Dec 20 lane A): wait
 // for it to land instead of assuming reload() is done on
 // return. Bounded so a wedged scan fails, never hangs.
@@ -741,7 +765,8 @@ int main(int argc, char** argv) {
     // Batch511: fixture hooks need explicit harness opt-in.
     qputenv("GLASS_SHELL_TEST_HARNESS", "1");
     qputenv("GLASS_SHELL_SHARING_FIXTURE", "1");
-    spin(5600); // fixture is read on the 5s sharing cadence
+    spin(800); // allow the preferences watcher to reload
+    NotificationProbeTest::poll(server);
     const int bannersBeforeShare = server.banners().size();
     server.notify("Mail", 0, "", "Secret subject", "secret body", {},
                   {{"urgency", 1}}, -1);
@@ -774,7 +799,7 @@ int main(int argc, char** argv) {
     expect(heldDelivered, "allow-while-sharing releases held banner");
     // Sharing ends: previews come back.
     qputenv("GLASS_SHELL_SHARING_FIXTURE", "0");
-    spin(5600); // next 5s sharing probe sees the fixture flip
+    NotificationProbeTest::poll(server);
     bool previewBack = false;
     for (const QVariant& v : server.items())
         if (v.toMap().value("summary").toString() == "Secret subject")
@@ -826,25 +851,25 @@ int main(int argc, char** argv) {
         const QByteArray savedPath = qgetenv("PATH");
         qputenv("PATH", (shareBin + ":"
                          + QString::fromUtf8(savedPath)).toUtf8());
-        spin(5600); // screencast probe lands
+        NotificationProbeTest::poll(server);
         expect(secretHidden(),
                "screencast probe hides preview");
         writeTool("pw-dump", "#!/bin/sh\nexit 3\n");
-        spin(5600);
+        NotificationProbeTest::poll(server);
         expect(secretHidden(),
                "pw-dump nonzero keeps last screencast state");
         writeTool("pw-dump", pwClean);
         writeTool("kscreen-doctor", ksMirror);
-        spin(5600);
+        NotificationProbeTest::poll(server);
         expect(secretHidden(),
                "mirror probe hides preview");
         writeTool("kscreen-doctor",
                   "#!/bin/sh\nkill -SEGV $$\n");
-        spin(5600);
+        NotificationProbeTest::poll(server);
         expect(secretHidden(),
                "kscreen-doctor crash keeps last mirror state");
         writeTool("kscreen-doctor", ksClean);
-        spin(5600);
+        NotificationProbeTest::poll(server);
         expect(!secretHidden(),
                "clean probes after failure end sharing");
         qputenv("PATH", savedPath);
@@ -1198,15 +1223,19 @@ int main(int argc, char** argv) {
     QFile tileKwin(tileRoot + "/kwinrc");
     const QString tileOn = tileKwin.open(QIODevice::ReadOnly)
         ? QString::fromUtf8(tileKwin.readAll()) : QString();
-    expect(tileOn.contains("ElectricBorderTiling=true"),
-           "kwinrc tiling on while Option held");
+    expect(tileOn.contains("ElectricBorderTiling=false")
+               && tileOn.contains("[Script-glass-tile-manager]")
+               && tileOn.contains("holdOption=true")
+               && tileOn.contains("optionHeld=true"),
+           "Option arms the tile manager without competing native tiling");
     expect(sys.noteOptionKey(false) == "tiling-off",
            "Option released disables tiling");
     QFile tileKwin2(tileRoot + "/kwinrc");
     const QString tileOff =
         tileKwin2.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(tileKwin2.readAll()) : QString();
-    expect(tileOff.contains("ElectricBorderTiling=false"),
+    expect(tileOff.contains("ElectricBorderTiling=false")
+               && tileOff.contains("optionHeld=false"),
            "kwinrc tiling off after Option released");
     sharedSet("customize/desktop-dock-hold-option-while-"
               "dragging-to-tile", false);
@@ -1261,7 +1290,11 @@ int main(int argc, char** argv) {
            "resolution row off never calls kscreen-doctor apply");
     sharedSet("customize/displays-allow-resolution-changes-"
               "from-the-menu-bar", true);
-    const QVariantList modes = sys.displayModes();
+    QVariantList modes;
+    expect(waitFor([&] {
+        modes = sys.displayModes();
+        return !modes.isEmpty();
+    }), "display mode probe completed");
     expect(modes.size() == 2, "modes deduped by size");
     bool current1920 = false;
     for (const QVariant& v : modes) {
@@ -1276,8 +1309,16 @@ int main(int argc, char** argv) {
            "invalid output name refused");
     expect(!sys.setDisplayMode("eDP-1", "2;rm"),
            "invalid mode id refused");
-    expect(sys.setDisplayMode("eDP-1", "2"),
-           "apply mode confirmed by re-read");
+    bool displayFailed = false;
+    const auto failed = QObject::connect(&sys, &SystemController::setterFailed,
+        [&](const QString& key) { if (key == "display") displayFailed = true; });
+    expect(sys.setDisplayMode("eDP-1", "2"), "apply mode dispatched");
+    expect(waitFor([&] {
+        QFile json(kscreenJson);
+        return json.open(QIODevice::ReadOnly)
+            && json.readAll().contains("\"currentModeId\":\"2\"");
+    }) && !displayFailed, "mode applied in compositor fixture");
+    QObject::disconnect(failed);
     bool current720 = false;
     for (const QVariant& v : sys.displayModes()) {
         const QVariantMap m = v.toMap();
@@ -1755,12 +1796,18 @@ int main(int argc, char** argv) {
         expect(watch && watch->isActive()
                    && watch->interval() == 300000,
                "dictation watchdog: 5min timer armed");
+        const QDir speechDir(QFileInfo(staleWav).absolutePath());
+        const auto recordings = speechDir.entryList(
+            {QStringLiteral("glass-dictation-??????.wav")}, QDir::Files);
+        expect(recordings.size() == 1, "one private recording in test temp dir");
         if (watch) watch->start(200);
         settleDictation();
         expect(sys.dictationState() == "unavailable"
                    && sys.dictationStatus().contains("timed out")
-                   && !QFile::exists(staleWav),
-               "dictation watchdog: timed out, wav removed");
+                   && recordings.size() == 1
+                   && !speechDir.exists(recordings.front())
+                   && QFile::exists(staleWav),
+               "dictation watchdog removes only its private recording");
         // Trusted dictation tools (security batch57): pw-record
         // captures the mic, whisper-cli receives the speech and
         // wtype injects keystrokes, so none may be PATH-resolved
@@ -1970,11 +2017,11 @@ int main(int argc, char** argv) {
            "voice unknown command runs nothing, says so");
     expect(sys.runVoiceCommand("mute"),
            "voice mute runs");
-    QFile wlog(wpctlLog);
-    expect(wlog.open(QIODevice::ReadOnly)
-               && QString::fromUtf8(wlog.readAll())
-                      .contains("set-mute"),
-           "wpctl received the mute");
+    expect(waitFor([&] {
+        QFile wlog(wpctlLog);
+        return wlog.open(QIODevice::ReadOnly)
+            && wlog.readAll().contains("set-mute @DEFAULT_AUDIO_SINK@ 1");
+    }), "wpctl received the mute");
     sharedSet("a11y/accessibility-voice-control", false);
 
     // fn / Control keys: decision table with explicit times.
@@ -3265,8 +3312,7 @@ int main(int argc, char** argv) {
     // lock-session) at an attacker bus serving fake replies
     // (fake Wi-Fi/Bluetooth state, fake power-action
     // success). Stripping it falls back to the fixed system
-    // socket; the session-bus address is legit per-session
-    // and kept (busctl --user KWin reconfigure needs it).
+    // socket. Only the current logind session bus may be used.
     {
         qputenv("DBUS_SYSTEM_BUS_ADDRESS",
                 "unix:path=/tmp/evil90/fake-bus");
@@ -3278,11 +3324,12 @@ int main(int argc, char** argv) {
         expect(!env90.contains(
                    QStringLiteral("DBUS_SYSTEM_BUS_ADDRESS")),
                "trusted tool env strips system-bus redirect");
-        expect(env90.value(QStringLiteral(
-                   "DBUS_SESSION_BUS_ADDRESS"))
-                   == QStringLiteral(
-                          "unix:path=/run/user/1000/bus"),
-               "trusted tool env keeps session-bus address");
+        const QString runtime = QStringLiteral("/run/user/%1").arg(getuid());
+        const QString bus = QStringLiteral("DBUS_SESSION_BUS_ADDRESS");
+        expect(QFileInfo(runtime).isDir()
+                   ? env90.value(bus) == "unix:path=" + runtime + "/bus"
+                   : !env90.contains(bus),
+               "trusted tool env pins this user's session bus or omits it");
         qunsetenv("DBUS_SYSTEM_BUS_ADDRESS");
         qunsetenv("DBUS_SESSION_BUS_ADDRESS");
     }

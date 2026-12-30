@@ -222,6 +222,7 @@ private:
     // Sharing/mirroring detection (see header note): async poll,
     // cached in m_sharingActive; transitions pull/release banners
     // and re-render previews.
+    friend struct NotificationProbeTest;
     void pollSharing();
     void setSharingActive(bool active);
     void pullSharingBanners();

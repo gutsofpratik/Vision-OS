@@ -345,6 +345,7 @@ jobs:
           pacman -Sc --noconfirm || true
           rm -f /var/cache/pacman/pkg/*.part
       - name: Publish AppStream catalogue
+        shell: bash
         run: python3 scripts/build-store-catalog.py repo/x86_64/store-v1.json
       - name: Add landing page
         shell: bash

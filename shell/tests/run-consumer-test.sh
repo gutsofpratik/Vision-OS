@@ -30,7 +30,8 @@ g++ -std=c++20 -fPIC -Wall -Wextra \
     "$work"/moc_*.cpp \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6DBus) \
     -o "$work/consumer-test"
-mkdir -p "$work/home"
+mkdir -p "$work/home" "$work/tmp"
+export TMPDIR="$work/tmp"
 HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
 XDG_DATA_HOME="$work/home/.local/share" \
 QT_QPA_PLATFORM=offscreen DBUS_SESSION_BUS_ADDRESS=/dev/null \

@@ -42,7 +42,7 @@ public:
                  KeywordsRole, CategoriesRole };
     explicit AppsModel(QObject* parent=nullptr);
     ~AppsModel() override;
-    bool loading() const { return m_scanInFlight; }
+    bool loading() const { return m_initialScanScheduled || m_scanInFlight; }
     int trashCount() const { return m_trashCount; }
     bool trashEmpty() const { return m_trashCount <= 0; }
     QString trashPath() const;
@@ -256,6 +256,7 @@ private:
     struct ScanGate { std::mutex mutex; bool alive = true; };
     std::shared_ptr<ScanGate> m_scanGate
         = std::make_shared<ScanGate>();
+    bool m_initialScanScheduled = true;
     bool m_scanInFlight = false;
     bool m_scanPending = false;
     bool m_scanPendingForce = false;
