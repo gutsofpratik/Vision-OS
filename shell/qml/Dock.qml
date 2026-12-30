@@ -2776,12 +2776,22 @@ Window {
             NumberAnimation { duration: win.contextName !== ""
                               ? Theme.popInMs : Theme.popOutMs
                               easing.type: Easing.OutQuint } }
-        width: Math.max(200 * win.uiScale, Math.min(
-            ctxMetrics.width + 32 * win.uiScale,
-            Math.min(360 * win.uiScale, win.vertical
+        // Menu metrics are LOGICAL px, never uiScale: uiScale
+        // is the Dock plate's screen-height proportion only.
+        // Multiplying the menu by it made right-click dialogs
+        // balloon on tall screens (Pratik Dec 30: "dialog sare
+        // bade aare hai scale ke hisab se set nhi hai") --
+        // 1080p gave 300px wide, 42px rows, 19.5px font vs
+        // MenuBar's fixed 13px/28px rows. Same fixed menu
+        // grammar as MenuBar; Qt logical px already carry the
+        // display scale. Width fits longest label + glyph
+        // gutter (32) + margins (24), capped 360.
+        width: Math.max(200, Math.min(
+            ctxMetrics.width + 56,
+            Math.min(360, win.vertical
                 ? win.bdScreenW - win.plateThick - 40
                 : win.bdScreenW - 16)))
-        height: contextCol.implicitHeight + 12 * win.uiScale; radius: Theme.radiusMenu * win.uiScale
+        height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         x: win.vertical
            ? (win.dockLeft ? plate.x + plate.width + 10
@@ -2801,11 +2811,11 @@ Window {
            : plate.y - height - 10
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
-                 anchors.margins: 6 * win.uiScale; spacing: 0
+                 anchors.margins: 6; spacing: 0
             Repeater { model: win.contextItems
                 Item { id: ctxItem; required property var modelData
                     required property int index
-                    width: contextCol.width; height: 28 * win.uiScale
+                    width: contextCol.width; height: 28
                     // Disabled options fade as a whole row
                     // (Pratik Dec 22); inert already.
                     opacity: ctxItem.modelData.enabled === false
@@ -2835,23 +2845,23 @@ Window {
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
                     Text { anchors.left: parent.left
-                           anchors.leftMargin: 9 * win.uiScale
+                           anchors.leftMargin: 9
                            anchors.verticalCenter: parent.verticalCenter
                            visible: ctxItem.modelData.checked === true
                            text: "✓"; textFormat: Text.PlainText
                            color: Theme.text; font.family: Theme.font
-                           font.pixelSize: Theme.fontSize * win.uiScale }
+                           font.pixelSize: Theme.fontSize }
                     GlassUI.GlassIcon { anchors.left: parent.left
                            visible: ctxItem.modelData.checked !== true
-                           anchors.leftMargin: 9 * win.uiScale
+                           anchors.leftMargin: 9
                            anchors.verticalCenter: parent.verticalCenter
                            name: ctxItem.modelData.glyph || "info"
-                           width: 15 * win.uiScale; height: 15 * win.uiScale
+                           width: 15; height: 15
                            color: ctxItem.modelData.enabled !== false
                                   && (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text }
-                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 32 * win.uiScale
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left; anchors.leftMargin: 32
                            anchors.right: parent.right; anchors.rightMargin: 10
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
@@ -2867,7 +2877,7 @@ Window {
                            styleColor: win.ctxHalo
                            Behavior on color { ColorAnimation {
                                duration: Theme.hoverMs } }
-                           font.family: Theme.font; font.pixelSize: Theme.fontSize * win.uiScale
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
                            font.weight: Font.Normal }
                     HoverHandler { id: ctxHover
                         onHoveredChanged: if (hovered
