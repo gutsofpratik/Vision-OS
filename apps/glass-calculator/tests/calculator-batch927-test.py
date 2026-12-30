@@ -16,6 +16,10 @@ ck("F7 prog div0/shift error + paste cap + base subscript", "division by zero" i
 ck("F8 strict convert + INR default + unit roving/scrollbar", "function parseStrictNumber" in src and 'rateCodeInput.text.trim().toUpperCase() || "INR"' in src and "activeFocusOnTab: unitRow.selected" in src and "fromScrollThumb" in src)
 ck("F9 RTL mirroring + IC op keys", src.count("LayoutMirroring.enabled")>=3 and "Theme.increaseContrast ? \"#b25e00\"" in src)
 ck("F10 tape roving/delete-focus + mainArea follows sidebar + toggle anchored", "activeFocusOnTab: tapeRow.index === tapeList.currentIndex" in src and "function deleteTapeRow" in src and "width: Math.max(0, parent.width - tapeSidebar.width)" in src and "win.showTape ? win.tapeW - width - 10 : 78" in src)
+# Dec 30 photo: full-height sidebar material (no transparent
+# titlebar strip), narrower than keypad, toggle inside seam.
+ck("F11 sidebar full-height material + 152 width", "anchors.fill: parent; anchors.topMargin: 44" not in src and "squareTop: true" not in src and "tapeW: showTape ? 152 : 0" in src and "width: win.showTape ? win.tapeW : 0" in src and "anchors.topMargin: 56" in src and "y: 44; height: parent.height - 44" in src)
+ck("F11 mode glyph 20 + equals label", 'name: "calculator"' in src and "width: 20; height: 20" in src and 'k("=", "eq", "eq")' in src)
 for n,ok in checks: print(("PASS " if ok else "FAIL ")+n)
 print(f"{sum(ok for _,ok in checks)}/{len(checks)}")
 sys.exit(0 if all(ok for _,ok in checks) else 1)
