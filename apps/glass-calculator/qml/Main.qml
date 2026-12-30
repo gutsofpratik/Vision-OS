@@ -76,7 +76,9 @@ GlassWindow {
     // under the rate editor, refreshed on save/clear/category.
     property string rateStatus: ""
 
-    readonly property int tapeW: showTape ? 248 : 0
+    // 208, not 248: history must stay narrower than the 240
+    // basic keypad (Dec 30 photo: 248 read as half the window).
+    readonly property int tapeW: showTape ? 208 : 0
     function baseSize() {
         if (mode === "scientific") return { w: 693, h: 434 }
         if (mode === "programmer") return { w: 534, h: showBinary ? 594 : 517 }
@@ -1118,7 +1120,7 @@ GlassWindow {
             id: sidebarBtn
             // F10: rides the sidebar top-right edge when open (f-0328),
             // sits by the traffic lights when closed.
-            x: win.showTape ? 210 : 78
+            x: win.showTape ? 164 : 78
             Behavior on x { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
             GlassSidebarToggle { sidebarOpen: win.showTape
@@ -1167,7 +1169,7 @@ GlassWindow {
                                                  : win.openMenu()
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "calculator"
-                        width: 18; height: 18
+                        width: 20; height: 20
                         color: modeMenu.shown ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text }
             MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: { modeBtn.forceActiveFocus()
@@ -1182,22 +1184,31 @@ GlassWindow {
     }
 
     // ================= body =================
+    // Full-height row: the history sidebar material must cover
+    // the toolbar strip too. GlassWindow cuts its opaque body
+    // out full-height under the registered sidebar pane, so a
+    // sidebar starting below the toolbar left a transparent
+    // 44px strip showing raw wallpaper (Dec 30 photo: light
+    // blue titlebar over a black sidebar). mainArea carries
+    // the toolbar offset instead; keypad geometry unchanged.
     Row {
-        anchors.fill: parent; anchors.topMargin: 44
+        anchors.fill: parent
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
         // ---------- history sidebar ----------
         Item {
             id: tapeSidebar
             visible: width > 1; clip: true
-            width: win.showTape ? 248 : 0; height: parent.height
+            width: win.showTape ? win.tapeW : 0; height: parent.height
             Behavior on width { NumberAnimation {
                 duration: Theme.sidebarAnimMs
                 easing.type: Easing.OutCubic } }
-            // Flush left/bottom under the toolbar (Dec 23: no
-            // floating inset); top corners squared at the seam.
-            GlassSidebar { anchors.fill: parent; squareTop: true
-                Column { anchors.fill: parent; anchors.margins: 12; spacing: 10
+            // Flush full-height (traffic lights live inside the
+            // sidebar material, mac grammar); content starts
+            // below the 44px toolbar.
+            GlassSidebar { anchors.fill: parent
+                Column { anchors.fill: parent; anchors.margins: 12
+                         anchors.topMargin: 56; spacing: 10
                     Row { width: parent.width
                           visible: Calc.tapeEntries.length > 0
                         Text { textFormat: Text.PlainText; id: historyTitle; text: qsTr("History")
@@ -1221,7 +1232,8 @@ GlassWindow {
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.pendingClear = "tape"
                                                  clearDialog.open() } } }
-                    Item { width: parent.width; height: parent.height - 36
+                    Item { width: parent.width
+                           height: parent.height - (Calc.tapeEntries.length > 0 ? 36 : 0)
                         GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                                anchors.bottom: emptyTapeText.top
                                anchors.bottomMargin: Theme.space10
@@ -1353,7 +1365,7 @@ GlassWindow {
             // F10: follow the animated sidebar width (no gap/overlap
             // during the slide); F3 minimum keeps this non-negative.
             width: Math.max(0, parent.width - tapeSidebar.width)
-            height: parent.height
+            y: 44; height: parent.height - 44
             SequentialAnimation { id: modeFade
                 NumberAnimation { target: mainArea; property: "opacity"
                                   to: 0.3; duration: Theme.fadeMs / 2 }
