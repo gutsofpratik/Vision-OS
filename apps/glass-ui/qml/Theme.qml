@@ -150,6 +150,19 @@ QtObject {
     // mirroring shell Theme. Clear material otherwise.
     property bool increaseContrast: false
     property bool reduceMotion: false
+    // Software/VM graphics (set by GlassWindow from its
+    // GraphicsInfo gate, same truth as the corner clip /
+    // GlassSlab): app entrance/exit/sidebar/spring durations
+    // snap to 0 below, mirroring shell Theme gen740. On the
+    // software backend every animation frame is a full-window
+    // raster + KWin llvmpipe blend; under TCG load a frame
+    // takes seconds, so a 110-240 ms transition is minutes
+    // of invisible-but-open app window (gen746 screenshot
+    // run: processes ran, Dock dots appeared, most app
+    // windows never painted). First frame is the settled
+    // window. Real GPUs keep full motion; nothing else in
+    // this Theme changes on software.
+    property bool softwareGlass: false
     // One shared solid-glass gate: a dozen tokens below used to
     // each re-evaluate `reduceTransparency || increaseContrast`
     // whenever dark/glassAlpha moved (slider drags repaint all).
@@ -669,8 +682,8 @@ QtObject {
     // show/hide slide ~240ms critically-damped ease-out (mac
     // sidebar toggle), selection/hover colour fades short.
     // Reduce Motion collapses all of it to instant/opacity.
-    readonly property int sidebarAnimMs: reduceMotion ? 0 : 240
-    readonly property int sidebarFadeMs: reduceMotion ? reduceMotionColorMs : 110
+    readonly property int sidebarAnimMs: reduceMotion || softwareGlass ? 0 : 240
+    readonly property int sidebarFadeMs: softwareGlass ? 0 : reduceMotion ? reduceMotionColorMs : 110
     readonly property int groupHeaderLeft: 6
     readonly property int searchHeight: 32
     readonly property int rowHeight: 40           // grouped-list row
@@ -737,7 +750,7 @@ QtObject {
     readonly property real responsePage: 0.42
     readonly property real dampingChrome: 1.0     // never < 1 on chrome
     readonly property real exitFactor: 0.65       // exits = 0.65 x enter
-    readonly property int paneMs: 70
+    readonly property int paneMs: softwareGlass ? 0 : 70
     readonly property int paneTravel: 12
     readonly property int subpageTravel: 28
     readonly property int hoverMs: 0 // instant hover (Pratik Dec 20)
@@ -750,17 +763,17 @@ QtObject {
     readonly property int reduceMotionColorMs: 80
     // Sub-dialog family (dialog/sheet/popover/menu): enter/exit pairs,
     // exit = 0.65 x enter; scale/rise are spatial (0 under RM).
-    readonly property int dialogInMs: 110
-    readonly property int dialogOutMs: 70
+    readonly property int dialogInMs: softwareGlass ? 0 : 110
+    readonly property int dialogOutMs: softwareGlass ? 0 : 70
     readonly property real dialogScaleFrom: 0.96
-    readonly property int sheetInMs: 110
-    readonly property int sheetOutMs: 70
-    readonly property int popoverInMs: 90
-    readonly property int popoverOutMs: 60
+    readonly property int sheetInMs: softwareGlass ? 0 : 110
+    readonly property int sheetOutMs: softwareGlass ? 0 : 70
+    readonly property int popoverInMs: softwareGlass ? 0 : 90
+    readonly property int popoverOutMs: softwareGlass ? 0 : 60
     readonly property real popoverScaleFrom: 0.96
-    readonly property int menuInMs: 70
-    readonly property int menuOutMs: 50
-    readonly property int backdropMs: 60
+    readonly property int menuInMs: softwareGlass ? 0 : 70
+    readonly property int menuOutMs: softwareGlass ? 0 : 50
+    readonly property int backdropMs: softwareGlass ? 0 : 60
     readonly property int radiusDialog: 20
     readonly property int radiusSheet: 18
     readonly property int radiusPopover: 14
@@ -800,6 +813,6 @@ QtObject {
     function unregisterPopover(pop) {
         if (_currentPopover === pop) _currentPopover = null
     }
-    readonly property int springMs: reduceMotion ? 0 : 190
-    readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 70
+    readonly property int springMs: reduceMotion || softwareGlass ? 0 : 190
+    readonly property int fadeMs: softwareGlass ? 0 : reduceMotion ? reduceMotionFadeMs : 70
 }

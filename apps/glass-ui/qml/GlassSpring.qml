@@ -41,7 +41,10 @@ QtObject {
     readonly property real _r2: -_omega * (_zeta + _disc)
 
     function setTarget(newTarget, initialVelocity) {
-        if (spring.reduceMotion) {
+        // Software/VM: a spring is a FrameAnimation driving
+        // full-window software repaints per frame; settle
+        // instantly like Reduce Motion (gen746 app paint).
+        if (spring.reduceMotion || Theme.softwareGlass) {
             spring.jumpTo(newTarget)
             return
         }

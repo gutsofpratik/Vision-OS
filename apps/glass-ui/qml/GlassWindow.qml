@@ -740,6 +740,17 @@ Window {
         const hw = api !== GraphicsInfo.Software
                    && api !== GraphicsInfo.NullRhi
                    && api !== GraphicsInfo.Unknown
+        // App-paint root (gen746): entrance/exit here were
+        // already instant on software, but every internal
+        // Theme duration (dialog/sheet/popover/menu/sidebar/
+        // spring/fade) still animated -- each frame a
+        // full-window software raster queued behind KWin
+        // llvmpipe, so app windows sat invisible/unpainted
+        // for minutes in QEMU while Desktop/CC/Spotlight
+        // (shell Theme, gen740 snap) painted. Publish the
+        // same graphics truth to Theme so its durations
+        // snap to 0 on software only; GL keeps full motion.
+        if (!hw) Theme.softwareGlass = true
         if (hw) { // effect first, then enable (never a blank frame)
             win.contentItem.layer.effect =
                 cornerClipEffect.createObject(win.contentItem)
