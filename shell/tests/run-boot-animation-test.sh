@@ -5,7 +5,7 @@
 # plymouth hook) to quiet+splash / timeout 0 / hidden GRUB,
 # idempotently; recovery stays verbose; SystemDialog carries
 # no Vision logo; the Plymouth logo slot is a transparent
-# placeholder (Pratik's file not yet shared, never invented).
+# white eye mark (Pratik's file, Dec 26; never redesigned).
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 root=$(dirname -- "$(dirname -- "$here")")
@@ -74,10 +74,10 @@ sh -c '. "$1"; _sync_boot_animation "$2" "$3"' _ \
 check "live/non-installed system untouched" \
   '[ -z "$(find "$work/live" -type f)" ]'
 # Logo slot: transparent placeholder, theme + bar present.
-check "logo slot placeholder transparent 1x1" \
-  'python3 -c "from PIL import Image; im=Image.open(\"$root/shell/data/plymouth/themes/vision/logo.png\"); assert im.size==(1,1) and im.convert(\"RGBA\").getpixel((0,0))[3]==0"'
-check "theme script: logo slot + progress, no invented logo" \
-  'grep -q "Image(\"logo.png\")" "$root/shell/data/plymouth/themes/vision/vision.script" && grep -q SetBootProgressFunction "$root/shell/data/plymouth/themes/vision/vision.script"'
+check "boot logo is Pratik white mark 512x512 with alpha" \
+  'python3 -c "from PIL import Image; im=Image.open(\"$root/shell/data/plymouth/themes/vision/logo.png\").convert(\"RGBA\"); assert im.size==(512,512); a=im.getchannel(\"A\"); assert a.getextrema()==(0,255)"'
+check "theme script: logo + progress, quit hides logo" \
+  'grep -q "Image(\"logo.png\")" "$root/shell/data/plymouth/themes/vision/vision.script" && grep -q SetBootProgressFunction "$root/shell/data/plymouth/themes/vision/vision.script" && grep -q "logo_sprite.SetOpacity(0)" "$root/shell/data/plymouth/themes/vision/vision.script"'
 check "shutdown dialog has no Vision logo" \
   '! grep -q VisionLogo "$root/shell/qml/SystemDialog.qml"'
 exit $fail

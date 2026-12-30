@@ -474,14 +474,21 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     // Foreign window verbs are real (one-shot KWin script on the
     // active window, see invokeAction); desktop has no window.
     const bool windowReal = !desktop;
-    QVariantList file, edit, view, go, window, help;
+    QVariantList shell, file, edit, view, go, window, help;
+    // App ids are case-carrying (org.glassos.Terminal /
+    // org.glassos.Settings from the apps + desktop files, lower
+    // case from QA fixtures): profile lookup must not depend on
+    // that casing or Terminal/Settings fall through to the
+    // generic profile and their real menus never show in the
+    // bar before/without a publish (Dec 30 audit).
+    const QString appIdLower = appId.toLower();
     if (!glass && !desktop) {
         // Foreign app exporting no menus (dbusmenu apps never
         // reach here -- their real menus replace this list):
         // honest minimum only. File/Edit/View/Go/Help stay
         // empty; the Window menu built below is real (KWin
         // verbs on the focused window).
-    } else if (appId == QStringLiteral("org.glassos.files") && desktop) {
+    } else if (appIdLower == QStringLiteral("org.glassos.files") && desktop) {
         // Desktop fallback (Pratik Dec 20: "Ye desktop kyu aara hai
         // top ke"): no window focused = Files is the active app,
         // Finder grammar File/Edit/View/Go/Window/Help. Enabled
@@ -516,7 +523,7 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
               item("Computer", "app:go-computer"), sep(),
               item("Go to Folder…", "app:go-to-folder"),
               item("Trash", "app:go-trash")};
-    } else if (appId == QStringLiteral("org.glassos.files")) {
+    } else if (appIdLower == QStringLiteral("org.glassos.files")) {
 
         // Finder grammar, mirroring Files' own published appMenus
         // (apps/glass-files) action for action: this profile is
@@ -549,19 +556,41 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
               item("Computer", "app:go-computer"), sep(),
               item("Go to Folder…", "app:go-to-folder"),
               item("Trash", "app:go-trash")};
-    } else if (appId == QStringLiteral("org.glassos.settings")) {
-        file = {item("Close Window", "app:close")};
-        edit = {item("Undo", "app:undo"), sep(), item("Copy", "app:copy"),
-                item("Paste", "app:paste")};
-        view = {item("Search Settings…", "app:search"), sep(),
-                item("Light Appearance", "appearance")};
-    } else if (appId == QStringLiteral("org.glassos.terminal")) {
-        file = {item("New Tab", "app:new-tab"), item("New Window", "app:new-window"),
-                sep(), item("Close Tab", "app:close-tab")};
+    } else if (appIdLower == QStringLiteral("org.glassos.settings")) {
+        // Mirror Settings' published appMenus action for action
+        // (apps/glass-settings), like Files above: this profile
+        // is what the bar shows before Settings publishes.
+        file = {item("Search Settings", "app:search"), sep(),
+                item("Close Window", "app:close")};
         edit = {item("Copy", "app:copy"), item("Paste", "app:paste"),
-                sep(), item("Find…", "app:find")};
-        view = {item("Split Right", "app:split-right"),
-                item("Split Below", "app:split-below")};
+                item("Select All", "app:select-all")};
+        view = {item("Back", "app:back"),
+                item("General", "app:general"),
+                item("Users", "app:users")};
+    } else if (appIdLower == QStringLiteral("org.glassos.terminal")) {
+        // Mirror Terminal's published appMenus action for
+        // action (apps/glass-terminal): Shell (New Tab / Split
+        // / Reopen / Save Transcript / Close Pane), Edit (Find
+        // in Terminal), View (Profile). The old profile invented
+        // New Window / Close Tab verbs Terminal never handles
+        // and dropped Save Transcript + Profile (Dec 30 audit).
+        shell = {item("New Tab", "app:new-tab"),
+                 item("Split Right", "app:split-right"),
+                 item("Split Below", "app:split-below"),
+                 item("Reopen Closed Tab", "app:reopen-tab"), sep(),
+                 item("Save Transcript…", "app:export"),
+                 item("Close Pane", "app:close-pane"),
+                 item("Close Window", "app:close")};
+        edit = {item("Copy", "app:copy"), item("Paste", "app:paste"),
+                item("Select All", "app:select-all"), sep(),
+                item("Find in Terminal…", "app:find"),
+                item("Clear Scrollback", "app:clear")};
+        view = {item("Previous Prompt", "app:prev-prompt"),
+                item("Next Prompt", "app:next-prompt"), sep(),
+                item("Profile…", "app:profile"),
+                item("Bigger Text", "app:bigger"),
+                item("Smaller Text", "app:smaller"),
+                item("Actual Size", "app:actual-size")};
     } else {
         // Glass app without a dedicated profile, or desktop:
         // Edit routes to the app itself (glass-ui edit fallback
@@ -627,6 +656,7 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     help = {item("About " + name, "app:about", glass || desktop),
             item("Search Actions…", "search")};
     QVariantList menus;
+    if (!shell.isEmpty()) menus << menu("Shell", shell);
     if (!file.isEmpty()) menus << menu("File", file);
     if (!edit.isEmpty()) menus << menu("Edit", edit);
     if (!view.isEmpty()) menus << menu("View", view);

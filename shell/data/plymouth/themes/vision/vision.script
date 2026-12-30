@@ -36,6 +36,7 @@ fill_sprite.SetPosition(bar_x, bar_y, 2);
 fill_image = Image("bar-fill.png");
 
 // Boot logo: centred above the bar.
+logo_sprite = Sprite();
 logo_image = Image("logo.png");
 if (logo_image.GetWidth() > 1) {
     logo_w = logo_image.GetWidth();
@@ -88,6 +89,7 @@ fun display_normal_callback() {
 Plymouth.SetDisplayNormalFunction(display_normal_callback);
 
 fun quit_callback() {
+    logo_sprite.SetOpacity(0);
     track_sprite.SetOpacity(0);
     fill_sprite.SetOpacity(0);
     prompt_sprite.SetOpacity(0);

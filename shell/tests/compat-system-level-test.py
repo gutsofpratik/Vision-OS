@@ -71,6 +71,19 @@ for label in ("New Tab", "Find in Terminal", "Save Transcript",
               "Profile", '"Shell"'):
     check(label in term, f"Terminal menu missing {label}")
 
+# Shell-level profile must mirror Terminal's real menus and
+# match its case-carrying appId (Dec 30: org.glassos.Terminal
+# fell through to the generic profile; Save Transcript/Profile
+# missing, dead New Window/Close Tab invented).
+focused = (ROOT / "shell/src/focusedapp.cpp").read_text()
+check("appId.toLower()" in focused,
+      "shell menu profile lookup is case-sensitive again")
+for label in ("Save Transcript", "Profile", "Find in Terminal",
+              "Reopen Closed Tab", "Close Pane"):
+    check(label in focused, f"shell Terminal profile missing {label}")
+check("app:new-window" not in focused and "app:close-tab" not in focused,
+      "shell Terminal profile invents verbs Terminal never handles")
+
 settings = (ROOT / "apps/glass-settings/qml/Main.qml").read_text()
 check(settings.count("active: wanted ||") == 4,
       "Settings wanted pane must incubate parallel to first paint")
