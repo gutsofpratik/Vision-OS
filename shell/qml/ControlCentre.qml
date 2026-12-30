@@ -893,8 +893,14 @@ Window {
                            | Qt.AltModifier)))
                 return
             if (event.key === Qt.Key_Escape) {
+                // Esc cancels an armed Space/dwell only;
+                // otherwise it must reach the window Escape
+                // shortcut (back/close) -- accepting it here
+                // unconditionally made Esc dead whenever a
+                // circle held focus (Stage/Dark/Screenshot).
+                var wasArmed = circ.spaceArmed
                 circ.spaceArmed = false; circ.dwellCancel()
-                event.accepted = true
+                event.accepted = wasArmed
             } else if (event.key === Qt.Key_Left
                        || event.key === Qt.Key_Right) {
                 var fwd = (event.key === Qt.Key_Right)
@@ -2845,6 +2851,12 @@ Window {
                         TextFieldLike { id: pickerSearch; objectName: "pickerSearch"
                             width: 240; height: 36
                             placeholder: "Search Controls"
+                            // Empty-search Esc: TextFieldLike
+                            // accepts it and emits this signal;
+                            // unconnected, Esc was dead in the
+                            // Add view (search holds focus).
+                            // Same step as the Escape shortcut.
+                            onEscapePressed: win.view = "edit"
                             onTextChanged: win.pickerQuery =
                                 text.trim().toLowerCase() }
                         Row { width: parent.width
