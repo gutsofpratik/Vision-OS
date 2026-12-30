@@ -189,9 +189,13 @@ _drop_input_group() {
 # Dec 21 20:20 IST): enable creates the symlink offline;
 # --now only when systemd is actually running.
 _enable_greeter_watchdog() {
-  systemctl enable glass-greeter-watchdog.timer >/dev/null 2>&1 || true
+  # Resident daemon since gen744 gate (timer respawn
+  # burned >1 CPU-s/tick under TCG): retire any enabled
+  # timer so ticks never double-run, arm the service.
+  systemctl disable --now glass-greeter-watchdog.timer >/dev/null 2>&1 || true
+  systemctl enable glass-greeter-watchdog.service >/dev/null 2>&1 || true
   if [ -d /run/systemd/system ]; then
-    systemctl start glass-greeter-watchdog.timer >/dev/null 2>&1 || true
+    systemctl restart glass-greeter-watchdog.service >/dev/null 2>&1 || true
   fi
   return 0
 }

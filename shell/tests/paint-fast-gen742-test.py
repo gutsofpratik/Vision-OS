@@ -40,7 +40,8 @@ def read(rel):
 
 panel = read("shell/src/paneldata.h")
 main = read("shell/src/main.cpp")
-timer = read("shell/data/systemd/glass-greeter-watchdog.timer")
+svc = read("shell/data/systemd/glass-greeter-watchdog.service")
+wd = read("shell/data/systemd/glass-greeter-watchdog")
 
 check("backoff helper", "presentProofReissueDue" in panel
       and "presentProofReissueIntervalMs" in panel)
@@ -59,8 +60,9 @@ check("swap resets backoff",
       main.count("proofIssues = 0") >= 2)
 check("overlay proof deferred",
       "kPresentOverlayProofStaleMs" in main)
-check("watchdog timer 15s", "OnUnitActiveSec=15s" in timer)
-check("watchdog boot 10s kept", "OnBootSec=10s" in timer)
+# Gen744: resident daemon replaces timer respawn.
+check("watchdog daemon 15s", "read -t 15" in wd and "--daemon" in svc)
+check("watchdog boot 10s kept", "read -t 10" in wd)
 
 # --- Queue timing simulation -------------------------
 # Single compositor server, service time S per commit

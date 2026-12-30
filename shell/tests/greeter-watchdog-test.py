@@ -294,11 +294,18 @@ check("leaked GLASS_WD_* state ignored",
       (state/"stage").read_text().strip() == "1")
 
 # Static pins: timer speed, scriptlet, depends, theme.
-timer = (ROOT/"shell/data/systemd/glass-greeter-watchdog.timer").read_text()
-# Gen742: 5s respawn burned 1.0-1.8 CPU-s/tick under
-# TCG logged-in; 15s cadence, same 45/180s stage bounds.
-check("timer 15s", "OnUnitActiveSec=15s" in timer)
-check("timer boot 10s", "OnBootSec=10s" in timer)
+# Gen744 gate: even 15s oneshot respawn burned
+# 1.04-1.18 CPU-s/tick under TCG (sh exec+parse).
+# Resident daemon, same 15s cadence / 10s first tick /
+# 45/180s stage bounds; timer unit retired.
+svc = (ROOT/"shell/data/systemd/glass-greeter-watchdog.service").read_text()
+wd = (ROOT/"shell/data/systemd/glass-greeter-watchdog").read_text()
+check("daemon resident", "Type=simple" in svc
+      and "--daemon" in svc and "Restart=always" in svc)
+check("daemon cadence 15s", "read -t 15" in wd)
+check("daemon first tick 10s", "read -t 10" in wd)
+check("timer retired", not
+      (ROOT/"shell/data/systemd/glass-greeter-watchdog.timer").exists())
 install = (ROOT/"packaging/glass-shell/glass-shell.install").read_text()
 for s in ("_fix_sddm_home", "/var/lib/sddm/.cache", "chown sddm:sddm",
           "zzzz-vision-x11-fallback.conf",

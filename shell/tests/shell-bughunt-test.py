@@ -23,12 +23,14 @@ wd = read("shell/data/systemd/glass-greeter-watchdog")
 check("wd asks Class", "-p Class" in wd)
 check("wd greeter class skipped", '"Class=greeter"' in wd)
 check("wd user class stands down", '"Class=user"' in wd)
-check("wd stops own timer",
-      "systemctl stop glass-greeter-watchdog.timer" in wd)
+# Resident daemon (gen744): stands down per tick on
+# login, never stops itself (logout must stay guarded).
+check("wd never stops itself",
+      "systemctl stop glass-greeter-watchdog" not in wd)
 check("wd session check before greeter probe",
       wd.index("list-sessions") < wd.index("pgrep -u sddm"))
-check("wd tty keeps timer (no stop in tty branch)",
-      '*"Type=tty"*) exit 0 ;;' in wd)
+check("wd tty stands down (no stop in tty branch)",
+      '*"Type=tty"*) return 0 ;;' in wd)
 
 # 2. Panels persistent in Main.qml (Dec 23; Loader panels
 # never mapped in VM); per-panel focus-retry /

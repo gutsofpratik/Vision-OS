@@ -42,6 +42,16 @@
 # stands down forever: after 600s with no tty user
 # logged in, the stage machine retries the greeter.
 set -u
+# Gen744 gate: tick body was already builtins-only and
+# early-exit, yet each tick still consumed 1.04-1.18
+# CPU-s under TCG -- that is the per-tick /bin/sh exec +
+# libc + script parse, not the tick work. The service
+# now runs this script resident (--daemon): wd_tick is
+# the unchanged tick body, looped every 15s with a
+# zero-spawn FIFO read as the sleep, so a healthy /
+# logged-in tick forks nothing and execs nothing.
+# Single-shot mode (no arg) is unchanged for the harness.
+wd_tick() {
 # GLASS_WD_* overrides are test-harness only (security
 # batch571). This unit runs as root (no User=), and the
 # overrides were honoured unconditionally: leaked/manager
@@ -114,7 +124,7 @@ case "$now" in ''|*[!0-9]*)
     [ "$now" -gt 0 ] 2>/dev/null || now=$(date +%s)
     ;;
 esac
-[ -d "$state" ] || mkdir -p "$state" 2>/dev/null || exit 0
+[ -d "$state" ] || mkdir -p "$state" 2>/dev/null || return 0
 # Marker clear without a spawn in the common case
 # (markers already gone): rm only if one exists.
 wd_clear_markers() {
@@ -166,7 +176,7 @@ if [ -n "$wd_heartbeat" ] && [ -f "$wd_heartbeat" ]; then
         && [ $((now - _hb_epoch)) -ge 0 ] \
         && [ $((now - _hb_epoch)) -le 10 ] \
         && kill -0 "$_hb_pid" 2>/dev/null; then
-        exit 0
+        return 0
     fi
 fi
 
@@ -321,7 +331,7 @@ if [ ! -d "$wd_sessions_dir" ]; then
         sddm_state=$(systemctl show sddm.service \
             -p ActiveState --value 2>/dev/null || echo unknown)
         case "$sddm_state" in
-            activating|reloading|deactivating) exit 0 ;;
+            activating|reloading|deactivating) return 0 ;;
         esac
     fi
 fi
@@ -369,10 +379,10 @@ if [ -d "$wd_sessions_dir" ]; then
         fi
         case "$_state" in
             active) ;;
-            *) [ "$_class" = "user" ] && exit 0; continue ;;
+            *) [ "$_class" = "user" ] && return 0; continue ;;
         esac
         case "$_type" in
-            tty) exit 0 ;;
+            tty) return 0 ;;
             *)
                 case "$_class" in
                     user) ;;
@@ -382,7 +392,7 @@ if [ -d "$wd_sessions_dir" ]; then
                        esac ;;
                 esac
                 wd_clear_markers
-                exit 0 ;;
+                return 0 ;;
         esac
     done
 else
@@ -415,11 +425,11 @@ else
         # leave the watchdog armed for the greeter after it.
         case "$props" in
             *"State=active"*) ;;
-            *"Class=user"*) exit 0 ;;
+            *"Class=user"*) return 0 ;;
             *) continue ;;
         esac
         case "$props" in
-            *"Type=tty"*) exit 0 ;;
+            *"Type=tty"*) return 0 ;;
             *"Class=user"*|*"Type=wayland"*|*"Type=x11"*)
                 wd_clear_markers
                 # Boot-blank P0 Dec 26: do NOT stop our timer.
@@ -430,7 +440,7 @@ else
                 # down here in one loginctl pass; that is the
                 # price of never leaving a dead greeter
                 # unguarded.
-                exit 0 ;;
+                return 0 ;;
         esac
     done
 
@@ -498,7 +508,7 @@ if [ "$sddm_active" -eq 1 ] \
     elif [ $((now - healthy_since)) -ge 120 ]; then
         wd_clear_markers
     fi
-    exit 0
+    return 0
 fi
 [ -e "$state/healthy-since" ] && rm -f "$state/healthy-since"
 
@@ -539,9 +549,9 @@ if [ -z "$age" ]; then
 fi
 case "$age" in ''|*[!0-9-]*) age=999 ;; esac
 if [ "$spawn_proof" -eq 1 ]; then
-    [ "$age" -lt 180 ] && exit 0
+    [ "$age" -lt 180 ] && return 0
 else
-    [ "$age" -lt 45 ] && exit 0
+    [ "$age" -lt 45 ] && return 0
 fi
 
 # Stage machine: 0=restart sddm, 1=Wayland software
@@ -559,7 +569,7 @@ stage_gap=60
 [ "$spawn_proof" -eq 1 ] && stage_gap=180
 if [ "$stage" -gt 0 ] && [ "$stage" -le 2 ] \
     && [ $((now - stage_at)) -lt "$stage_gap" ]; then
-    exit 0
+    return 0
 fi
 if [ "$stage" -gt 2 ]; then
     # No stand-down-forever (gen735: stage 3 + tty1 was
@@ -570,7 +580,7 @@ if [ "$stage" -gt 2 ]; then
     # software-render conf from stage 1 stays in place,
     # so the retry keeps the safer render path.
     if [ $((now - stage_at)) -lt 600 ]; then
-        exit 0
+        return 0
     fi
     logger -t glass-greeter-watchdog \
         "tty offer unused 600s; retrying greeter"
@@ -630,4 +640,36 @@ case "$stage" in
     } > "$tty" 2>/dev/null || true
     ;;
 esac
-exit 0
+return 0
+}
+
+if [ "${1:-}" = "--daemon" ]; then
+    # First tick after 10s, matching the retired timer's
+    # OnBootSec=10s: sddm's daemon must exist before the
+    # file-proof scan can judge it dead (age=999 path).
+    _wd_fifo=/run/glass-greeter-watchdog/.sleep
+    if [ "${GLASS_WD_TEST_HARNESS:-}" = "1" ]; then
+        case "${GLASS_WD_STATE:-}" in
+            /tmp/*|/var/tmp/*|/dev/shm/*)
+                _wd_fifo=$GLASS_WD_STATE/.sleep ;;
+        esac
+    fi
+    mkdir -p "${_wd_fifo%/.sleep}" 2>/dev/null || true
+    [ -p "$_wd_fifo" ] || mkfifo "$_wd_fifo" 2>/dev/null || true
+    if [ -p "$_wd_fifo" ] && [ -n "${BASH_VERSION:-}" ]; then
+        exec 9<>"$_wd_fifo"
+        read -t 10 -u 9 _wd_sleep || true
+        while :; do
+            wd_tick
+            read -t 15 -u 9 _wd_sleep || true
+        done
+    fi
+    # Non-bash /bin/sh has no read -t: external sleep
+    # still avoids the sh+parse respawn per tick.
+    sleep 10
+    while :; do
+        wd_tick
+        sleep 15
+    done
+fi
+wd_tick

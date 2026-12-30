@@ -3,12 +3,18 @@ Description=Vision: login screen watchdog (never blank)
 After=sddm.service
 
 [Service]
-Type=oneshot
-ExecStart=/usr/lib/glassos/glass-greeter-watchdog
-# Gen740: the tick must never compete with KWin's
-# cursor/input thread or the shell GUI thread on a
-# 2-vCPU software-render VM. Hot path is builtins-only
-# now; deprioritise what remains (stage actions are
-# rare and latency-tolerant at 5 s cadence).
+# Gen744 gate: oneshot+timer respawned /bin/sh every
+# 15s and each tick consumed 1.04-1.18 CPU-s under TCG
+# (exec+libc+parse; tick body is builtins-only). Resident
+# daemon loops the same tick in-process: healthy and
+# logged-in ticks fork/exec nothing, CPU near zero.
+# First tick 10s after start (retired timer OnBootSec).
+Type=simple
+ExecStart=/usr/lib/glassos/glass-greeter-watchdog --daemon
+Restart=always
+RestartSec=5
 Nice=10
 CPUWeight=10
+
+[Install]
+WantedBy=multi-user.target

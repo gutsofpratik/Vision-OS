@@ -1,4 +1,4 @@
-enable glass-greeter-watchdog.timer
+enable glass-greeter-watchdog.service
 enable glass-pacman-lock-cleanup.service
 # Automatic install is the default (updates never silently stop):
 # without this line a fresh install that missed the installer

@@ -165,7 +165,6 @@ install(FILES data/sddm/conf.d/zz-vision-greeter.conf
 install(PROGRAMS data/systemd/glass-greeter-watchdog
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/glassos)
 install(FILES data/systemd/glass-greeter-watchdog.service
-              data/systemd/glass-greeter-watchdog.timer
     DESTINATION /usr/lib/systemd/system)
 # Boot-blank P0 Dec 26: sddm itself must restart when it
 # exits cleanly after a session error; the watchdog
