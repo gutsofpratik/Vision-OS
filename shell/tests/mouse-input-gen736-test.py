@@ -99,10 +99,15 @@ def run_fn(driver, kwinrc, marker=False, extra=None):
         env.pop("LIBGL_ALWAYS_SOFTWARE", None)
         env.pop("QT_QUICK_BACKEND", None)
         env.pop("GLASS_VM_EFFECTS", None)
+        env.pop("KWIN_FORCE_SW_CURSOR", None)
+        env.pop("KWIN_DRM_DISABLE_TRIPLE_BUFFERING", None)
         if extra:
             env.update(extra)
         script = (fn + '\nglass_vm_effects_off\n'
-                  'echo "COMPOSE=${KWIN_COMPOSE:-}"\n')
+                  'echo "COMPOSE=${KWIN_COMPOSE:-}"\n'
+                  'echo "SWCURSOR=${KWIN_FORCE_SW_CURSOR:-}"\n'
+                  'echo "NOTRIPLE="'
+                  '"${KWIN_DRM_DISABLE_TRIPLE_BUFFERING:-}"\n')
         r = subprocess.run(["bash", "-c", script], env=env,
                            capture_output=True, text=True,
                            timeout=30)
@@ -135,10 +140,30 @@ r, out, _ = run_fn("vmwgfx", "[Plugins]\nblurEnabled=true\n")
 check("vmwgfx effects off", "magiclampEnabled=false" in out)
 check("vmwgfx keeps GL compositing (SVGA3D)",
       "COMPOSE=\n" in r.stdout or r.stdout.endswith("COMPOSE=\n"))
+# Dec 30 mouse P0: vmwgfx HW cursor always fails (KDE
+# 478301), bochs has no cursor plane; force the software
+# fallback directly, drop the triple-buffer queue, and
+# stand shakecursor down. Real GPU untouched (below).
+check("vmwgfx software cursor forced",
+      "SWCURSOR=1" in r.stdout)
+check("vmwgfx triple buffering off", "NOTRIPLE=1" in r.stdout)
+check("vmwgfx shakecursor off",
+      "shakecursorEnabled=false" in out)
+r, out, _ = run_fn("bochs-drm", "[Plugins]\nblurEnabled=true\n")
+check("bochs software cursor forced", "SWCURSOR=1" in r.stdout)
+check("bochs triple buffering off", "NOTRIPLE=1" in r.stdout)
+check("bochs shakecursor off", "shakecursorEnabled=false" in out)
+r, out, _ = run_fn("vmwgfx", "[Plugins]\nblurEnabled=true\n",
+                   extra={"KWIN_FORCE_SW_CURSOR": "0",
+                          "KWIN_DRM_DISABLE_TRIPLE_BUFFERING": "0"})
+check("user cursor/triple values win",
+      "SWCURSOR=0" in r.stdout and "NOTRIPLE=0" in r.stdout)
 
 r, out, _ = run_fn("i915", "[Plugins]\nblurEnabled=true\n")
 check("i915 untouched", out == "[Plugins]\nblurEnabled=true\n")
 check("i915 no QPainter", "COMPOSE=Q" not in r.stdout)
+check("i915 cursor/triple untouched (working HW path)",
+      "SWCURSOR=\n" in r.stdout and "NOTRIPLE=\n" in r.stdout)
 r, out, _ = run_fn("i915", "[Plugins]\nblurEnabled=true\n",
                    extra={"KWIN_COMPOSE": "Q"})
 check("i915 inherited Q scrubbed too",

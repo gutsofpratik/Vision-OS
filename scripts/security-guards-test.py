@@ -14081,7 +14081,16 @@ check("D861 mouse/input compositor stand-down (gen736)",
           "shell/src/paneldata.h")
       and "overlayName=" in read("shell/src/main.cpp")
       and "mouse-input-gen736" in read(
-          "shell/tests/mouse-input-gen736-test.py"))
+          "shell/tests/mouse-input-gen736-test.py")
+      # Dec 30 mouse P0: VM software cursor (vmwgfx HW
+      # cursor always fails, KDE 478301) + no triple
+      # buffer queue + shakecursor stand-down.
+      and "KWIN_FORCE_SW_CURSOR=1" in read(
+          "profile/airootfs/usr/local/bin/glass-session")
+      and "KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1" in read(
+          "profile/airootfs/usr/local/bin/glass-session")
+      and "shakecursorEnabled" in read(
+          "profile/airootfs/usr/local/bin/glass-session"))
 
 # Gen737.1 greeter regression: QPainter compositing (the
 # KWIN_COMPOSE Q value) set unconditionally at every

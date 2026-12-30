@@ -207,7 +207,11 @@ glass_vm_effects_off() {
   # Each animates a window texture in software GL on
   # KWin's render path while the software cursor queues
   # behind it (bochs: no cursor plane).
-  local keys="blurEnabled glassEnabled contrastEnabled magiclampEnabled scaleEnabled fadeEnabled fadingpopupsEnabled slidingpopupsEnabled translucencyEnabled wobblywindowsEnabled minimizeanimationEnabled sheetEnabled glideEnabled dialogparentEnabled loginEnabled logoutEnabled squashEnabled screenedgeEnabled thumbnailasideEnabled windowgeometryEnabled highlightwindowEnabled"
+  # Dec 30 mouse P0: shakecursor is default-on and tracks
+  # every pointer motion in KWin to enlarge the cursor on
+  # a shake -- per-motion work on the input thread on VM
+  # drivers, for a cursor that is already lagging there.
+  local keys="blurEnabled glassEnabled contrastEnabled magiclampEnabled scaleEnabled fadeEnabled fadingpopupsEnabled slidingpopupsEnabled translucencyEnabled wobblywindowsEnabled minimizeanimationEnabled sheetEnabled glideEnabled dialogparentEnabled loginEnabled logoutEnabled squashEnabled screenedgeEnabled thumbnailasideEnabled windowgeometryEnabled highlightwindowEnabled shakecursorEnabled"
   if [[ "$vm" != "1" ]]; then
     # Back on a real GPU (disk moved out of the VM):
     # remove only the false lines WE wrote (marker), so
@@ -305,6 +309,30 @@ glass_vm_effects_off() {
   # on bochs) starves behind full-stack blends.
   # vmwgfx/virtio keep their refresh rate.
   glass_kwinrc_set KDE AnimationDurationFactor 0
+  # Dec 30 mouse P0 (Pratik VMware mouse stuck Dec 27
+  # 20:01; QEMU cursor 1-2 moves behind gen743/744/746):
+  # on vmwgfx the hardware-cursor attempt ALWAYS fails
+  # (KDE bug 478301: drmPrimeHandleToFD fails on vmwgfx)
+  # and bochs/simpledrm/qxl have no cursor plane, so
+  # every pointer move first pays a failed HW-cursor
+  # attempt + log spam on KWin's main thread, then the
+  # software fallback composite. Forcing the software
+  # cursor on VM drivers skips the doomed attempt; it
+  # does not change where the cursor is drawn (already
+  # the fallback). Triple buffering queues an extra
+  # frame behind slow VM composites, so the cursor
+  # frame lands a move late; disabling it on VM drivers
+  # removes that queue. Real GPUs untouched; an explicit
+  # user value for either variable wins.
+  if [[ -z "${KWIN_FORCE_SW_CURSOR:-}" ]]; then
+    export KWIN_FORCE_SW_CURSOR=1
+    extra_env+=(KWIN_FORCE_SW_CURSOR)
+  fi
+  if [[ -z "${KWIN_DRM_DISABLE_TRIPLE_BUFFERING:-}" ]]; then
+    export KWIN_DRM_DISABLE_TRIPLE_BUFFERING=1
+    extra_env+=(KWIN_DRM_DISABLE_TRIPLE_BUFFERING)
+  fi
+  echo "glass-session: VM: software cursor forced, triple buffering off (mouse P0)"
   if [[ "$no3d" == "1" ]]; then
     glass_kwinrc_set Compositing MaxFPS 30
     glass_kwinrc_set Compositing RefreshRate 30
