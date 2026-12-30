@@ -284,8 +284,13 @@ Item {
             ? Math.round(root.width) : 0
         if (pos.x + root.width >= w.width - 1
                 && "sidebarRightPaneWidth" in w) {
-            w.sidebarRightPaneWidth = physW
-            root._registered = "right"
+            // Dec 30: never assign a no-op 0 -- in QML any
+            // assignment destroys the caller's binding, so a
+            // bound pane closing to 0 lost its cut-out binding
+            // and reopened over the opaque body (slab).
+            if (physW !== 0 || root._registered === "right")
+                w.sidebarRightPaneWidth = physW
+            if (physW !== 0) root._registered = "right"
         } else if (pos.x <= 1
                 && "sidebarPaneWidth" in w
                 && (w.sidebarPaneWidth === 0
@@ -296,8 +301,9 @@ Item {
             // Apps that bind sidebarPaneWidth keep their binding:
             // it is non-zero whenever their pane is open, so this
             // branch never fires for them.
-            w.sidebarPaneWidth = physW
-            root._registered = "left"
+            if (physW !== 0 || root._registered === "left")
+                w.sidebarPaneWidth = physW
+            if (physW !== 0) root._registered = "left"
         }
     }
     onWidthChanged: root._registerPane()

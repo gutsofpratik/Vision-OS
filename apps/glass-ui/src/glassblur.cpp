@@ -55,6 +55,15 @@ static bool vmRenderer()
     return v;
 }
 
+bool GlassBlur::available() const
+{
+#ifdef GLASS_HAVE_KWINDOWSYSTEM
+    return !vmRenderer();
+#else
+    return false;
+#endif
+}
+
 void GlassBlur::apply(QObject* window, qreal leftWidth,
                       qreal rightWidth, bool enabled)
 {

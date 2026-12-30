@@ -343,10 +343,24 @@ QtObject {
     // a slab. Content stays pure opaque above. (Calibrated
     // on the study wallpaper render: lower than this and the
     // unblurred stripes read through the frost.)
+    // Set by GlassWindow from GlassBlur.available (Theme must
+    // not import GlassUI: singleton cycle risk).
+    property bool sidebarBlurAvailable: false
+    // Dec 30: alpha follows ACTUAL blur. sidebarBlurAvailable is
+    // false on VM/software renderers (gen736 mouse-freeze stand-
+    // down: glass-session also disables KWin blur there), so the
+    // low blur tint over sharp wallpaper read as a striped dark
+    // strip, not mac frost. No-blur = flat mac frost step below
+    // content (f-1491 dark charcoal / f-0529 light near-white),
+    // wallpaper cast only faint. Real-GPU blur path unchanged.
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#1b1b1d" : "#f4f4f6")
-        : dark ? Qt.rgba(0.13, 0.13, 0.14, 0.64 + glassAlpha * 0.24) // Dec 27: blur-behind (GlassBlur) averages wallpaper, tint can drop; Clear 0.69 / Tinted 0.83
-               : Qt.rgba(0.98, 0.98, 0.99, 0.86 + glassAlpha * 0.10)
+        : dark ? (sidebarBlurAvailable
+            ? Qt.rgba(0.13, 0.13, 0.14, 0.64 + glassAlpha * 0.24) // blur averages wallpaper; Clear 0.69 / Tinted 0.83
+            : Qt.rgba(0.13, 0.13, 0.14, 0.92 + glassAlpha * 0.08)) // no blur (VM): Clear 0.94 / Tinted 0.98 flat frost
+               : (sidebarBlurAvailable
+            ? Qt.rgba(0.98, 0.98, 0.99, 0.86 + glassAlpha * 0.10)
+            : Qt.rgba(0.98, 0.98, 0.99, 0.94 + glassAlpha * 0.06))
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,

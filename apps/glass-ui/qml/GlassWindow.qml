@@ -108,6 +108,7 @@ Window {
     // fill sits over sharp wallpaper and alpha must stay slab-high.
     // One wiring here fixes every app that binds sidebarPaneWidth.
     function _syncSidebarBlur() {
+        Theme.sidebarBlurAvailable = GlassBlur.available
         GlassBlur.apply(win,
             win._rtl ? win.sidebarRightPaneWidth : win.sidebarPaneWidth,
             win._rtl ? win.sidebarPaneWidth : win.sidebarRightPaneWidth,
@@ -734,6 +735,7 @@ Window {
               value: win._hwGraphics && !win.bodyTransparent
                      && (win._topRadius > 0 || win._bottomRadius > 0) }
     Component.onCompleted: {
+        win._syncSidebarBlur()
         const api = win.contentItem.GraphicsInfo
                     ? win.contentItem.GraphicsInfo.api
                     : GraphicsInfo.Unknown

@@ -37,6 +37,16 @@ ck("unselected glyph = label ink, not muted",
    ": Theme.text } // Dec 27" in I)
 ck("single-path fill + hairline divider retained",
    "ShapePath" in S and "Theme.separator" in S)
+ck("sidebar alpha follows actual blur availability (VM no-blur frost)",
+   "sidebarBlurAvailable" in T and "GlassBlur.available" in W and "0.92 + glassAlpha * 0.08" in T
+   and "Q_PROPERTY(bool available" in read("apps/glass-ui/src/glassblur.h")
+   and "bool GlassBlur::available" in B and "vmRenderer()" in B)
+ck("self-register never no-op-assigns 0 (binding preservation)",
+   'physW !== 0 || root._registered === "left"' in S
+   and 'physW !== 0 || root._registered === "right"' in S)
+ck("calculator orange key label is = in every mode",
+   'k("=", "enter", "eq")' in read("apps/glass-calculator/qml/Main.qml")
+   and 'k("=", "eq", "eq")' in read("apps/glass-calculator/qml/Main.qml"))
 ck("no duplicate onVisibleChanged in GlassWindow",
    W.count("onVisibleChanged:") == 1)
 
