@@ -42,9 +42,14 @@ check("black-stage helper", "presentBlackStallStage" in panel
       and "kPresentBlackRestartStaleMs = 150000" in panel)
 check("close transition wired",
       "prevOverlayOpen && !overlayOpen" in main
-      and 'remapCore("overlay closed stale")' in main)
+      # Gen746 click-storm: close damage is the budgeted
+      # menubar proof, no longer unbounded all-core
+      # remapCore (wallpaper repaint debt per close).
+      and "overlay closed with stale frames" in main
+      and "presentCloseDamageBudgetDue" in main)
 check("fresh proof cycle at close",
-      "proofIssues = 1" in main)
+      "proofIssues = 0" in main
+      and "issueProof()" in main)
 check("cycle is menubar hide/show",
       "cycling menubar surface" in main
       and "cs->w->hide()" in main and "cs->w->show()" in main)

@@ -462,6 +462,46 @@ inline bool presentCloseDamageDue(qint64 newestFrameMs,
         && nowMs - newestFrameMs
                >= kPresentCloseDamageStaleMs;
 }
+// Gen746 click-storm black (agent03 gen746 gate: storm
+// 10/20 black, dock-hover black, Spotlight black, app
+// click black, PID stable, reconfigs climbing): the
+// gen743 close damage above was UNBOUNDED and damaged
+// ALL core surfaces, wallpaper included. In a VM frames
+// are almost always >=5 s stale, so every panel close
+// -- and a click storm is dozens of open/close edges --
+// forced a full-screen wallpaper software repaint
+// (1.02 Mpx raster + shm commit + KWin llvmpipe blend,
+// the exact all-core damage gen740 proved is a
+// storm-black generator and removed from the proof).
+// Each repaint queued behind the last: repaint debt,
+// ageMs monotonic, black output, recovery stages
+// maturing on damage the watch itself caused. The
+// close transition only needs a delivery proof, and
+// one small surface swapping proves it (gen740):
+// close damage is now the menubar proof, budgeted so
+// a storm of closes cannot re-damage faster than the
+// proof deadline. The budget clock is separate from
+// the proof-issue clock, which panel-open edges reset
+// (gen744) -- resetting it must not re-arm close
+// damage inside the same storm.
+inline constexpr qint64 kPresentCloseDamageBudgetMs = 10000;
+inline bool presentCloseDamageBudgetDue(
+        qint64 lastCloseDamageMs, qint64 nowMs) {
+    return lastCloseDamageMs <= 0
+        || nowMs - lastCloseDamageMs
+               >= kPresentCloseDamageBudgetMs;
+}
+// Same root, escalation half: remapCore (proof-stall /
+// reconfigure / first-paint damage) also damaged the
+// wallpaper every time. Once the wallpaper has
+// presented, its buffer is in KWin and recomposites
+// without client damage; re-rastering it only feeds
+// the debt above. Damage it only while it has never
+// presented (first paint genuinely needs the commit).
+inline bool presentDamageIncludesWallpaper(
+        bool wallpaperEverSwapped) {
+    return !wallpaperEverSwapped;
+}
 // Gen744 Spotlight-open: the 2 s poll can miss a panel
 // that opens and self-closes between ticks, so the
 // close transition above never fires. ShellState

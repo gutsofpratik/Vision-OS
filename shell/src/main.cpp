@@ -651,6 +651,22 @@ Window {
         for (CoreSurface* cs : *coreSurfaces) {
             cs->proofMs = 0;
             if (!cs->w->isVisible()) continue;
+            // Gen746 click-storm: never re-raster the
+            // full-screen wallpaper once it has
+            // presented (paneldata.h
+            // presentDamageIncludesWallpaper) -- its
+            // buffer recomposites in KWin without
+            // client damage, and the 1.02 Mpx software
+            // repaint was repaint debt feeding the
+            // black stall this recovery exists to end.
+            // A wallpaper that never presented still
+            // gets damaged (first paint).
+            if (QLatin1String(cs->name)
+                    == QLatin1String("wallpaper")
+                && !GlassPanel::
+                       presentDamageIncludesWallpaper(
+                           cs->everSwapped.load()))
+                continue;
             if (cs->w->contentItem())
                 cs->w->contentItem()->update();
             cs->w->update();
@@ -680,6 +696,10 @@ Window {
     // Gen744: last ShellState.openPanelEdgeMs seen;
     // -1 = unobserved (first tick never fires).
     double lastPanelEdgeMs = -1;
+    // Gen746: close-damage budget clock, deliberately
+    // NOT reset by panel-open edges or swaps (paneldata.h
+    // presentCloseDamageBudgetDue).
+    qint64 lastCloseDamageMs = 0;
     qint64 lastBlackCycleMs = 0;
     int blackCycleCount = 0;
     const qint64 presentWatchStartMs = monoMsNow();
@@ -886,18 +906,33 @@ Window {
                            overlayOpen, newest, now))
                     && !locked
                     && GlassPanel::presentCloseDamageDue(
-                           newest, now)) {
+                           newest, now)
+                    && GlassPanel::
+                           presentCloseDamageBudgetDue(
+                               lastCloseDamageMs, now)) {
+                // Gen746 click-storm: this used to
+                // remapCore() -- unbounded all-core
+                // damage incl. a full-screen wallpaper
+                // software repaint on EVERY panel close
+                // with frames >=5 s stale (the normal
+                // VM state), so a click storm queued
+                // repaint debt faster than KWin could
+                // composite and blacked the output it
+                // was recovering. Close needs only a
+                // delivery proof: budgeted menubar
+                // damage (gen740 proof shape), fresh
+                // proof cycle so the reconfigure clock
+                // still runs from the close.
                 qWarning() << "glass-shell: present-watch"
                     " overlay closed with stale frames,"
                     " newest frame" << (now - newest)
-                    << "ms old, damaging core";
-                remapCore("overlay closed stale");
+                    << "ms old, damaging menubar"
+                       " (budgeted proof)";
+                lastCloseDamageMs = now;
                 for (CoreSurface* cs : *coreSurfaces)
-                    if (QLatin1String(cs->name)
-                            == QLatin1String("menubar"))
-                        cs->proofMs = now;
-                lastProofIssueMs = now;
-                proofIssues = 1;
+                    cs->proofMs = 0;
+                proofIssues = 0;
+                issueProof();
             }
             lastPanelEdgeMs = panelEdgeMs;
             prevOverlayOpen = overlayOpen;
