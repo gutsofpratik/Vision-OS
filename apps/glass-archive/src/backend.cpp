@@ -769,6 +769,9 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
             // writing; a wrong password can still land here.)
             if ((job == Job::List || job == Job::Verify
                  || job == Job::Extract)
+                    // 7-Zip can echo the password prompt before rejecting
+                    // a link. A retry cannot override that extraction policy.
+                    && !err.contains(QStringLiteral("Dangerous link path"), Qt::CaseInsensitive)
                     && passwordFailure(m_outBuffer + err)) {
                 const PwAction action = job == Job::List ? PwAction::List
                     : job == Job::Verify ? PwAction::Verify
@@ -955,6 +958,14 @@ QString ArchiveBackend::expand(const QString& p) const {
         t = QUrl(t).toLocalFile();
     return t.startsWith(QStringLiteral("~/")) ? QDir::homePath() + t.mid(1) : t;
 }
+// GNU tar on Arch has no --lz4 flag or LZ4 autodetection.
+// This is a fixed executable in the scrubbed process PATH, never user input.
+static bool isLz4Tar(const QString& path) {
+    return path.endsWith(QStringLiteral(".tar.lz4"), Qt::CaseInsensitive)
+        || path.endsWith(QStringLiteral(".tlz4"), Qt::CaseInsensitive);
+}
+static const QString lz4Filter = QStringLiteral("--use-compress-program=lz4");
+
 QString ArchiveBackend::formatOf(const QString& path) const {
     QString lower = path.toLower();
     if (lower.endsWith(QStringLiteral(".zip"))) return QStringLiteral("zip");
@@ -1056,6 +1067,10 @@ bool ArchiveBackend::toolFor(const QString& path, QString& exe,
                 != QStringLiteral("bsdtar"))
             extractArgs += {QStringLiteral("--no-acls"),
                             QStringLiteral("--no-xattrs")};
+        if (isLz4Tar(path)) {
+            listArgs.prepend(lz4Filter);
+            extractArgs.prepend(lz4Filter);
+        }
         extractArgs += {QStringLiteral("-C"), dest};
         if (skipExisting)
             extractArgs << QStringLiteral("--skip-old-files");
@@ -3028,9 +3043,8 @@ void ArchiveBackend::create(const QString& archivePath,
         }
         toolName = QStringLiteral("tar");
         exe = trustedExe(toolName);
-        // zstd/lz4/lzma have no single-letter tar flag: the
-        // --zstd/--lz4/--lzma filters. Reading (list/extract/
-        // verify) auto-detects them; a tar (or filter program)
+        // zstd and lzma auto-detect on read. LZ4 requires the
+        // same filter in both directions. A tar (or filter program)
         // without the compressor fails the create job with
         // tar's own error in the status, nothing half-written
         // kept.
@@ -3038,9 +3052,7 @@ void ArchiveBackend::create(const QString& archivePath,
             lower.endsWith(QStringLiteral(".tar.zst"))
                     || lower.endsWith(QStringLiteral(".tzst"))
                 ? QStringLiteral("--zstd")
-            : lower.endsWith(QStringLiteral(".tar.lz4"))
-                    || lower.endsWith(QStringLiteral(".tlz4"))
-                ? QStringLiteral("--lz4")
+            : isLz4Tar(lower) ? lz4Filter
             : lower.endsWith(QStringLiteral(".tar.lzma"))
                 ? QStringLiteral("--lzma")
                 : QString();
@@ -3122,6 +3134,7 @@ void ArchiveBackend::verify(const QString& path) {
         // Read every member through the decompressor without writing:
         // a truncated/corrupt stream fails here, before extract.
         args = {QStringLiteral("-xOf"), full};
+        if (isLz4Tar(full)) args.prepend(lz4Filter);
     } else {
         exe = trustedExe(QStringLiteral("7z"));
         args = {QStringLiteral("t"), QStringLiteral("-bsp1"), full};

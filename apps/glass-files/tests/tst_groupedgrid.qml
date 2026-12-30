@@ -7,7 +7,7 @@
 import QtQuick
 import QtTest
 TestCase {
-    id: tc; name: "GroupedGrid"; width: 500; height: 500
+    id: tc; visible: true; when: windowShown; name: "GroupedGrid"; width: 500; height: 500
     QtObject { id: fakeModel
         property string groupBy: "kind"
         property int count: 5
@@ -64,21 +64,21 @@ TestCase {
                "cells under headers")
         // Header order top to bottom: Folder < Image < Text
         var hdrs = collect(loader.item, function(o){
-            return o.text === "Folder" || o.text === "Image" || o.text === "Text" }, [])
+            return o.visible && (o.text === "Folder" || o.text === "Image" || o.text === "Text") }, [])
         var ys = hdrs.map(function(o){ return o.mapToItem(null, 0, 0).y })
         verify(ys.length === 3 && ys[0] < ys[1] && ys[1] < ys[2], "headers stacked in order")
         // Regroup to none: sections clear, grouped off.
         fakeModel.groupBy = "none"; fakeModel.groupChanged(); wait(300)
         verify(!loader.item.grouped, "grouped off after regroup")
-        verify(loader.item.sections.length === 0, "sections cleared")
+        verify(loader.item.sectionsData.length === 0, "sections cleared")
         fakeModel.groupBy = "kind"; fakeModel.groupChanged(); wait(300)
-        verify(loader.item.sections.length === 3, "sections back")
+        verify(loader.item.sectionsData.length === 3, "sections back")
         // Large folder: grouped cells are all instantiated, so
         // past the cap the grid must fall back (virtualised
         // GridView in the owning view) instead of freezing.
         fakeModel.count = 5000; fakeModel.pathChanged(); wait(300)
         verify(!loader.item.grouped, "grouped off past cell cap")
-        verify(loader.item.sections.length === 0, "sections cleared past cap")
+        verify(loader.item.sectionsData.length === 0, "sections cleared past cap")
         fakeModel.count = 5; fakeModel.pathChanged(); wait(300)
         verify(loader.item.grouped, "grouped back under cap")
     }

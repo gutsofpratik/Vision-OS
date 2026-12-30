@@ -26,7 +26,7 @@ has("F3 close continues", 'qsTr("Close — install continues")')
 has("F3 busy never hidden", "visible: Store.busy // batch967 F3")
 # F4 every Text is PlainText
 texts = len(re.findall(r"(?<![A-Za-z])Text \{", qml))
-plain = qml.count("Text { textFormat: Text.PlainText;")
+plain = len(re.findall(r"(?<![A-Za-z])Text \{\s*(?:objectName: \"[^\"]+\"\s+)?textFormat:\s*Text\.PlainText\b", qml))
 checks.append((f"F4 PlainText {plain}/{texts}", texts == plain and texts > 0))
 # F5 search grammar
 has("F5 trim+empty+busy gate", "const term = query.text.trim()")
@@ -36,8 +36,8 @@ has("F5 nav sync", "function syncNav(pageId)")
 has("F5 max length", "maximumLength: 128")
 hasnt("F5 no raw search", "Store.search(query.text)")
 # F6 keyboard
-for k in ("Keys.onRightPressed", "Keys.onDownPressed", "Keys.onHomePressed",
-          "Keys.onEndPressed", "Keys.onPageDownPressed", "Keys.onMenuPressed",
+for k in ("Keys.onRightPressed", "Keys.onDownPressed", "Qt.Key_Home) { win.focusResult(0)",
+          "Qt.Key_End) { win.focusResult( win.displayResults.length - 1)", "Qt.Key_PageDown) { win.focusResult(row.index + 10)", "Keys.onMenuPressed",
           "function typeAhead(text)", "scroller.contentY = 0"):
     has(f"F6 {k}", k)
 checks.append(("F6 focusable rows", qml.count("activeFocusOnTab: true") >= 10))
@@ -49,7 +49,7 @@ has("F7 homepage link", "Qt.openUrlExternally(")
 has("F7 copy name", "win.copyText(app.name")
 # F8 AT
 has("F8 pill app name", 'label + " " + appName')
-has("F8 ring value", 'qsTr("Downloading, %1 percent")')
+has("F8 ring value", 'qsTr("%1 percent complete").arg(shownValue)')
 has("F8 row source", '", " + win.sourceLabel(row.modelData)')
 has("F8 level text", "function levelLabel(level)")
 has("F8 lane available text", 'qsTr("not available")')

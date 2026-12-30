@@ -456,7 +456,9 @@ Item {
     // Presses on real rows/controls propagate to them.
     MouseArea { id: chromeArea
         property bool _glassSidebarDecor: true
-        anchors.fill: parent; z: 3
+        // Let Qt dispatch to the actual control first, including TextInput,
+        // pointer handlers and controls with keyboard navigation disabled.
+        anchors.fill: parent; z: -1
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onWheel: function(wheel) { wheel.accepted = false }
         onPressed: function(mouse) {

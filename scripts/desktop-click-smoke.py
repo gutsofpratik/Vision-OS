@@ -71,6 +71,12 @@ def check(name):
             xdo("key", "Escape")
             closed = grab("closed")
             box = (w-180, 55, w-10, 224)
+            # Package discovery on a cold VM can defer the repaint after Esc.
+            if name == "store":
+                for _ in range(4):
+                    if delta(menu, closed, box) > 650:
+                        break
+                    closed = grab("closed")
             assert delta(menu, before, box) > 650 and delta(menu, closed, box) > 650, "menu open/Esc"
             if name == "clock":
                 previous = closed
@@ -113,7 +119,20 @@ def check(name):
                 assert delta(grab("applications"), closed, (0,80,214,320)) > 600, "Applications"
             if name == "store":
                 click(87, 184)
-                assert delta(grab("category"), closed, (0,90,205,315)) > 750, "category"
+                category = grab("category")
+                assert delta(category, closed, (0,90,205,315)) > 750, "category"
+                click(94, 78)
+                xdo("type", "--delay", "40", "ripgrep")
+                typed = grab("typed")
+                field = (38,66,176,91)
+                assert delta(typed, category, field) > 100, "sidebar accepts typing"
+                xdo("key", "Return")
+                time.sleep(2)
+                result = grab("results")
+                assert delta(result, category, (235,12,680,240)) > 1000, "search submits"
+                xdo("key", "Escape")
+                cleared = grab("cleared")
+                assert delta(cleared, typed, field) > 100, "Escape clears search"
         finally:
             proc.terminate()
             try:

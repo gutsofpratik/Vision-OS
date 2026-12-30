@@ -64,6 +64,7 @@ GlassWindow {
     // (Discover/categories) exclude already-installed apps;
     // search still shows them, pill disabled (Dec 22).
     property bool searching: false
+    property string submittedTerm: ""
     Shortcut { sequence: "Ctrl+["; enabled: win.page === "detail" // batch642 F1
                onActivated: win.closeDetail() }
     Connections { target: Store
@@ -104,12 +105,20 @@ GlassWindow {
         // (batch5: seeded search returns nothing without a
         // remote/pacman, catalogue is local and real).
         let rows = (win.page === "discover"
+                      && !win.searching && !win.currentCategory
                       && (Store.results.length === 0
                           || win.browseRestored)
                       ? Store.discoverRows : Store.results).slice()
         if (!win.searching)
             rows = rows.filter(r => !r.installed)
-        rows.sort((a, b) => String(a.name).localeCompare(String(b.name)))
+        // Live pacman results can arrive after the indexed match.
+        // Keep the submitted package first even while editing a new query.
+        if (win.searching) {
+            const exact = rows.findIndex(r => String(r.appId).toLowerCase() === win.submittedTerm)
+            if (exact > 0) rows.unshift(rows.splice(exact, 1)[0])
+        } else {
+            rows.sort((a, b) => String(a.name).localeCompare(String(b.name)))
+        }
         return rows
     }
     readonly property var detailTags: {
@@ -123,7 +132,8 @@ GlassWindow {
         return out.slice(0, 12)
     }
     readonly property int rawResultCount: (win.page === "discover"
-        && Store.results.length === 0
+        && !win.searching && !win.currentCategory
+        && (Store.results.length === 0 || win.browseRestored)
         ? Store.discoverRows : Store.results).length
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -259,6 +269,7 @@ GlassWindow {
             win.searchReturnPage = win.browsePage ? win.page : "discover"
             win.searchReturnCategory = win.currentCategory
         }
+        win.submittedTerm = term.toLowerCase()
         query.text = term
         win.page = "discover"; win.currentCategory = ""
         win.detailApp = null; win.searching = true
@@ -285,7 +296,8 @@ GlassWindow {
         if (pageId !== "discover" || !win.searching) {
             query.text = ""; win.searching = false
         }
-        win.browseRestored = false
+        win.browseRestored = pageId === "discover" && !win.searching
+        if (win.browseRestored) win.currentCategory = ""
     }
     // batch967 F2: destructive verbs confirm first, naming the
     // app/source and the data deletion; Cancel is the default.
@@ -807,6 +819,8 @@ GlassWindow {
                             anchors.left: parent.left; anchors.leftMargin: 9
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.muted }
+                MouseArea { anchors.fill: parent
+                            onClicked: query.forceActiveFocus() }
                 TextInput { id: query; anchors.fill: parent
                             anchors.leftMargin: 30
                             anchors.rightMargin: query.text.length > 0 ? 34 : 10

@@ -142,7 +142,7 @@ int main(int argc, char* argv[]) {
               && arc.isArchivePath(root + "/x.tar.lzma")
               && arc.isArchivePath(root + "/X.TAR.LZ4"),
           "tar.lz4/tlz4/tar.lzma recognised as archives");
-    // lz4 create rides tar's --lz4 filter: a real round-trip
+    // lz4 create rides tar's external lz4 filter: a real round-trip
     // where the lz4 program exists, tar's own honest failure
     // (and no half-written archive) where it does not.
     if (!QStandardPaths::findExecutable(QStringLiteral("lz4"))
@@ -155,6 +155,12 @@ int main(int argc, char* argv[]) {
                          QStringLiteral("sub/nested.txt")),
               "tar.lz4: entries round-trip ("
                   + entries.join(",") + ")");
+        arc.verify(root + "/same.tar.lz4");
+        check(waitIdle(arc) && !arc.isError(), "tar.lz4: verify");
+        arc.extract(root + "/same.tar.lz4", false);
+        QFile restored(root + "/sub/nested.txt");
+        check(waitIdle(arc) && !arc.isError() && restored.open(QIODevice::ReadOnly)
+                  && restored.readAll() == "n\n", "tar.lz4: extract nested file");
     } else {
         const QString dest = root + "/same.tar.lz4";
         arc.create(dest, {root + "/docs/report.txt"});

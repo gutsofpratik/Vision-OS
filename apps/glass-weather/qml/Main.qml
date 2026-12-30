@@ -761,25 +761,9 @@ GlassWindow {
         property string sub: ""
         property string detailKey: ""
         readonly property bool isDetailCard: true
-        // Ancestor walk (batch322 F4): the details grid hides
-        // with hasData and a disabled ancestor must gate
-        // paint/hover/tooltip/AT/keys/click and release focus,
-        // not just own enabled/visible. Empty label/key tiles
-        // are inert (F3) -- real callers always pass both.
-        readonly property bool _effEnabled: {
-            var p = card.parent
-            while (p) { if (p.enabled === false) return false
-                        p = p.parent }
-            return true }
-        readonly property bool _effVisible: {
-            var p = card.parent
-            while (p) { if (p.visible === false) return false
-                        p = p.parent }
-            return true }
-        readonly property bool _live: card.enabled
-            && card.visible && card.label.length > 0
-            && card.detailKey.length > 0
-            && card._effEnabled && card._effVisible
+        // Qt propagates ancestor visibility and enabled state to each card.
+        readonly property bool _live: card.enabled && card.visible
+            && card.label.length > 0 && card.detailKey.length > 0
         property bool _spaceHeld: false
         property bool _returnHeld: false
         property bool _tipDismissed: false

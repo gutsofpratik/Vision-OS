@@ -1,3 +1,4 @@
+#include <QStandardPaths>
 // Harness for the offline dictionary backend: phrase matching,
 // contraction expansion, derived-form (stem) fallback marked
 // derived, sentence capitalisation, unknown marking, numbers,
@@ -986,16 +987,21 @@ int main(int argc, char** argv) {
         });
     };
 
-    // Nothing installed: every missing piece named, no fake
-    // listening state.
+    // Empty PATH hides fixtures, but trusted system tools remain
+    // available on a full desktop. Only missing tools should be named.
+    const QStringList trustedDirs = {"/usr/local/sbin", "/usr/local/bin",
+                                     "/usr/sbin", "/usr/bin", "/sbin", "/bin"};
+    const auto absent = [&](const QString& name) {
+        return QStandardPaths::findExecutable(name, trustedDirs).isEmpty();
+    };
     qputenv("PATH", fakeDir.path().toUtf8() + "/empty");
     check(!b.dictationAvailable()
               && b.dictationState() == QStringLiteral("idle"),
           "no tools or model, dictation unavailable and idle");
     check(!b.startDictation(QStringLiteral("en"))
               && b.dictationState() == QStringLiteral("idle")
-              && b.error().contains(QStringLiteral("pw-record"))
-              && b.error().contains(QStringLiteral("whisper-cli"))
+              && b.error().contains(QStringLiteral("pw-record")) == absent("pw-record")
+              && b.error().contains(QStringLiteral("whisper-cli")) == absent("whisper-cli")
               && b.error().contains(QStringLiteral("ggml")),
           "dictation without tools names every missing piece");
 

@@ -48,9 +48,12 @@ export GLASS_LOCKGUARD_BIN=fake-guard
 # Case 1: LOCKED shell crashes 7 times, then exits clean.
 # Old policy gave up at 5 with sleeps; locked must restart
 # immediately every time and reach the clean exit.
-printf 'state=locked\npid=1\nsession=sess-test\n' > "$work/run/glass-lock-state"
 cat > "$work/bin/fake-shell" <<'EOF'
 #!/bin/sh
+# The supervisor clears stale markers on fresh login. Lock in-session.
+if [ ! -e "$XDG_RUNTIME_DIR/count" ]; then
+    printf 'state=locked\npid=1\nsession=sess-test\n' > "$XDG_RUNTIME_DIR/glass-lock-state"
+fi
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
 echo "shell-start $n" >> "$XDG_RUNTIME_DIR/log"
@@ -105,10 +108,13 @@ check "TERM: heartbeat removed" \
 
 # Case 3: guard killed while shell runs locked; guard relaunches
 # and shell is not restarted.
-printf 'state=locked-ready\npid=1\nsession=sess-test\n' > "$work/run/glass-lock-state"
 rm -f "$work/run/count" "$work/run/log"
 cat > "$work/bin/fake-shell" <<'EOF'
 #!/bin/sh
+# The supervisor clears stale markers on fresh login. Lock in-session.
+if [ ! -e "$XDG_RUNTIME_DIR/count" ]; then
+    printf 'state=locked-ready\npid=1\nsession=sess-test\n' > "$XDG_RUNTIME_DIR/glass-lock-state"
+fi
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
 sleep 2
@@ -119,7 +125,7 @@ chmod +x "$work/bin/fake-shell"
 timeout 20 bash "$sup" 2>"$work/err3" &
 sup_pid=$!
 sleep 0.5
-pkill -f fake-guard || true
+kill -TERM "$(cat "$work/run/guard.pid")" || true
 wait "$sup_pid" || true
 check "guard relaunched after kill" \
     test "$(grep -c guard-start "$work/run/log")" -ge 2
@@ -133,6 +139,9 @@ check "shell not restarted by guard death" \
 rm -f "$work/run/glass-lock-state" "$work/run/count" "$work/run/log"
 cat > "$work/bin/fake-shell" <<'EOF'
 #!/bin/sh
+if [ "${LOCK_ON_START:-0}" = 1 ] && [ ! -e "$XDG_RUNTIME_DIR/count" ]; then
+    printf 'state=locked\npid=1\nsession=sess-test\n' > "$XDG_RUNTIME_DIR/glass-lock-state"
+fi
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
 if [ "$n" -eq 1 ]; then
@@ -166,11 +175,9 @@ check "hang unlocked: recovered promptly (<25s)" \
 
 # Case 5: HUNG shell while LOCKED restarts INTO the lock
 # (guard cover holds meanwhile; marker untouched).
-printf 'state=locked\npid=1\nsession=sess-test\n' \
-    > "$work/run/glass-lock-state"
 rm -f "$work/run/count" "$work/run/log"
 start=$(date +%s)
-GLASS_SHELL_START_GRACE=1 GLASS_SHELL_HANG_SECS=2 \
+LOCK_ON_START=1 GLASS_SHELL_START_GRACE=1 GLASS_SHELL_HANG_SECS=2 \
     timeout 25 bash "$sup" 2>"$work/err5" || true
 elapsed=$(( $(date +%s) - start ))
 echo "hang-locked: restart cycle ${elapsed}s"
@@ -401,11 +408,13 @@ check "crash loop: TERM removes marker" \
 
 # Case: breaker while LOCKED -- same stop, message says the
 # session stays locked, lock marker preserved (never exposed).
-printf 'state=locked\npid=1\nsession=sess-test\n' \
-    > "$work/run/glass-lock-state"
 rm -f "$work/run/count" "$work/run/log" "$work/run/glass-crash-loop"
 cat > "$work/bin/fake-shell" <<'EOF'
 #!/bin/sh
+# The supervisor clears stale markers on fresh login. Lock in-session.
+if [ ! -e "$XDG_RUNTIME_DIR/count" ]; then
+    printf 'state=locked\npid=1\nsession=sess-test\n' > "$XDG_RUNTIME_DIR/glass-lock-state"
+fi
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
 exit 1
@@ -469,11 +478,13 @@ kill -TERM "$sup_pid"; wait "$sup_pid" || true
 # the locked desktop uncovered for the whole pause. Kill
 # the guard after the breaker trips; it must restart within
 # seconds while the shell stays paused.
-printf 'state=locked\npid=1\nsession=sess-test\n' \
-    > "$work/run/glass-lock-state"
 rm -f "$work/run/count" "$work/run/log" "$work/run/glass-crash-loop"
 cat > "$work/bin/fake-shell" <<'EOF'
 #!/bin/sh
+# The supervisor clears stale markers on fresh login. Lock in-session.
+if [ ! -e "$XDG_RUNTIME_DIR/count" ]; then
+    printf 'state=locked\npid=1\nsession=sess-test\n' > "$XDG_RUNTIME_DIR/glass-lock-state"
+fi
 n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
 echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
 exit 1

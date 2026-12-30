@@ -824,7 +824,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
                     .arg(code)
                     .arg(m_mergeResults && !m_results.isEmpty()
-                        ? QStringLiteral(" — showing the full catalogue for this category; live results may be missing")
+                        ? QStringLiteral(" — showing catalogue matches; live results may be missing")
                         : QString());
                 m_status += timeoutNote;
                 m_progress = -1; emit changed(); return;

@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include "awaitrefresh.h"
 #include <QSettings>
 #include <QSysInfo>
 #include <QThread>
@@ -79,14 +80,14 @@ int main(int argc, char* argv[]) {
     check(b.targetDiskMode().contains("No USB gadget controller"),
           "target disk: absent UDC says unavailable");
     QDir().mkpath(sys + "/class/udc/dwc3.0.auto");
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.targetDiskMode().contains("dwc3.0.auto"),
           "target disk: present UDC is named");
     check(b.targetDiskMode().contains("not configured")
               && b.targetDiskMode().contains("not shared"),
           "target disk: presence not claimed as working mode");
     QDir(sys + "/class/udc").removeRecursively();
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.targetDiskMode().contains("No USB gadget controller"),
           "target disk: removed UDC reads absent again");
 
@@ -105,7 +106,7 @@ int main(int argc, char* argv[]) {
           "warranty repair: no service network + serial");
     writeFile(docs + "/Vision Care/proof-of-purchase-test.txt",
               "receipt\n");
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.warrantyCheck().contains(
               "proof-of-purchase-test.txt")
               && b.warrantyCheck().contains("not verified"),
@@ -139,7 +140,7 @@ int main(int argc, char* argv[]) {
         shared.sync();
     }
     b.setAutofillPasskeys(false);
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.autofillSummary().contains("Manager: System keyring")
               && b.autofillSummary().contains("passkeys off")
               && b.autofillSummary().contains("credit cards on")
@@ -184,14 +185,14 @@ int main(int argc, char* argv[]) {
           "open passwords: unknown manager fails honestly");
 
     // Share passwords: per-user, other accounts counted.
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.passwordSharing().contains("Per-user vault")
               && b.passwordSharing().contains("not shared")
               && b.passwordSharing().contains(
                      "2 other local user account(s)"),
           "sharing: per-user + 2 others counted");
     QFile::remove(etc + "/passwd");
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.passwordSharing().contains("could not be read"),
           "sharing: unreadable passwd stated");
 
@@ -209,7 +210,7 @@ int main(int argc, char* argv[]) {
             "customize/menu-bar-accessibility-shortcuts", true);
         shared.sync();
     }
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.accessibilityShortcut().contains(
               "Menu-bar Accessibility icon"),
           "a11y shortcut: menu-bar icon when enabled");
@@ -248,7 +249,7 @@ int main(int argc, char* argv[]) {
                         "Overview");
         shared.sync();
     }
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.hotCornerTopLeft() == "Mission Control",
           "hot corner: parked label shown while modifier on");
     b.setHotCorner("topRight", "Lock Screen");

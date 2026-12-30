@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
     const QString titleBlock =
         textBlockContaining(qml, QStringLiteral("? Mpris.title\n"));
     const QString artistBlock =
-        textBlockContaining(qml, QStringLiteral("text: Mpris.artist"));
+        textBlockContaining(qml, QStringLiteral("text: win.clean(Mpris.artist"));
     check("Now Playing title Text found", !titleBlock.isEmpty());
     check("Now Playing artist Text found", !artistBlock.isEmpty());
     check("title renders PlainText (no markup/img fetch)",

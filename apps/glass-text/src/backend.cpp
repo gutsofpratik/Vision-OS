@@ -332,6 +332,7 @@ bool TextBackend::save(const QString& path, const QString& text) {
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QImage>
 #include <QtQuick/qquicktextdocument.h>
 
 namespace {
@@ -1192,7 +1193,14 @@ namespace {
 // load no external resources at all; the text still renders.
 class ExportDocument : public QTextDocument {
 public:
-    QVariant loadResource(int, const QUrl&) override {
+    QVariant loadResource(int type, const QUrl&) override {
+        // An invalid QVariant lets Qt's image handler fall back to
+        // opening the original URL. Satisfy the request without I/O.
+        if (type == QTextDocument::ImageResource) {
+            QImage placeholder(1, 1, QImage::Format_ARGB32_Premultiplied);
+            placeholder.fill(Qt::transparent);
+            return placeholder;
+        }
         return QVariant();
     }
 };

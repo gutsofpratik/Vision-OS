@@ -71,12 +71,12 @@ int main(int argc, char** argv) {
     check("sources read", !cc.isEmpty() && !pane.isEmpty()
           && !sheet.isEmpty() && !dialog.isEmpty());
     check("CC DeviceRow label PlainText",
-          plain(cc, QStringLiteral("text: drow.label")));
+          plain(cc, QStringLiteral("text: win.clean(drow.label)")));
     check("CC DeviceRow subtitle PlainText",
-          plain(cc, QStringLiteral("text: drow.subtitle")));
+          plain(cc, QStringLiteral("text: win.clean(drow.subtitle)")));
     check("CC status lines PlainText (embed SSID)",
-          cc.count(QStringLiteral("text: win.status")) >= 2
-          && plain(cc, QStringLiteral("text: win.status")));
+          cc.count(QStringLiteral("text: win.clean(win.status)")) >= 2
+          && plain(cc, QStringLiteral("text: win.clean(win.status)")));
     check("Settings wifi row PlainText",
           plain(pane, QStringLiteral("net.modelData.ssid.length > 0")));
     check("Settings bluetooth row PlainText",

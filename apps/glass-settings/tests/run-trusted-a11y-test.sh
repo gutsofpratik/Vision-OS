@@ -80,6 +80,9 @@ verb=\$2
 unit=""
 for a in "\$@"; do unit=\$a; done
 case "\$verb" in
+  is-active)
+    if [ -f "$work/enabled-\$unit" ]; then echo active; exit 0
+    else echo inactive; exit 3; fi ;;
   is-enabled)
     if [ -f "$work/enabled-\$unit" ]; then echo enabled; exit 0
     else echo disabled; exit 1; fi ;;

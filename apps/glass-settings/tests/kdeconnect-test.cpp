@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include "awaitrefresh.h"
 #include <cstdio>
 
 static int failures = 0;
@@ -78,7 +79,7 @@ int main(int argc, char* argv[]) {
                                    "[Other]\nkeep=me\n")),
           "fixture: device-one config written");
     QDir().mkpath(kde + QStringLiteral("/not-a-device"));
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.sharedClipboard() && b.phoneNotifications()
               && b.handoffShare(),
           "absent plugin keys default on");
@@ -136,7 +137,7 @@ int main(int argc, char* argv[]) {
                                    "kdeconnect_notificationsEnabled=false\n"
                                    "kdeconnect_shareEnabled=false\n")),
           "fixture: device-one all off by hand");
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.sharedClipboard() && b.phoneNotifications()
               && b.handoffShare(),
           "aggregate: certificate-only device defaults on");
@@ -156,7 +157,7 @@ int main(int argc, char* argv[]) {
                     QStringLiteral("[Plugins]\n"
                                    "kdeconnect_clipboardEnabled=true\n")),
           "fixture: device-one clipboard on, device-two off");
-    b.refresh();
+    check(awaitRefresh(b), "refresh delivered");
     check(b.sharedClipboard(),
           "aggregate: any device on reads on");
     b.setSharedClipboard(true);

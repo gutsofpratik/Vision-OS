@@ -32,6 +32,6 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$work/moc_backend.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6DBus Qt6Qml) \
     -o "$work/mirror-parsecli-test"
-HOME="$work/home" GLASS_MIRROR_KDECONNECT_CLI="$work/kdeconnect-cli" \
+GLASS_MIRROR_TEST_HARNESS=1 HOME="$work/home" GLASS_MIRROR_KDECONNECT_CLI="$work/kdeconnect-cli" \
     GLASS_MIRROR_CONFIG_DIR="$work/config" \
     "$work/mirror-parsecli-test"

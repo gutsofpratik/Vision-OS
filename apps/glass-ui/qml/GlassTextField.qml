@@ -53,8 +53,9 @@ Rectangle {
         if (!root.enabled || !root.visible || root.opacity <= 0)
             return false
         for (var n = root.parent; n; n = n.parent) {
-            if (n.visible === false || n.opacity === 0
-                    || n.enabled === false) return false
+            // Qt inherits visibility and enabled state. Only opacity
+            // needs an ancestor walk.
+            if (n.opacity === 0) return false
         }
         return true
     }

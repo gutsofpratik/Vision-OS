@@ -9,7 +9,7 @@ checks=[
  ("F1 smart header always shown", "visible: Reminders.smartLists.length > 0" not in t and 'label: qsTr("New smart list")' in t),
  ("F2 row keyboard delete/reorder/arrows/one-tab",
   "focusInSelectedRow" in t and "Keys.onUpPressed" in t and "Keys.onDownPressed" in t
-  and "Keys.onHomePressed" in t and t.count("activeFocusOnTab: false")>=3),
+  and "e.key === Qt.Key_Home) { win.focusRowAt(0)" in t and t.count("activeFocusOnTab: false")>=3),
  ("F3 due field stays + inline error",
   "win.editDateOn = text.length >= 10" not in t and "dueErrorText" in t
   and "Accessible.AlertMessage" in t),
