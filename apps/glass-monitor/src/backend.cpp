@@ -667,7 +667,10 @@ void MonitorBackend::refresh() {
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         return a.cpu != b.cpu ? a.cpu > b.cpu : a.rss > b.rss; });
     m_procs.clear();
-    for (int i = 0; i < qMin(1500, rows.size()); i++) {
+    // All processes (Pratik Dec 26): no silent row cap -- the
+    // table virtualises delegates, and a cap hid real processes
+    // on busy systems while the footer counted them.
+    for (int i = 0; i < rows.size(); i++) {
         const Row& r = rows[i];
         double cpuSec = double(r.cpuTicks) / double(hz);
         QString cpuTime = cpuSec >= 3600

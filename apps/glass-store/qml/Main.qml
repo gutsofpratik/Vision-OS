@@ -1424,7 +1424,10 @@ GlassWindow {
                                          || (win.detailApp || {}).description
                                          || qsTr("No description provided.") }
                             GlassButton {
-                                visible: descText.text.length > 280
+                                // >4 lines actually truncated, not a
+                                // char-count guess (short lines were
+                                // cut with no way to expand).
+                                visible: descText.truncated || win.descExpanded
                                 label: win.descExpanded
                                        ? qsTr("View less")
                                        : qsTr("View more")

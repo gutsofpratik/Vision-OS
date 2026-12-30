@@ -1991,8 +1991,14 @@ void StoreBackend::refresh() {
         emit changed(); return;
     }
     if (m_busy || m_chainPending) {
-        m_pendingCatalogKind = QStringLiteral("refresh");
-        m_pendingCatalogArg.clear();
+        // Background refresh must not evict a queued user
+        // search/category from the single pending slot: that
+        // fetch was lost and its page kept stale rows.
+        if (m_pendingCatalogKind != QStringLiteral("search")
+                && m_pendingCatalogKind != QStringLiteral("category")) {
+            m_pendingCatalogKind = QStringLiteral("refresh");
+            m_pendingCatalogArg.clear();
+        }
         schedulePendingChecks(); return;
     }
     refreshFamilyShared();
@@ -2026,6 +2032,7 @@ void StoreBackend::search(const QString& query) {
         m_pendingCatalogKind = QStringLiteral("search");
         m_pendingCatalogArg = q;
         m_loadingResults = true;
+        m_results.clear(); // queued live fetch: never show last search
         m_status = QStringLiteral("Search for \u201c%1\u201d queued — runs when %2 finishes.")
                        .arg(q, m_job);
         schedulePendingChecks(); emit changed(); return;
@@ -2080,6 +2087,16 @@ void StoreBackend::browseCategory(const QString& category) {
                 m_pendingCatalogKind = QStringLiteral("category");
                 m_pendingCatalogArg = category;
                 m_loadingResults = true;
+                // Seed this category's catalogue rows now, exactly
+                // as the unqueued path does: leaving the previous
+                // page's rows up showed the wrong apps/count for
+                // this category until the queued fetch ran.
+                m_pendingCategoryCats =
+                    c.value(QStringLiteral("appstream")).toStringList();
+                m_mergeResults = true;
+                m_appStream.load();
+                m_results = markInstalled(
+                    m_appStream.catalogRows(0, m_pendingCategoryCats));
                 m_status = QStringLiteral("%1 queued — loads when %2 finishes.")
                                .arg(category, m_job);
                 schedulePendingChecks(); emit changed(); return;
