@@ -39,7 +39,11 @@ check("canvas not unconditional", "canvasEnabled: true" not in bd)
 check("probe decode gated", 'source: root.canvasEnabled ? root.effSource : ""' in bd)
 check("loadImages gated", "if (!root.canvasEnabled" in bd)
 check("ready gated on canvasEnabled", "readonly property bool ready: root.canvasEnabled" in bd)
-check("plate timer gated", "running: root.canvasEnabled" in bd)
+# Gen747: plate timer also tracks on VM (mapToItem only,
+# settle-commits the off-thread provider plate; no Canvas
+# repaint -- movement branch is vmCheap-gated to vmSettle).
+check("plate timer gated", "running: (root.canvasEnabled || root.vmCheap)" in bd
+      and "if (root.vmCheap) vmSettle.restart()" in bd)
 check("hardware recipe kept", "function paintMain(canvas)" in bd
       and "rim refraction" in bd.lower())
 check("veil material remains", "Rectangle { id: body" in panel

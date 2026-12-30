@@ -33,6 +33,12 @@
 #include <QQmlComponent>
 #include <QQmlIncubator>
 #include <QQmlContext>
+#include <QQuickAsyncImageProvider>
+#include <QImage>
+#include <QPainter>
+#include <QUrlQuery>
+#include <QtConcurrent>
+#include <cmath>
 #include <QProcess>
 #include "lockstate.h"
 // Watchdog heartbeat (Dec 20 2026, Pratik VMware: shell crash/
@@ -117,6 +123,170 @@ public slots:
     }
     void restartShell() { QCoreApplication::exit(1); }
 };
+
+// Blur/refraction first frame on software/VM (Pratik Dec 27:
+// blur late everywhere incl. Search; gen738 then stood the
+// Canvas backdrop down entirely on VM, so blur/refraction
+// NEVER arrived there -- veil only). Canvas cannot return:
+// its paints run in the first visible sync on the GUI thread
+// (gen738 root). This provider renders the same plate --
+// blurred wallpaper crop, rim displacement toward the centre
+// with the OverShifted profile, rounded alpha -- on a worker
+// thread (QQuickAsyncImageProvider + QtConcurrent). QML
+// requests it while the panel is still hidden (incubation
+// pre-warm), so the finished bitmap is resident and the
+// first presented frame already carries blur+refraction;
+// reopen is a cache hit. Hardware keeps the Canvas recipe.
+class GlassBlurResponse : public QQuickImageResponse {
+    Q_OBJECT
+public:
+    GlassBlurResponse(const QString& id) {
+        m_future = QtConcurrent::run([this, id] {
+            m_image = render(id);
+            emit finished();
+        });
+    }
+    QQuickTextureFactory* textureFactory() const override {
+        return QQuickTextureFactory::textureFactoryForImage(m_image);
+    }
+    static QImage blurredScreen(const QString& file, int sw, int sh,
+                                const QString& fill) {
+        // One resident blurred wallpaper per source/screen:
+        // every plate crops it, so CC's ~15 pills share one
+        // decode+blur instead of fifteen.
+        static QMutex mutex;
+        static QString key;
+        static QImage cached;
+        const QFileInfo fi(file);
+        const QString k = file + QLatin1Char('|')
+            + QString::number(fi.size()) + QLatin1Char('|')
+            + QString::number(fi.lastModified().toMSecsSinceEpoch())
+            + QLatin1Char('|') + QString::number(sw)
+            + QLatin1Char('x') + QString::number(sh)
+            + QLatin1Char('|') + fill;
+        QMutexLocker lock(&mutex);
+        if (k == key && !cached.isNull()) return cached;
+        QImage src(file);
+        if (src.isNull()) return {};
+        src = src.convertToFormat(QImage::Format_ARGB32);
+        // Wallpaper as displayed (fill=crop, fit, centre,
+        // stretch -- mirrors Wallpaper.qml / sourceRect).
+        QImage screen(sw, sh, QImage::Format_ARGB32);
+        screen.fill(QColor(20, 24, 36));
+        {
+            QPainter p(&screen);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            if (fill == QLatin1String("stretch")) {
+                p.drawImage(QRect(0, 0, sw, sh), src);
+            } else {
+                const double s = fill == QLatin1String("centre") ? 1.0
+                    : fill == QLatin1String("fit")
+                        ? std::min(double(sw) / src.width(),
+                                   double(sh) / src.height())
+                        : std::max(double(sw) / src.width(),
+                                   double(sh) / src.height());
+                const int w = int(std::round(src.width() * s));
+                const int h = int(std::round(src.height() * s));
+                p.drawImage(QRect((sw - w) / 2, (sh - h) / 2, w, h), src);
+            }
+        }
+        // Blur = downscale to 1/8 + smooth upscale (sigma in
+        // the panel recipe's class); half-res output, the
+        // same layer scale the Canvas path used.
+        const QImage small = screen.scaled(
+            std::max(1, sw / 8), std::max(1, sh / 8),
+            Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        cached = small.scaled(std::max(1, sw / 2),
+                              std::max(1, sh / 2),
+                              Qt::IgnoreAspectRatio,
+                              Qt::SmoothTransformation);
+        key = k;
+        return cached;
+    }
+    static QImage render(const QString& id) {
+        const QUrlQuery q(QUrl(QStringLiteral("x://x/") + id).query());
+        auto num = [&q](const char* n, double d) {
+            bool ok = false;
+            const double v = q.queryItemValue(QLatin1String(n)).toDouble(&ok);
+            return ok && std::isfinite(v) ? v : d;
+        };
+        const QString src = q.queryItemValue(QStringLiteral("src"));
+        const QString file = QUrl(src).isLocalFile()
+            ? QUrl(src).toLocalFile() : src;
+        const int sw = int(num("sw", 0)), sh = int(num("sh", 0));
+        const int px = int(num("x", 0)), py = int(num("y", 0));
+        const int pw = int(num("w", 0)), ph = int(num("h", 0));
+        if (file.isEmpty() || sw < 16 || sh < 16 || pw < 5 || ph < 5
+                || pw > 4096 || ph > 4096 || sw > 16384 || sh > 16384)
+            return {};
+        const QImage blur = blurredScreen(
+            file, sw, sh, q.queryItemValue(QStringLiteral("fill")));
+        if (blur.isNull()) return {};
+        // Half-res plate; rim displacement samples the blurred
+        // screen toward the plate centre (OverShifted).
+        const int ow = std::max(1, pw / 2), oh = std::max(1, ph / 2);
+        const double bezel = std::max(0.0, std::min(num("bezel", 18),
+                                      std::min(pw, ph) / 2.0 - 1));
+        const double shiftMax = std::max(0.0, num("shift", 16));
+        const double expo = std::max(0.2, num("exp", 2.6));
+        const double radius = std::max(0.0, std::min(num("r", 22),
+                                      std::min(pw, ph) / 2.0));
+        auto strength = [expo](double t) {
+            const double e = std::exp(-expo);
+            return (std::exp(-expo * (1 - t)) - e) / (1 - e);
+        };
+        QImage out(ow, oh, QImage::Format_ARGB32);
+        out.fill(Qt::transparent);
+        for (int oy = 0; oy < oh; ++oy) {
+            QRgb* row = reinterpret_cast<QRgb*>(out.scanLine(oy));
+            const double ly = (oy + 0.5) * 2; // logical plate y
+            for (int ox = 0; ox < ow; ++ox) {
+                const double lx = (ox + 0.5) * 2;
+                // Rounded-rect alpha (1px AA band).
+                const double cx = std::max(radius - lx, lx - (pw - radius));
+                const double cy = std::max(radius - ly, ly - (ph - radius));
+                double alpha = 1;
+                if (cx > 0 && cy > 0) {
+                    const double d = std::hypot(cx, cy);
+                    alpha = std::max(0.0, std::min(1.0, radius - d + 1));
+                    if (alpha <= 0) continue;
+                }
+                double sx = px + lx, sy = py + ly;
+                if (bezel > 0 && shiftMax > 0) {
+                    const double dx = std::min(lx, pw - lx);
+                    const double dy = std::min(ly, ph - ly);
+                    if (dx < bezel)
+                        sx += (lx < pw / 2 ? 1 : -1)
+                            * strength(1 - dx / bezel) * shiftMax;
+                    if (dy < bezel)
+                        sy += (ly < ph / 2 ? 1 : -1)
+                            * strength(1 - dy / bezel) * shiftMax;
+                }
+                const int bx = std::max(0, std::min(blur.width() - 1,
+                                                    int(sx / 2)));
+                const int by = std::max(0, std::min(blur.height() - 1,
+                                                    int(sy / 2)));
+                QRgb c = blur.pixel(bx, by);
+                if (alpha < 1)
+                    c = qRgba(qRed(c), qGreen(c), qBlue(c),
+                              int(255 * alpha));
+                row[ox] = c;
+            }
+        }
+        return out;
+    }
+private:
+    QImage m_image;
+    QFuture<void> m_future;
+};
+class GlassBlurProvider : public QQuickAsyncImageProvider {
+public:
+    QQuickImageResponse* requestImageResponse(
+            const QString& id, const QSize&) override {
+        return new GlassBlurResponse(id);
+    }
+};
+
 int main(int argc, char* argv[]) {
     // Lane H Dec 22 gen649 VM measured: llvmpipe threads
     // 36 s CPU + QSGRend 30 s + main 86 s in 5.5 min, RSS
@@ -203,6 +373,11 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-shell"));
     QQmlApplicationEngine engine;
+    // VM blur/refraction plates (GlassBlurResponse above);
+    // registered before load so hidden-panel pre-warm
+    // requests resolve during incubation.
+    engine.addImageProvider(QStringLiteral("glassblur"),
+                            new GlassBlurProvider);
     // Gen745 paint-arch: panels incubate asynchronously
     // after the first core frame (Main.qml ensurePanel).
     // QQmlIncubator::Asynchronous only progresses when an

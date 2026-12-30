@@ -93,7 +93,15 @@ Window {
     // which made Spotlight pop with zero animation there
     // (Pratik Dec 23). Transform/opacity/height springs on
     // this one surface are cheap even in software.
+    // Gen747: software/VM joins motionOff. Search was the
+    // one panel still springing/morphing on software GL
+    // (380 ms morph + field-width spring repainting the
+    // alpha surface every frame on llvmpipe/TCG while the
+    // first frame + typing queued behind it -- Spotlight
+    // black, typed text invisible). Every other panel is
+    // already instant on software; hardware keeps morph.
     readonly property bool motionOff: Theme.reduceMotionUser
+        || Theme.softwareGlass
     // Clear veil, counted ONCE (Pratik VMware photo Dec 23:
     // capsule+chips opaque navy over blue sky). Root cause:
     // vmwgfx -> softwareGlass -> Canvas backdrop off, and
@@ -1337,8 +1345,10 @@ Window {
                                  if (win.introOpen
                                          && field.text !== "")
                                      win.dismissIntro()
-                                 win.status = ""; win.rebuild() }
+                                 win.status = ""
+                                 rebuildTimer.restart() }
                 onAccepted: {
+                    win.flushRebuild()
                     if (win.introOpen) { win.dismissIntro(); return }
                     if (win.appsGrid) {
                         var entries = win.gridEntries()
@@ -2378,6 +2388,18 @@ Window {
     // could commit -- on a software VM that GUI-thread work
     // is exactly the unpainted-Spotlight window. Light
     // state paints first; entries/results land 34 ms on.
+    // Typing paints first, results follow (gen747): rebuild
+    // ran synchronously in onTextChanged -- app/file/action/
+    // calendar/contact scans + result delegates on the GUI
+    // thread per keystroke, so typed glyphs themselves
+    // never presented on software GL (black/invisible
+    // typing). 60 ms after the last keystroke is still
+    // instant-feeling; Enter flushes first (onAccepted).
+    Timer { id: rebuildTimer; interval: 60
+            onTriggered: if (win.open) win.rebuild() }
+    function flushRebuild() {
+        if (rebuildTimer.running) {
+            rebuildTimer.stop(); win.rebuild() } }
     Timer { id: prepareTimer; interval: 34
             onTriggered: if (win.open) {
                 win.appEntries = win.qaEntries()

@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus Widgets)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus Widgets Concurrent)
 # LayerShellQt (Qt6/KF6) is required for real layer-shell surfaces on Arch.
 # Ubuntu noble ships only the Qt5/KF5 build, so allow a compile/test fallback:
 # plain windows, loudly warned, never presented as layer-shell.
@@ -57,7 +57,7 @@ if(GlassUI_FOUND)
 endif()
 target_include_directories(glass-shell PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common) # QML singleton registration includes backend header
 target_link_libraries(glass-shell PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus Qt6::Concurrent)
 # PAM (pam_unix) verifies the lock-screen password. Arch's pam package ships
 # the headers; without them authAvailable is false and locking is refused
 # outright (no click-to-unlock fallback), loudly warned here.

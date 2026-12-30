@@ -191,7 +191,8 @@ Item {
     property bool _plateSlow: false
     Timer { id: plateTimer
             interval: root._plateSlow ? 1000 : 33; repeat: true
-            running: root.canvasEnabled && root.surface !== ""
+            running: (root.canvasEnabled || root.vmCheap)
+                     && root.surface !== ""
                      && root.visible && root.winVisible
             onTriggered: {
                 root.refreshPlate()
@@ -216,7 +217,8 @@ Item {
                     // A real snap (>24 px in one tick, menu
                     // switch) enqueues urgent so the black-
                     // trail guard still lands next tick.
-                    if (snap) root.repaint(true)
+                    if (root.vmCheap) vmSettle.restart()
+                    else if (snap) root.repaint(true)
                     else
                         debounce.restart()
                 } else if (++root._plateSettleTicks >= 60) {
@@ -226,6 +228,25 @@ Item {
         root._plateSlow = false
         if (root.surface !== "" && root.visible && root.winVisible)
             plateTimer.restart() }
+    // VM blur plate (gen747): committed plate geometry for
+    // the off-thread provider image. Committed at creation
+    // (hidden incubation pre-warm: bitmap resident before
+    // first open), on show, and after movement settles --
+    // never per animation frame (the frozen bitmap rides
+    // the entrance transform, one recrop at settle).
+    property real vmPlateX: -99999
+    property real vmPlateY: -99999
+    property real vmPlateW: 0
+    property real vmPlateH: 0
+    function commitVmPlate() {
+        if (!root.vmCheap) return
+        root.refreshPlate()
+        root.vmPlateX = Math.round(root.effPlateX)
+        root.vmPlateY = Math.round(root.effPlateY)
+        root.vmPlateW = Math.round(root.width)
+        root.vmPlateH = Math.round(root.height) }
+    Timer { id: vmSettle; interval: 160
+            onTriggered: root.commitVmPlate() }
     // Blur present FIRST frame (Pratik Dec 26: "blur loads
     // in delays, not optimized, 8GB RAM why not using
     // everything"). The old open path was cold every time:
@@ -244,6 +265,7 @@ Item {
     // the first frame; first-ever open = paint queued at
     // pre-warm lands in the first rendered sync.
     onWinVisibleChanged: { if (root.winVisible) {
+                               root.commitVmPlate()
                                root.refreshLive()
                                root.refreshPlate()
                                root.loadImages()
@@ -438,7 +460,9 @@ Item {
         + (root.vmCheap ? 6 : root.blurSigma * 2.5))
     // Painted bitmap stays up across hide/reopen (F9) even
     // while the probe reloads; _solid always hides it (F3).
-    visible: (root.ready || root.painted) && !Theme._solid
+    visible: (root.ready || root.painted
+              || (root.vmCheap && root.effSource !== ""))
+             && !Theme._solid
     // Decorative layer (batch682 F10): no AT nodes per panel.
     Accessible.ignored: true
 
@@ -449,6 +473,32 @@ Item {
     // px; a sourceSize cap shrank the rect to a dark corner
     // stretched over the plate, Dec 20 proof). Same process
     // as the wallpaper window, so the decode is cache-shared.
+    // VM/software blur+refraction plate: rendered off the
+    // GUI thread by the glassblur provider (main.cpp),
+    // requested while hidden so it is resident on the
+    // first presented frame -- no Canvas paint in the
+    // visible sync (gen738), no veil-only stand-down.
+    Image { id: vmPlate; anchors.fill: parent
+        Accessible.ignored: true
+        visible: root.vmCheap && !Theme._solid
+                 && root.effSource !== ""
+                 && root.vmPlateW > 4 && root.vmPlateH > 4
+        asynchronous: true; cache: true; smooth: true
+        sourceSize.width: Math.max(1, root.vmPlateW)
+        sourceSize.height: Math.max(1, root.vmPlateH)
+        source: visible
+            ? "image://glassblur/plate?src="
+              + encodeURIComponent(root.effSource)
+              + "&x=" + root.vmPlateX + "&y=" + root.vmPlateY
+              + "&w=" + root.vmPlateW + "&h=" + root.vmPlateH
+              + "&r=" + Math.round(root.radius)
+              + "&bezel=" + Math.round(root.bezel)
+              + "&shift=" + Math.round(root.rimShift)
+              + "&exp=" + root.rimExponent
+              + "&sw=" + Math.round(root.effScreenW)
+              + "&sh=" + Math.round(root.effScreenH)
+              + "&fill=" + root.effFill
+            : "" }
     Image { id: probe; visible: false; asynchronous: true
         Accessible.ignored: true
         source: root.canvasEnabled ? root.effSource : ""
@@ -490,6 +540,7 @@ Item {
     // Initial source arrives with creation, no change signal.
     Component.onCompleted: { root.checkAnchorKind()
                              root.refreshLive()
+                             root.commitVmPlate()
                              root.loadImages()
                              root.schedule() }
     // Large jumps (menu switch, context dialog open at a new
@@ -596,8 +647,10 @@ Item {
     // never cleared, so the key-skip in schedule() is
     // exact, not stale.
     onWidthChanged: { root.rearmPlateTimer()
+                      if (root.vmCheap) vmSettle.restart()
                       root.scheduleJump() }
     onHeightChanged: { root.rearmPlateTimer()
+                       if (root.vmCheap) vmSettle.restart()
                        root.scheduleJump() }
     onMarginChanged: root.schedule()
     onPlateXChanged: root.scheduleJump()
