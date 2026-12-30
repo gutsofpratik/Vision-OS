@@ -639,6 +639,7 @@ QtObject {
     readonly property int title3: 15
     readonly property int callout: 12
     readonly property int subhead: 11
+    readonly property int footnote: 11
     readonly property int caption: 10
     readonly property int margin: 20
     // Sidebar metrics (Pratik Dec 23 19:03: "sidebar is not

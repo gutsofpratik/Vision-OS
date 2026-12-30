@@ -684,7 +684,7 @@ Item {
         && rowArea.mouseX <= root._textX + root._textW
         && rowArea.mouseY >= root._textY
         && rowArea.mouseY <= root._textY + root._textBlockH
-    GlassTooltip {
+    GlassTooltip { anchorPressed: rowArea.pressed
         text: root._iconOnly
               ? (root._hasDetail ? root._detail : root._iconName)
               : detailText.truncated

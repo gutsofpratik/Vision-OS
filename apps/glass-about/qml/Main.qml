@@ -728,9 +728,8 @@ GlassWindow {
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout; wrapMode: Text.Wrap
                                lineHeight: Theme.lineHeightBody } } } }
-                Text { visible: !win.currentNode
+                Text { visible: !win.currentNode || win.currentNode.rows.length === 0
                        textFormat: Text.PlainText
-                                || win.currentNode.rows.length === 0
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.callout

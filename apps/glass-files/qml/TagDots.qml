@@ -120,6 +120,8 @@ Row {
     // context and drag grammar is untouched.
     HoverHandler { id: hover }
     GlassTooltip {
+        anchors.fill: undefined // unmanaged child of Row
+        width: 0; height: 0
         text: root.names.join(", ")
         shown: hover.hovered && root.tooltipEnabled
     }

@@ -249,14 +249,8 @@ Window {
           : win.bdScreenH - win.height
     property int rectTrackTicks: 0
     property int _rectUnchanged: 0
-    // Input mask while grown (context/stack/preview): the
-    // expanded invisible band must not swallow clicks meant
-    // for the desktop/app behind it -- band clicks pass
-    // through and dismiss via overlay-owner/activation,
-    // mac grammar. Idle Dock keeps no mask (full surface),
-    // so plate hover/auto-hide behaviour is unchanged.
-    // Rects = plate + whichever panel is shown, window
-    // coordinates, small margin for shadow-edge clicks.
+    // The idle surface also includes transparent room for magnification.
+    // Leave that area to apps below. Tooltips are visual only.
     function updateInputMask() {
         // Auto-hidden (batch1017 F1): plate slid out but the
         // full invisible band still swallowed clicks meant
@@ -271,17 +265,12 @@ Window {
                 : Qt.rect(0, win.height - 6, win.width, 6)])
             return
         }
-        if (!win.contextShown && !win.stackShown
-                && !win.previewShown) {
-            SurfaceHost.setInputRects(win, [])
-            return
-        }
+        if (!plate || plate.width <= 0 || plate.height <= 0) return
         var rects = []
         var items = [plate]
         if (win.contextShown) items.push(contextPanel)
         if (win.stackShown) items.push(stackPanel)
         if (win.previewShown) items.push(previewPanel)
-        if (win.tooltipShown) items.push(tooltip)
         for (var i = 0; i < items.length; ++i) {
             var it = items[i]
             var pt = it.mapToItem(null, 0, 0)
@@ -303,6 +292,13 @@ Window {
                 if (win.publishRects()) win._rectUnchanged = 0
                 else if (++win._rectUnchanged >= 2) { stop(); return }
                 if (--win.rectTrackTicks <= 0) stop() } }
+    Connections {
+        target: plate
+        function onXChanged() { Qt.callLater(win.updateInputMask) }
+        function onYChanged() { Qt.callLater(win.updateInputMask) }
+        function onWidthChanged() { Qt.callLater(win.updateInputMask) }
+        function onHeightChanged() { Qt.callLater(win.updateInputMask) }
+    }
     onWidthChanged: win.trackRects()
     onHeightChanged: win.trackRects()
     onContextCentreChanged: win.updateInputMask()
@@ -1409,44 +1405,28 @@ Window {
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       win.refreshEntries() } }
-    // Magnification constants, computed once per size/amount
-    // change instead of per icon per pointer move (scaleFor +
-    // shiftFor run for every cell on every mouse pixel).
-    // Measured (10fps sweep): default peak 1.22x, neighbours
-    // ~1.1/1.03x; slider max peak 2.5x (25:53 wave). Piecewise
-    // so amount 0.5 (default) = 1.22x and 1.0 = 2.5x exactly.
-    // Mac peak: ~1.5x at the default amount (the old 1.22x
-    // read as "magnification not working", Pratik Dec 23),
-    // 2.5x at slider max, still visible at slider min.
+    // Hit-test against stationary cells. Only the pointed icon grows.
     readonly property real magAmp: win.magAmount <= 0.5
         ? 0.15 + 0.7 * win.magAmount
         : 0.5 + 2.0 * (win.magAmount - 0.5)
-    readonly property real magSigma: win.pitch
-                                     * (0.85 + 0.35 * win.magAmount)
-    // Neighbour displacement must clear the magnified icon's
-    // extra half-width, or the peak overlaps its neighbours.
     readonly property real magPeak: win.magAmp * win.iconSize * 0.5
-    readonly property real magShiftSigma: win.pitch * 1.6
-    function scaleFor(centreX) {
-        if (!win.magnify || Theme.reduceMotion) return 1
-        var d = centreX - win.pointerX
-        // Beyond 4 pitches the Gaussian is <0.001 of peak: skip
-        // the exp for the far half of the Dock entirely.
-        if (d > win.pitch * 4 || d < -win.pitch * 4) return 1
-        var q = d / win.magSigma
-        return 1 + win.magAmp * Math.exp(-q * q)
+    readonly property real peakCentre: {
+        if (!win.magnify || Theme.reduceMotion || win.pointerX < 0) return -9999
+        const app = Math.round((win.pointerX - win.rowOrigin) / win.pitch)
+        const stack = Math.round((win.pointerX - win.stackCentre(0)) / win.pitch)
+        const centre = app >= 0 && app < win.entries.length ? win.cellCentre(app)
+                     : stack >= 0 && stack < 2 ? win.stackCentre(stack) : -9999
+        return Math.abs(win.pointerX - centre) <= win.cellWidth / 2 ? centre : -9999
     }
-    // Warped-ruler displacement: neighbours ease outward from the
-    // magnified peak instead of being overlapped by it. Zero at the
-    // peak and far away, max one pitch out; plate never moves.
+    function scaleFor(centreX) {
+        return win.peakCentre >= 0 && Math.abs(centreX - win.peakCentre) < 0.5
+            ? 1 + win.magAmp : 1
+    }
     function shiftFor(centreX) {
-        if (!win.magnify || Theme.reduceMotion) return 0
-        var d = centreX - win.pointerX
-        if (Math.abs(d) < 1 || Math.abs(d) > win.pitch * 3.2) return 0
-        var q = (Math.abs(d) - win.pitch) / win.magShiftSigma
-        var fall = Math.exp(-q * q)
-        return Math.sign(d) * win.magPeak * fall
-               * Math.min(1, Math.abs(d) / win.pitch)
+        if (win.peakCentre < 0) return 0
+        const d = centreX - win.peakCentre
+        return Math.sign(d) * win.magPeak
+            * Math.max(0, 1 - (Math.abs(d) / win.pitch - 1) / 3)
     }
     // Identity is exec, never display name (batch1017
     // F10: duplicate Names shared dwell/bounce/badge).
@@ -1963,6 +1943,7 @@ Window {
                                 to: 0; duration: Theme.dockBounceDownMs
                                 easing.type: Easing.OutBounce } } }
                         Behavior on scale { enabled: !Theme.reduceMotion
+                            && win.peakCentre === cell.centre
                             SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
@@ -2529,6 +2510,7 @@ Window {
                                 damping: Theme.springDamping
                                 epsilon: 0.1 } } }
                         Behavior on scale { enabled: !Theme.reduceMotion
+                            && win.peakCentre === stackCell.centre
                             SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
@@ -2785,12 +2767,10 @@ Window {
         // MenuBar's fixed 13px/28px rows. Same fixed menu
         // grammar as MenuBar; Qt logical px already carry the
         // display scale. Width fits longest label + glyph
-        // gutter (32) + margins (24), capped 360.
-        width: Math.max(200, Math.min(
-            ctxMetrics.width + 56,
-            Math.min(360, win.vertical
-                ? win.bdScreenW - win.plateThick - 40
-                : win.bdScreenW - 16)))
+        // gutter (32) + margins (24), bounded by the available surface.
+        width: Math.min(Math.max(176, ctxMetrics.width + 56), 316,
+                        win.vertical ? win.bdScreenW - win.plateThick - 40
+                                     : Math.min(win.width - 8, win.bdScreenW - 16))
         height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         x: win.vertical

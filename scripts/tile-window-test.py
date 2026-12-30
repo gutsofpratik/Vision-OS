@@ -106,11 +106,13 @@ pv = dbus.filter(d=>d[3]==='SetTilePreview').pop();
 eq(pv[4],'br','corner drag zone bottom-right quarter');
 A.interactiveMoveResizeFinished.fire();
 eq(geo(A), want.br, 'corner drag commits quarter');
-// fullscreen/maximized cleared before tiling
+// Fullscreen windows are protected. Normal maximized windows can tile.
 A.fullScreen=true; A.maximizeMode=3;
 shortcuts['glass-tile-left'].fn();
-eq([A.fullScreen,A.maximizeMode,geo(A)],[false,0,want.left],
-   'tile exits fullscreen/maximize');
+eq([A.fullScreen,A.maximizeMode,geo(A)],[true,3,want.br], 'protect fullscreen');
+A.fullScreen=false;
+shortcuts['glass-tile-left'].fn();
+eq([A.maximizeMode,geo(A)],[0,want.left], 'tile exits maximize');
 // special window untouched
 let S=win('s',0,0,100,100); S.specialWindow=true;
 workspace.activeWindow=S; shortcuts['glass-tile-left'].fn();
@@ -141,7 +143,7 @@ for frag in ['TileColumnsIcon','qsTr("Tile window")','openTileMenu',
     expect(frag in gw, f'GlassWindow {frag}')
 tl = read('apps/glass-ui/qml/TrafficLights.qml')
 for frag in ['pressAndHoldInterval: 450','Qt.RightButton',
-             'tileWindow("fill")','_tileSubmenuItems']:
+             'id: "tile-fill"', 'w.tileWindow(id.substring(5))','_tileSubmenuItems']:
     expect(frag in tl, f'TrafficLights {frag}')
 fa = read('shell/src/focusedapp.cpp')
 for frag in ['tileSubmenuItems','SetTileState','SetTilePreview',

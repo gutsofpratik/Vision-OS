@@ -206,9 +206,7 @@ GlassWindow {
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
             { label: qsTr("Zoom"), action: "app:zoom" },
-            { label: qsTr("Full Screen"), action: "app:fullscreen" } ] },
-        { title: qsTr("Help"), items: [
-            { label: qsTr("About Files"), action: "app:about" } ] } ]
+            { label: qsTr("Full Screen"), action: "app:fullscreen" } ] } ]
     onMenuAction: actionId => {
         // Standard verbs (close/minimise/zoom/fullscreen/about/
         // hide/settings) are GlassWindow's; cut/copy/paste/
@@ -255,12 +253,12 @@ GlassWindow {
     // batch962 F2: one sheet/dialog gate + text-editing gate for
     // every Ctrl shortcut (they used to fire inside Rename/Search).
     readonly property bool sheetOpen:
-        quickLook.visible || newFolderSheet.visible
-        || renameSheet.visible || goToSheet.visible
-        || batchSheet.visible || compressSheet.visible
-        || archiveSheet.visible || checksumSheet.visible
-        || installSheet.visible
-        || openWithSheet.visible || savedSearchSheet.visible
+        quickLook.visible || newFolderSheet.shown
+        || renameSheet.shown || goToSheet.shown
+        || batchSheet.shown || compressSheet.shown
+        || archiveSheet.shown || checksumSheet.shown
+        || installSheet.shown
+        || openWithSheet.shown || savedSearchSheet.shown
         || emptyTrashAlert.shown || deleteSavedAlert.shown
     readonly property bool textEditing: searchField.inputFocus
         || win.roleOf(win.activeFocusItem) === Accessible.EditableText
@@ -2002,7 +2000,7 @@ GlassContextMenu { id: tabMenu
                         y: 22; width: 72; height: 72
                         fillMode: Image.PreserveAspectFit
                         smooth: true
-                        visible: installSheet.info.iconUrl
+                        visible: !!installSheet.info.iconUrl
                                  && String(installSheet.info
                                                .iconUrl).length > 0
                         source: visible

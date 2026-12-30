@@ -9,6 +9,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus Widgets Concurrent)
 # Ubuntu noble ships only the Qt5/KF5 build, so allow a compile/test fallback:
 # plain windows, loudly warned, never presented as layer-shell.
 find_package(LayerShellQt QUIET)
+find_package(KF6GlobalAccel QUIET)
 if(NOT TARGET LayerShellQt::Interface)
     message(WARNING "LayerShellQt (Qt6) not found: building glass-shell "
         "fallback with plain windows for compile/QML testing only. "
@@ -71,6 +72,10 @@ else()
     message(WARNING "libpam headers/library not found: locking will be "
         "refused (authAvailable=false). Arch packaging must build "
         "against pam for the real lock.")
+endif()
+if(TARGET KF6::GlobalAccel)
+    target_link_libraries(glass-shell PRIVATE KF6::GlobalAccel)
+    target_compile_definitions(glass-shell PRIVATE GLASS_HAVE_GLOBAL_ACCEL)
 endif()
 if(TARGET LayerShellQt::Interface)
     target_link_libraries(glass-shell PRIVATE LayerShellQt::Interface)

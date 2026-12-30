@@ -23,7 +23,7 @@ license=('GPL-3.0-or-later')
 # Control Centre/menu-bar tools: nmcli, bluetoothctl, pactl/wpctl,
 # brightnessctl, kscreen-doctor, xdg-open, spd-say/espeak-ng announce,
 # orca screen reader, pw-record+wtype dictation, ping connectivity
-depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'aurorae' 'kdecoration' 'kcoreaddons' 'pam'
+depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'aurorae' 'kdecoration' 'kcoreaddons' 'kglobalaccel' 'pam'
          'networkmanager' 'bluez-utils' 'bluez' 'avahi' 'nss-mdns' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'

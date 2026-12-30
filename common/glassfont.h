@@ -21,6 +21,9 @@
 
 inline void glassApplyVisionFont() {
     QFont font = QGuiApplication::font();
+    // Clear the platform face's style name (e.g. Book) before changing
+    // family. An unmatched style can win over the requested weight.
+    font.setStyleName(QString());
     font.setFamilies(QStringList{
         QStringLiteral("Inter"),
         QStringLiteral("Noto Sans"),

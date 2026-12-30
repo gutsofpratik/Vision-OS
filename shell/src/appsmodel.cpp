@@ -1,4 +1,9 @@
 #include "appsmodel.h"
+#ifdef GLASS_HAVE_GLOBAL_ACCEL
+#include <KGlobalAccel>
+#include <QAction>
+#include <QGuiApplication>
+#endif
 #include "glasswallpaper.h"
 #include "trustedtool.h"
 #include <QDateTime>
@@ -38,6 +43,40 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
+#ifdef GLASS_HAVE_GLOBAL_ACCEL
+    // Register once per shell, never per output. KGlobalAccel retains
+    // the user's bindings and does not take keys from other clients.
+    if (QGuiApplication::platformName().startsWith(QStringLiteral("wayland")))
+        QTimer::singleShot(0, this, [this] {
+            struct Binding { const char* id; const char* label; const char* chord; };
+            const Binding bindings[] = {
+                {"files", "Open Files", "Meta+E"},
+                {"settings", "Open Settings", "Meta+I"},
+                {"monitor", "Activity Monitor", "Ctrl+Shift+Esc"},
+                {"search", "Search", "Meta+S"},
+                {"launcher", "Launcher", "Meta+R"},
+                {"lock", "Lock screen", "Meta+L"},
+                {"capture", "Screen capture", "Meta+Shift+S"},
+                {"control", "Control Centre", "Meta+A"},
+                {"notifications", "Notifications", "Meta+N"},
+            };
+            for (const auto& binding : bindings) {
+                const auto id = QString::fromLatin1(binding.id);
+                auto* action = new QAction(tr(binding.label), this);
+                action->setObjectName(QStringLiteral("vision-") + id);
+                action->setAutoRepeat(false);
+                connect(action, &QAction::triggered, this,
+                        [this, id] { emit desktopShortcut(id); });
+                if (!KGlobalAccel::setGlobalShortcut(action,
+                        QKeySequence(QString::fromLatin1(binding.chord))))
+                    qWarning() << "Shortcut unavailable" << id;
+            }
+        });
+#endif
+    connect(&m_indexWatcher, &QFileSystemWatcher::directoryChanged, this, [this] {
+        m_fileIndexBuiltMs = 0;
+        m_fileSearchQuery.clear();
+    });
     // No synchronous scan here (Dec 20 23:20 lane A): the
     // .desktop parse + icon-index walk used to run inside
     // engine.load() on the GUI thread -- seconds on a cold
@@ -634,11 +673,12 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
         // Desktop/Downloads/... under it), so the same file was
         // indexed once per containing root and Search showed
         // every home file two or more times. First root wins.
-        QSet<QString> indexedPaths;
+        QSet<QString> indexedPaths, watched;
         int scanned=0;
         const std::function<void(const QString&,int)> walk=
             [&](const QString& dir,int depth){
             if(depth>4||scanned>8000) return;
+            if (watched.size() < 256 && QDir(dir).exists()) watched.insert(dir);
             const QFileInfoList items=QDir(dir).entryInfoList(
                 QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot
                     |QDir::Readable,
@@ -656,11 +696,20 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
                                  item.absoluteFilePath(),
                                  item.absolutePath(),
                                  item.isDir()});
-                if(item.isDir())
+                if(item.isDir() && !item.isSymLink())
                     walk(item.absoluteFilePath(),depth+1);
             }
         };
         for(const QString& root:roots) walk(root,0);
+        // Watch a bounded set. Keep the TTL for unwatchable mounts and
+        // directories beyond the watch budget. Narrowing needs a new base.
+        const auto dirs = m_indexWatcher.directories();
+        const QSet<QString> previous(dirs.begin(), dirs.end());
+        const auto removed = (previous - watched).values();
+        const auto added = (watched - previous).values();
+        if (!removed.isEmpty()) m_indexWatcher.removePaths(removed);
+        if (!added.isEmpty()) m_indexWatcher.addPaths(added);
+        m_fileSearchQuery.clear();
         m_fileIndex=std::move(index);
         m_fileIndexRoots=rootsKey;
         m_fileIndexBuiltMs=now;

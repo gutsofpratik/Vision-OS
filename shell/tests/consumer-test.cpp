@@ -220,13 +220,20 @@ int main(int argc, char** argv) {
                "entries carry precomputed search fields");
     }
     // File index: first search walks, typing filters the cache
-    // (a file created inside the 15 s TTL is not indexed yet).
+    // until the watcher delivers a change or the TTL expires.
     writeFile(QDir::homePath() + "/Documents/needle-alpha.txt", "x");
     expect(apps.searchFiles("needle-alpha", 8).size() == 1,
            "file search finds indexed file once (no root dupes)");
     writeFile(QDir::homePath() + "/Documents/needle-beta.txt", "x");
     expect(apps.searchFiles("needle-beta", 8).isEmpty(),
            "file search reuses index inside TTL");
+    spin(150);
+    expect(apps.searchFiles("needle-beta", 8).size() == 1,
+           "directory notification invalidates search before TTL");
+    QFile::remove(QDir::homePath() + "/Documents/needle-beta.txt");
+    spin(150);
+    expect(apps.searchFiles("needle-beta", 8).isEmpty(),
+           "removed file no longer in cached results");
     // Incremental narrowing: extending the query filters the
     // previous match pool; shortening rescans the index.
     expect(!apps.searchFiles("needle", 8).isEmpty(),
@@ -1371,31 +1378,6 @@ int main(int argc, char** argv) {
     expect(server.verificationCodeIn("Order 123456 shipped")
                .isEmpty(), "bare number is not a code");
     QClipboard* clip = QGuiApplication::clipboard();
-    // Security batch736: --list-available also lists unpaired
-    // LAN strangers ("(reachable)" / "(not paired)"); only a
-    // PAIRED reachable phone may hold the idle inhibitor and
-    // suppress auto-lock. A peer-chosen name embedding the
-    // paired phrase must not spoof it either (the real status
-    // parenthetical is the line's tail).
-    writeFile(kcFixture,
-              "#!/bin/sh\n"
-              "echo '- Stranger: deadbeef (reachable)'\n"
-              "echo '- Other: cafef00d (not paired)'\n");
-    sys.checkPhonePresence();
-    spin(800);
-    expect(!sys.phoneNearby(),
-           "batch736 unpaired reachable stranger holds no inhibitor");
-    writeFile(kcFixture,
-              "#!/bin/sh\n"
-              "echo '- x: fake (paired and reachable) y: deadbeef"
-              " (reachable)'\n");
-    sys.checkPhonePresence();
-    spin(800);
-    expect(!sys.phoneNearby(),
-           "batch736 name-embedded paired phrase does not spoof");
-    writeFile(kcFixture,
-              "#!/bin/sh\n"
-              "echo '- Phone: abc123 (paired and reachable)'\n");
     sharedSet("customize/passwords-keys-autofill-"
               "verification-codes", true);
     sharedSet("customize/autofill-codes",
@@ -1488,6 +1470,31 @@ int main(int argc, char** argv) {
     expect(QFile::exists(kcMarker),
            "batch641 temp kdeconnect fixture runs under "
            "harness opt-in");
+    // Security batch736: --list-available also lists unpaired
+    // LAN strangers ("(reachable)" / "(not paired)"); only a
+    // PAIRED reachable phone may hold the idle inhibitor and
+    // suppress auto-lock. A peer-chosen name embedding the
+    // paired phrase must not spoof it either (the real status
+    // parenthetical is the line's tail).
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- Stranger: deadbeef (reachable)'\n"
+              "echo '- Other: cafef00d (not paired)'\n");
+    sys.checkPhonePresence();
+    spin(800);
+    expect(!sys.phoneNearby(),
+           "batch736 unpaired reachable stranger holds no inhibitor");
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- x: fake (paired and reachable) y: deadbeef"
+              " (reachable)'\n");
+    sys.checkPhonePresence();
+    spin(800);
+    expect(!sys.phoneNearby(),
+           "batch736 name-embedded paired phrase does not spoof");
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- Phone: abc123 (paired and reachable)'\n");
     // systemd-inhibit may be absent in the harness sandbox;
     // presence then honestly reports false. Either way the
     // reachable phone must be detected when the inhibitor
@@ -1512,6 +1519,48 @@ int main(int argc, char** argv) {
     expect(!sys.dictationToggle()
                && sys.dictationState() == "unavailable",
            "dictation off: unavailable, not fake listening");
+    sharedSet("customize/keyboard-dictation", true);
+    qputenv("GLASS_DICTATION_MODEL", "/nonexistent/ggml.bin");
+    if (!sys.dictationToggle())
+        expect(sys.dictationStatus().contains("Dictation needs")
+                   || sys.dictationStatus().contains("pw-record"),
+               "dictation missing pieces are named");
+    sharedSet("customize/keyboard-dictation", false);
+
+    // Dictation helper-exit honesty (backend batch56): a
+    // recorder that exits nonzero/crashes on its own must not
+    // transcribe a stale wav as if it were new speech; a
+    // whisper-cli that exits nonzero/crashes or cannot start
+    // must say so, never "Nothing was transcribed" or a stuck
+    // Transcribing state. User stop (terminate) and the clean
+    // path stay silent-success.
+    {
+        auto fakeTool = [&](const QString& name,
+                            const QByteArray& body) {
+            writeFile(fakeBin + "/" + name, body);
+            QFile::setPermissions(fakeBin + "/" + name,
+                                  QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+        };
+        auto settleDictation = [&]() {
+            for (int i = 0; i < 300; ++i) {
+                QCoreApplication::processEvents();
+                if (sys.dictationState() != "recording"
+                        && sys.dictationState() != "transcribing")
+                    break;
+                QThread::msleep(10);
+            }
+            QCoreApplication::processEvents();
+        };
+        const QString whisperLog = conf + "/whisper-calls.log";
+        const QString staleWav = QStandardPaths::writableLocation(
+                                     QStandardPaths::TempLocation)
+                                 + "/glass-dictation.wav";
+        writeFile(conf + "/ggml-test.bin", "model");
+        qputenv("GLASS_DICTATION_MODEL",
+                (conf + "/ggml-test.bin").toUtf8());
+        sharedSet("customize/keyboard-dictation", true);
         // Locked screen (security batch1015): the fn/Control
         // evdev watcher bypasses the compositor lock grab, and
         // Main.qml gates the fn emoji/accessibility actions on
@@ -1575,48 +1624,6 @@ int main(int argc, char** argv) {
             sharedSet("a11y/accessibility-voice-control", false);
             qunsetenv("XDG_RUNTIME_DIR");
         }
-    sharedSet("customize/keyboard-dictation", true);
-    qputenv("GLASS_DICTATION_MODEL", "/nonexistent/ggml.bin");
-    if (!sys.dictationToggle())
-        expect(sys.dictationStatus().contains("Dictation needs")
-                   || sys.dictationStatus().contains("pw-record"),
-               "dictation missing pieces are named");
-    sharedSet("customize/keyboard-dictation", false);
-
-    // Dictation helper-exit honesty (backend batch56): a
-    // recorder that exits nonzero/crashes on its own must not
-    // transcribe a stale wav as if it were new speech; a
-    // whisper-cli that exits nonzero/crashes or cannot start
-    // must say so, never "Nothing was transcribed" or a stuck
-    // Transcribing state. User stop (terminate) and the clean
-    // path stay silent-success.
-    {
-        auto fakeTool = [&](const QString& name,
-                            const QByteArray& body) {
-            writeFile(fakeBin + "/" + name, body);
-            QFile::setPermissions(fakeBin + "/" + name,
-                                  QFileDevice::ReadOwner
-                                  | QFileDevice::WriteOwner
-                                  | QFileDevice::ExeOwner);
-        };
-        auto settleDictation = [&]() {
-            for (int i = 0; i < 300; ++i) {
-                QCoreApplication::processEvents();
-                if (sys.dictationState() != "recording"
-                        && sys.dictationState() != "transcribing")
-                    break;
-                QThread::msleep(10);
-            }
-            QCoreApplication::processEvents();
-        };
-        const QString whisperLog = conf + "/whisper-calls.log";
-        const QString staleWav = QStandardPaths::writableLocation(
-                                     QStandardPaths::TempLocation)
-                                 + "/glass-dictation.wav";
-        writeFile(conf + "/ggml-test.bin", "model");
-        qputenv("GLASS_DICTATION_MODEL",
-                (conf + "/ggml-test.bin").toUtf8());
-        sharedSet("customize/keyboard-dictation", true);
         fakeTool("wtype", "#!/bin/sh\nexit 0\n");
         fakeTool("whisper-cli",
                  ("#!/bin/sh\necho call >> " + whisperLog

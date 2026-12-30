@@ -856,6 +856,7 @@ public:
     // Launch Vision Help (glass-help, offline handbook). The app
     // takes no topic argument today, so this opens its home page.
     Q_INVOKABLE void openHelp();
+    Q_INVOKABLE void openDeviceTool(const QString& tool);
     QString energyStatus() const;
     QString cpuGovernor() const;
     double storageUsedFraction() const;

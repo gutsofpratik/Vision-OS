@@ -141,6 +141,7 @@ public:
     // the path is empty, already exists, or cannot be created.
     Q_INVOKABLE bool makeFolder(const QString& path) const;
 signals:
+    void desktopShortcut(const QString& id);
     void countChanged();
     void loadingChanged();
     void trashChanged();
@@ -180,6 +181,7 @@ private:
     // caps and traversal order as the old per-keystroke walk,
     // rebuilt at most every 15 s for a given root set. Typing
     // filters memory instead of re-walking up to 8,000 entries.
+    mutable QFileSystemWatcher m_indexWatcher;
     mutable QVector<FileIndexEntry> m_fileIndex;
     mutable QString m_fileIndexRoots;
     mutable qint64 m_fileIndexBuiltMs = 0;

@@ -1620,9 +1620,10 @@ GlassWindow {
                 // Grid header: title + count (+ selection/back actions)
                 Item {
                     id: gridHeader
-                    visible: !win.current && Photos.totalCount > 0
+                    readonly property bool hasHeader: !win.current && Photos.totalCount > 0
                              && !(win.section === "map"
                                   && win.placeKey.length === 0)
+                    visible: hasHeader
                     anchors.top: parent.top; anchors.left: parent.left
                     anchors.right: parent.right; height: 48
                     GlassTitle {
@@ -1832,7 +1833,7 @@ GlassWindow {
                 Flickable { id: collFlick
                     visible: !win.current && win.section === "collections"
                     anchors.fill: parent
-                    anchors.topMargin: gridHeader.visible ? 70 : 10; clip: true
+                    anchors.topMargin: gridHeader.hasHeader ? 70 : 10; clip: true
                     contentHeight: collCol.implicitHeight + 48
                     Column { id: collCol; x: 20; y: 8; spacing: 22
                         width: gridArea.width - 40
@@ -2070,7 +2071,7 @@ GlassWindow {
                     visible: !win.current
                              && win.section === "duplicates"
                     anchors.fill: parent
-                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    anchors.topMargin: gridHeader.hasHeader ? 70 : 10
                     clip: true
                     contentHeight: dupCol.implicitHeight + 40
                     Column { id: dupCol
@@ -2553,7 +2554,7 @@ GlassWindow {
                              && win.personId.length === 0
                              && Photos.people.length > 0
                     anchors.fill: parent
-                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    anchors.topMargin: gridHeader.hasHeader ? 70 : 10
                     clip: true
                     contentHeight: peopleCol.implicitHeight + 64
                     Column { id: peopleCol
@@ -2706,7 +2707,7 @@ GlassWindow {
                     id: gridFlick
                     visible: !win.current && win.rows.length > 0 && win.section !== "collections" && win.section !== "duplicates" && !win.honestSection && !(win.section === "map" && win.placeKey.length === 0) && !(win.section === "people" && win.personId.length === 0)
                     anchors.fill: parent
-                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    anchors.topMargin: gridHeader.hasHeader ? 70 : 10
                     clip: true
                     contentHeight: win.rowsHeight + 36
                     Repeater {
@@ -3442,50 +3443,40 @@ equalWidths: false
                         Column {
                             visible: win.panel === "edit" && !!win.current
                             width: parent.width; spacing: 14
-                            Repeater {
-                                model: [
-                                    { label: qsTr("Brightness"), key: "bright" },
-                                    { label: qsTr("Contrast"), key: "contrast" },
-                                    { label: qsTr("Saturation"), key: "sat" }
-                                ]
-                                delegate: Column {
-                                    id: adjRow
-                                    required property var modelData
-                                    width: panelCol.width; spacing: 2
-                                    Item { width: parent.width; height: 18
-                                        Text { textFormat: Text.PlainText; text: adjRow.modelData.label
-                                               anchors.left: parent.left
-                                               anchors.verticalCenter: parent.verticalCenter
-                                               color: Theme.text
-                                               font.family: Theme.font
-                                               font.pixelSize: Theme.fontSize }
-                                        Text { textFormat: Text.PlainText;
-                                               anchors.right: parent.right
-                                               anchors.verticalCenter: parent.verticalCenter
-                                            text: Math.round((adjRow.modelData.key === "bright" ? win.adjBright
-                                                : adjRow.modelData.key === "contrast" ? win.adjContrast
-                                                : win.adjSaturation) * 100)
-                                            color: Theme.muted
-                                            font.family: Theme.font
-                                            font.pixelSize: Theme.callout
-                                        }
-                                    }
-                                    GlassSlider {
-                                        width: parent.width; from: -1; to: 1
-                                        percentMode: "value"
-                                        label: adjRow.modelData.label
-                                        defaultValue: 0
-                                        value: adjRow.modelData.key === "bright" ? win.adjBright
-                                             : adjRow.modelData.key === "contrast" ? win.adjContrast
-                                             : win.adjSaturation
-                                        onMoved: value => {
-                                            if (adjRow.modelData.key === "bright") win.adjBright = value
-                                            else if (adjRow.modelData.key === "contrast") win.adjContrast = value
-                                            else win.adjSaturation = value
-                                        }
-                                    }
+                            component Adjustment : Column {
+                                id: adjRow
+                                required property string label
+                                required property real amount
+                                signal adjusted(real v)
+                                width: parent.width; spacing: 2
+                                Item { width: parent.width; height: 18
+                                    Text { textFormat: Text.PlainText; text: adjRow.label
+                                           anchors.left: parent.left
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize }
+                                    Text { textFormat: Text.PlainText
+                                           anchors.right: parent.right
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: Math.round(adjRow.amount * 100)
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout }
+                                }
+                                GlassSlider {
+                                    width: parent.width; from: -1; to: 1
+                                    percentMode: "value"; label: adjRow.label
+                                    defaultValue: 0; value: adjRow.amount
+                                    onMoved: value => adjRow.adjusted(value)
                                 }
                             }
+                            Adjustment { label: qsTr("Brightness"); amount: win.adjBright
+                                         onAdjusted: v => win.adjBright = v }
+                            Adjustment { label: qsTr("Contrast"); amount: win.adjContrast
+                                         onAdjusted: v => win.adjContrast = v }
+                            Adjustment { label: qsTr("Saturation"); amount: win.adjSaturation
+                                         onAdjusted: v => win.adjSaturation = v }
                             Row { spacing: 8
                                 GlassButton {
                                     label: qsTr("Apply adjustments")

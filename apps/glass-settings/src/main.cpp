@@ -40,11 +40,12 @@ int main(int argc, char* argv[]) {
             : QQmlIncubationController {
         QTimer timer;
         SettingsIncubationController() {
-            timer.setInterval(16);
+            // Yield to input between slices, without an extra frame of idle time.
+            timer.setInterval(4);
             QObject::connect(&timer, &QTimer::timeout,
                 [this] {
                     if (incubatingObjectCount() > 0)
-                        incubateFor(6);
+                        incubateFor(4);
                     else
                         timer.stop();
                 });

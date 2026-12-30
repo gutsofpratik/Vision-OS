@@ -192,7 +192,6 @@ void RecorderBackend::refreshList() {
     while (it.hasNext()) {
         if (++scanned > kMaxScannedEntries
             || found.size() >= kMaxRecordings) {
-            {QStringLiteral("sizeBytes"), fi.size()},
             truncated = true;
             break;
         }
@@ -213,6 +212,7 @@ void RecorderBackend::refreshList() {
             {QStringLiteral("path"), fi.absoluteFilePath()},
             // qint64, not int: a >2 TiB memo wrapped sizeKb
             // negative through the int cast.
+            {QStringLiteral("sizeBytes"), fi.size()},
             {QStringLiteral("sizeKb"), qint64(fi.size() / 1024)},
             {QStringLiteral("modified"),
              fi.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};

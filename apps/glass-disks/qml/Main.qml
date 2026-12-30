@@ -113,7 +113,7 @@ GlassWindow {
         }
         win.reconciling = false
     }
-    function keyOf(v) { return v.device + "|" + v.mountPoint }
+    function keyOf(v) { return v ? v.device + "|" + v.mountPoint : "" }
     function selected() {
         var vols = Array.from(Disks.mounts), root = null
         for (var i = 0; i < vols.length; i++) {
@@ -769,8 +769,8 @@ GlassWindow {
                                     height: Theme.sidebarGlyph
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: srow.modelData.kind === "volumes"
-                               textFormat: Text.PlainText
+                        Text { textFormat: Text.PlainText
+                               text: srow.modelData.kind === "volumes"
                                      ? srow.modelData.label : ""
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.fontSize
@@ -1025,8 +1025,8 @@ GlassWindow {
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; text: Disks.error }
+                Item { width: 1; height: 72; visible: win.selected() === null }
                 EmptyState { visible: win.selected() === null
-                             topPadding: 72
                              anchors.horizontalCenter: parent.horizontalCenter
                              icon: "disk"; title: qsTr("No volumes")
                              detail: qsTr("No storage volumes were found on this machine.") }

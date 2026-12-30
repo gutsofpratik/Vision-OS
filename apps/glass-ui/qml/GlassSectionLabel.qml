@@ -100,7 +100,7 @@ Text {
                        root.focusTarget.forceActiveFocus()
     }
     // F4: macOS help tag, only when actually truncated.
-    GlassTooltip {
+    GlassTooltip { anchorPressed: hover.pressed
         text: root._clean
         shown: hover.containsMouse && root.truncated
     }

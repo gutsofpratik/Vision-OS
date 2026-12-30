@@ -88,7 +88,7 @@ check("dock no blue sweep", "sweep" not in dock.lower().replace(
     "sweep switches", "").replace("10fps sweep", ""))
 check("dock tooltip on hover", "win.hoverLabel = cell.modelData.name" in dock)
 check("dock plate hover clears", "win.clearHover()" in dock)
-check("dock magnify pref gate", "if (!win.magnify || Theme.reduceMotion) return 1" in dock)
+check("dock magnify pref gate", "if (!win.magnify || Theme.reduceMotion || win.pointerX < 0) return -9999" in dock)
 
 print(f"{n - len(fails)}/{n} checks passed")
 sys.exit(1 if fails else 0)

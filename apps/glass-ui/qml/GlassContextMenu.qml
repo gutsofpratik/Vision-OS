@@ -67,7 +67,7 @@ Item {
     property bool _shown: false
     signal triggered(int index, string id)
     signal dismissed()
-    visible: root._shown || root._panelOpacity > 0.01
+    visible: root._shown || exitHold.running
     anchors.fill: parent
     z: 20000
     // F7/F8 (batch1067): RTL mirrors geometry/chevron/arrows
@@ -239,8 +239,16 @@ Item {
     property real _panelX: 0
     property real _panelY: 0
     property int _panelOrigin: Item.TopLeft
-    readonly property real _panelOpacity:
-        menuLoader.item ? menuLoader.item.panelOpacity : 0
+    // Never drive a Loader from the opacity of its own item. Unloading
+    // during a property notification caused a binding loop on dismissal.
+    Timer {
+        id: exitHold
+        interval: (Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.menuOutMs) + 16
+    }
+    on_ShownChanged: {
+        if (root._shown) exitHold.stop()
+        else exitHold.restart()
+    }
 
     // initialIndex (batch1182): popup buttons pass the checked
     // row so it starts highlighted; context menus keep -1.
@@ -496,6 +504,10 @@ Item {
     on_SubIndexChanged: if (root._spaceArmed && root._spaceInSub
                             && root._subIndex !== root._spaceIndex)
                             root._spaceArmed = false
+    // Escape belongs to the open menu before app-level shortcuts.
+    Keys.onShortcutOverride: event => {
+        if (root._shown && event.key === Qt.Key_Escape) event.accepted = true
+    }
     Keys.onPressed: event => {
         const inSub = root._inSub && root._subParent >= 0
         // Ctrl/Alt/Meta chords are inert (batch377 F2): only
@@ -645,10 +657,9 @@ Item {
     Loader {
         id: menuLoader
         anchors.fill: parent
-        active: root._shown || root._panelOpacity > 0.01
+        active: root._shown || exitHold.running
         sourceComponent: Item {
             id: surface
-            readonly property real panelOpacity: panel.opacity
             // Entrance from a freshly built tree: start hidden, flip
             // _entered next frame so opacity/scale Behaviors run.
             property bool _entered: false
@@ -662,8 +673,7 @@ Item {
             // the second click of a double-click is swallowed,
             // not delivered to the control behind the panel.
             MouseArea { anchors.fill: parent
-                        enabled: root._shown
-                            || root._panelOpacity > 0.01
+                        enabled: root._shown || exitHold.running
                         acceptedButtons: Qt.LeftButton
                             | Qt.RightButton | Qt.MiddleButton
                         onClicked: if (root._shown) root.close() }

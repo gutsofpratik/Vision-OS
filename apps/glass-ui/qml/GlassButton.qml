@@ -251,7 +251,7 @@ Rectangle {
                         root.forceActiveFocus()
                     root._activate()
                 } }
-    GlassTooltip { text: root.label
+    GlassTooltip { anchorPressed: area.pressed; text: root.label
                    shown: area.containsMouse && labelText.truncated
                           && root._live }
     Accessible.role: Accessible.Button

@@ -21,10 +21,8 @@
 // `flatpak override --user`, state read back from the effective
 // permissions after every change.
 // Offline: connectivity from QNetworkInformation (unknown when no
-// backend answers — never guessed). There is NO offline catalogue
-// cache (Pratik Dec 26): search/category/update lists are fetched
-// live on every open/tap and are never persisted or restored, so
-// Discover can never open on a stale partial list. Installs/updates
+// backend answers). Discover has a bundled AppStream snapshot.
+// Search, installed state and update checks stay live. Installs/updates
 // requested offline (or failed on a network error) are queued on
 // disk and retried when connectivity returns. A queued item is
 // never reported as installed; pacman/Flatpak errors stay verbatim.
@@ -49,7 +47,7 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QVariantList familyShared READ familyShared
                NOTIFY changed)
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
-    // Discover rows: the FULL on-device AppStream catalogue
+    // Discover rows: the merged server and local AppStream catalogue
     // (every installable component, no first-batch cap), shown
     // until a search/category result lands. QML paginates
     // rendering; the count is the real total.
@@ -256,10 +254,11 @@ private:
     // behind a Flatpak-only success (Dec 22).
     QString m_stageErrorNote;
     QVariantList m_installed, m_updates, m_results, m_remotes;
-    // In-memory memo of the full catalogue rows for this run
-    // only (rebuilt from the on-device AppStream data on every
-    // launch; never persisted, never an offline cache).
-    QVariantList m_discoverRows;
+    // Server metadata is separate from installed state and live jobs.
+    QVariantList m_discoverRows, m_serverRows;
+    bool m_fetchingCatalog = false;
+    void fetchCatalog();
+    QVariantList catalogRows(const QStringList& categories = {});
     QVariantList m_familyShared;
     QVariantList m_systemUpdates;
     QStringList m_archRepos;
@@ -342,7 +341,7 @@ private:
     void initConnectivity();
     void setOnline(bool online, bool known);
     // Restart latch + one-time removal of the pre-Dec-26
-    // offline cache keys. Nothing catalogue-shaped is loaded.
+    // offline search cache keys.
     void initPersistedState();
     void loadQueue();
     void saveQueue();

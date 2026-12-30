@@ -357,3 +357,10 @@ polkit-kde-agent
 open-vm-tools
 qemu-guest-agent
 spice-vdagent
+
+# Desktop shortcuts, printer setup and per-stream PipeWire routing.
+kglobalaccel
+system-config-printer
+nm-connection-editor
+pavucontrol
+qpwgraph

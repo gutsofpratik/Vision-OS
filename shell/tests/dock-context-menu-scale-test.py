@@ -30,9 +30,10 @@ check("context panel found", bool(ctx))
 # The root fix: no uiScale anywhere in the context panel.
 check("no uiScale in context panel", "uiScale" not in ctx)
 # Fixed logical menu metrics, MenuBar grammar.
-check("width min 200 logical", "Math.max(200, Math.min(" in ctx)
+check("width min 176 logical", "Math.max(176, ctxMetrics.width" in ctx)
 check("width fits label+gutter", "ctxMetrics.width + 56" in ctx)
-check("width cap 360 logical", "Math.min(360, win.vertical" in ctx)
+check("width cap 316 logical", "ctxMetrics.width + 56), 316," in ctx)
+check("width bounded by dock surface", "win.width - 8" in ctx)
 check("width screen cap kept", "win.bdScreenW - 16" in ctx)
 check("height pad 12 logical",
       "contextCol.implicitHeight + 12;" in ctx)
@@ -79,7 +80,7 @@ check("checked tick kept", 'text: "✓"' in ctx)
 # Arithmetic: menu size now independent of screen height;
 # before, 1080p (uiScale 1.5) inflated it 1.5x.
 for h, ui in [(720, 1.0), (800, 800/720), (1080, 1.5), (1440, 1.6)]:
-    check(f"menu width fixed @{h}", max(200, 120 + 56) == 200)
+    check(f"menu width fixed @{h}", min(max(176, 120 + 56), 316) == 176)
     check(f"row fixed @{h}", 28 == 28 and 28 * ui >= 28)
 check("old 1080p width was 300", 200 * 1.5 == 300)
 check("new 5-row height", 5 * 28 + 12 == 152)

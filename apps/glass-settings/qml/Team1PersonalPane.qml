@@ -3512,7 +3512,7 @@ Flickable {
                            text: Backend.storageSummary
                                  + qsTr(" · other volumes: backend pending")
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead } } } }
+                           font.pixelSize: Theme.subhead } } }
             Text { text: qsTr("Recommendations"); color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold; leftPadding: 14 }
@@ -4379,3 +4379,4 @@ anchors.right: parent.right
             font.pixelSize: Theme.subhead; leftPadding: 14
             rightPadding: 14; lineHeight: Theme.lineHeightBody }
     }
+}

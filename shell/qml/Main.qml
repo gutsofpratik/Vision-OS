@@ -12,6 +12,25 @@ Item {
     // singleton objects to C++ as root properties instead.
     readonly property var presentWatchShellState: ShellState
     readonly property var presentWatchFocusedApp: FocusedApp
+    Connections {
+        target: Apps
+        function onDesktopShortcut(id) {
+            if (ShellState.locked || !ShellPrefs.welcomeDone()) return
+            if (id === "lock") { ShellState.requestLock(); return }
+            if (ShellState.systemDialogAction !== "") return
+            if (id === "search") ShellState.toggleSearch()
+            else if (id === "launcher") ShellState.toggleLauncher()
+            else if (id === "control") ShellState.toggleControlCentre()
+            else if (id === "notifications") ShellState.toggleNotifications()
+            else {
+                const commands = {files: "glass-files", settings: "glass-settings",
+                                  monitor: "glass-monitor", capture: "glass-screenshot"}
+                if (!commands[id]) return
+                ShellState.closeOverlays()
+                Apps.launchExec(commands[id])
+            }
+        }
+    }
     Wallpaper { id: wallpaper }
     StageStrip { id: stageStripSurface }
     MenuBar { id: menuBar }

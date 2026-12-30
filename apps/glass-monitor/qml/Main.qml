@@ -122,6 +122,11 @@ GlassWindow {
                : qsTr("Switch to All Processes in View options to see every process."))
             : qsTr("Processes appear here as they run.") }
     property bool searchOpen: false
+    function closeSearch() {
+        searchInput.text = ""
+        searchOpen = false
+        searchCapsule.forceActiveFocus()
+    }
     // Default ALL processes (Pratik Dec 26): system, services and
     // user apps. "My Processes" stays a View-menu choice.
     property string viewFilter: "all" // mine | all
@@ -717,8 +722,10 @@ anchors.horizontalCenter: parent.horizontalCenter
         // garbled together (Pratik Dec 26 photo). Same reserve
         // Clock/Archive/Notes already use.
         Row { anchors.right: parent.right; anchors.rightMargin: 54
+            z: 3
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup { visible: !win.searchOpen
+                enabled: visible
                 GlassIconButton { icon: "x"; label: qsTr("Quit Process")
                                   enabled: win.canAct
                                   onClicked: { quitAlert.force = false
@@ -744,14 +751,15 @@ anchors.horizontalCenter: parent.horizontalCenter
                 border.color: searchInput.activeFocus
                               || searchCapsule.activeFocus
                               ? Theme.focusRing : Theme.hairline
-                Behavior on width { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.springMs
-                                                      easing.type: Easing.OutCubic } }
+                // Keep hit geometry identical to the visible field during expansion.
                 MouseArea { id: searchArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: {
-                        if (!win.searchOpen) {
-                            win.searchOpen = true; searchInput.forceActiveFocus()
-                        } else if (searchInput.text.length === 0) win.searchOpen = false
-                        else searchInput.forceActiveFocus() } }
+                    acceptedButtons: Qt.AllButtons
+                    preventStealing: true
+                    onClicked: mouse => {
+                        if (mouse.button !== Qt.LeftButton) return
+                        win.searchOpen = true
+                        searchInput.forceActiveFocus()
+                    } }
                 GlassIcon { name: "search"; width: 17; height: 17; color: Theme.text
                             x: win.searchOpen ? 12 : (parent.width - width) / 2
                             anchors.verticalCenter: parent.verticalCenter
@@ -768,8 +776,14 @@ anchors.horizontalCenter: parent.horizontalCenter
                     selectedTextColor: Theme.text
                     font.pixelSize: Theme.fontSize
                     onTextChanged: win.filter = text
-                    Keys.onEscapePressed: { text = ""; win.searchOpen = false
-                                            searchCapsule.forceActiveFocus() }
+                    Keys.onShortcutOverride: event => {
+                        if (event.key === Qt.Key_Escape && !win.modalOpen)
+                            event.accepted = true
+                    }
+                    Keys.onEscapePressed: event => {
+                        event.accepted = !win.modalOpen
+                        if (event.accepted) win.closeSearch()
+                    }
                     Text { textFormat: Text.PlainText; visible: searchInput.text.length === 0
                            width: parent.width; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
@@ -806,9 +820,7 @@ anchors.horizontalCenter: parent.horizontalCenter
                 Accessible.onPressAction: { win.searchOpen = true
                                             searchInput.forceActiveFocus() }
                 Rectangle { z: 60; visible: opacity > 0.01
-                    opacity: !win.searchOpen
-                             && (searchArea.containsMouse
-                                 || searchCapsule.activeFocus) ? 1 : 0
+                    opacity: !win.searchOpen && searchArea.containsMouse ? 1 : 0
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.fadeMs } }
                     anchors.top: parent.bottom; anchors.topMargin: 6
@@ -823,8 +835,7 @@ anchors.horizontalCenter: parent.horizontalCenter
     }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !win.modalOpen
-               onActivated: { searchInput.text = ""; win.searchOpen = false
-                              searchCapsule.forceActiveFocus() } }
+               onActivated: win.closeSearch() }
     GlassAlert {
         id: quitAlert
         property bool force: false

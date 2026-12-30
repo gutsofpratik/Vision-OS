@@ -295,7 +295,7 @@ Rectangle {
         font.weight: root.selected ? Font.DemiBold : Font.Normal }
     // F8: full name on hover when the label elides (long and
     // duplicate-looking rows stay tellable apart by full text).
-    GlassTooltip { text: root.label
+    GlassTooltip { anchorPressed: area.pressed; text: root.label
                    shown: area.containsMouse && labelText.truncated }
     onActiveFocusChanged: if (root.activeFocus) Theme.noteFocusArrival()
     // F6: preventStealing false -- drag starting on a row

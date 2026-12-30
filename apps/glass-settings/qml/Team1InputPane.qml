@@ -1886,6 +1886,8 @@ Flickable {
                                         prn.activate() }
                                 onDoubleClicked: function(mouse) {} } } } } }
             BackendError { message: Backend.printersError }
+            GlassButton { label: qsTr("Add or manage printers…")
+                          onClicked: Backend.openDeviceTool("system-config-printer") }
             GlassButton { label: Backend.printersBusy
                               ? qsTr("Working…") : qsTr("Refresh")
                           enabled: !Backend.printersBusy

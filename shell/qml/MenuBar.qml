@@ -1098,8 +1098,18 @@ Window {
                         ? name.substring(5) : name
         var focused = FocusedApp.menus
         for (var i = 0; i < focused.length; ++i)
-            if (focused[i].title === menuTitle)
-                return win.withoutUndoRedo(focused[i].items)
+            if (focused[i].title === menuTitle) {
+                var items = focused[i].items
+                // Older Files processes may republish app actions. Keep
+                // Close Window (also app:close) as a genuine File command.
+                if (!FocusedApp.isForeign && win._titleKey(FocusedApp.appName) === "files")
+                    items = items.filter(function(row) {
+                        return row.action !== "app:about" && row.action !== "app:hide"
+                            && row.action !== "app:quit"
+                            && !/^(about|hide|quit) files$/.test(win._titleKey(row.label))
+                    })
+                return win.withoutUndoRedo(items)
+            }
         name = menuTitle
         if (name === "File") return [
             { label: "Open Files", action: "files" },

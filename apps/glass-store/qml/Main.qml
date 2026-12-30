@@ -5,15 +5,8 @@ import GlassStore
 // Store — Discover / Create / Work / Play / Develop / Categories /
 // Updates (Pratik Dec 26: no Installed / System Update / Sources
 // pages; Updates is one page, update cards top, installed below).
-// Integrated sidebar (traffic lights + search inside), white /
-// near-black content. NO offline catalogue cache: Discover is the
-// full on-device AppStream catalogue, categories load in full and
-// merge live Arch + Flatpak results, search/update lists fetch
-// live every time with a loading state -- never a stale partial
-// list. The universal installer routes Linux, Windows, Android
-// and macOS files with an honest score before anything runs.
-// All artwork is original QML gradients and shapes — no borrowed art,
-// copy or account. Installs are per-user; there is no store account.
+// Discover merges the Vision server snapshot and local AppStream.
+// Installed state, search and package operations stay live.
 GlassWindow {
     id: win
     // Was 224 against a 216-wide sidebar: an 8px clear
@@ -138,15 +131,8 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
-        // Discover renders the full catalogue immediately;
-        // refresh only loads the installed list so installed
-        // apps drop out of Discover as soon as it lands. Only
-        // a truly empty catalogue (no AppStream data on the
-        // device) falls back to a live category fetch, with
-        // the loading state -- never a cached list.
+        // Don't replace Discover with a category while the feed is in flight.
         Store.refresh()
-        if (Store.discoverRows.length === 0)
-            Store.browseCategory("Create")
     }
     function laneColor(lane) {
         // Theme tokens only (batch967 F10): Clear/Tinted/contrast
@@ -420,7 +406,7 @@ GlassWindow {
         // lane; empty/unknown hides the badge instead of an
         // orphan " · 50/100" pill or a danger-red guess.
         readonly property string canonicalLane: {
-            const clean = String(lane).replace(
+            const clean = badge.lane.replace(
                 /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g,
                 "").trim().toLowerCase()
             return clean === "linux" ? "Linux"

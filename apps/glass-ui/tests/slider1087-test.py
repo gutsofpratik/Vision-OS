@@ -27,7 +27,10 @@ chk('F3 AT decrease', 'Accessible.onDecreaseAction' in s)
 chk('F3 AT name fallback', 'slider.label !== "" ? slider.label' in s)
 for f in ['Team1ConnectPane.qml','Team1InputPane.qml','Team1PersonalPane.qml','Team1SystemPane.qml']:
     chk('F3 settings label '+f, rd('apps/glass-settings/qml/'+f).count('label: rw.label') >= 2)
-chk('F3 photos labels', 'label: adjRow.modelData.label' in rd('apps/glass-photos/qml/Main.qml'))
+photos = rd('apps/glass-photos/qml/Main.qml')
+chk('F3 photos labels', 'label: adjRow.label' in photos and all(
+    'Adjustment { label: qsTr("' + name + '")' in photos
+    for name in ('Brightness', 'Contrast', 'Saturation')))
 chk('F3 installer label', 'label: qsTr("Size")' in rd('apps/glass-installer/qml/Main.qml'))
 # F4 wheel
 chk('F4 pixelDelta accumulation', '_wheelAccum' in s and 'pixelDelta.y' in s)

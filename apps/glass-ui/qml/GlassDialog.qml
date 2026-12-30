@@ -217,16 +217,16 @@ Item {
         return false
     }
     Connections {
-        target: Window.window
+        target: root.Window.window
         function onActiveFocusItemChanged() {
-            if (!root._shown || !root._isTop || !Window.window)
+            if (!root._shown || !root._isTop || !root.Window.window)
                 return
-            if (!root._focusInside(Window.window.activeFocusItem))
+            if (!root._focusInside(root.Window.window.activeFocusItem))
                 Qt.callLater(function() {
                     if (root._shown && root._isTop
-                            && Window.window
+                            && root.Window.window
                             && !root._focusInside(
-                                Window.window.activeFocusItem))
+                                root.Window.window.activeFocusItem))
                         root.focusDefault()
                 })
         }

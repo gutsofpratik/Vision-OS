@@ -191,7 +191,7 @@ Rectangle {
         }
     }
     // Elided value gets a help tag on hover (menu closed).
-    GlassTooltip {
+    GlassTooltip { anchorPressed: area.pressed
         text: root._display
         shown: area.containsMouse && !menu.shown && text.truncated
     }

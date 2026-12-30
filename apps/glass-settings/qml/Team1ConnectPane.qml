@@ -1935,6 +1935,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     visible: net.index < Backend.wifiNetworks.length - 1 } }
                             } } } }
             Row { spacing: 10
+                GlassButton { label: qsTr("Connections…")
+                              onClicked: Backend.openDeviceTool("nm-connection-editor") }
                 GlassButton { label: qsTr("Rescan"); enabled: !Backend.wifiBusy
                               onClicked: Backend.refreshWifi(true) }
                 GlassButton { label: qsTr("Advanced…")
@@ -2137,6 +2139,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                                            : qsTr("Scan")
                     enabled: !Backend.bluetoothBusy && Backend.bluetoothPowered
                     onClicked: Backend.scanBluetooth() }
+                GlassButton { label: qsTr("Pair device…")
+                    enabled: Backend.bluetoothPowered
+                    onClicked: Backend.openDeviceTool("bluedevil-wizard") }
                 GlassButton { label: qsTr("Advanced…")
                     onClicked: root.goSub(qsTr("Advanced"), "bt-advanced") } }
             BackendError { message: Backend.bluetoothError } }
@@ -2663,7 +2668,6 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 ctx: root.subTitle
                 onNavClicked: (t, tg) => root.goSub(t, tg) } }
         // Manual DNS editor: prefilled from the active profile's
-                                    accessibleName: qsTr("Copy password for %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
         // ipv4.dns + ipv6.dns each time the subpage opens
         // (batch1065); Apply writes the
         // profile + reapplies the device (Backend.setDnsServers).
@@ -2673,7 +2677,6 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                  visible: root.sub === "dns"
                  asynchronous: true
                  property bool keep: false
-                                    accessibleName: qsTr("Forget %1").arg(known.modelData.ssid.length > 0 ? known.modelData.ssid : known.modelData.name)
                  active: visible || keep
                  onLoaded: keep = true
                  sourceComponent: Component {

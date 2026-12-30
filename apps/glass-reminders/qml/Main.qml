@@ -1166,7 +1166,7 @@ GlassWindow {
                                         visible: listArea.containsMouse
                                             || listRow.activeFocus
                                             || listEditBtn.activeFocus
-                                            || (win.mode === "list"
+                                            || (!!win && win.mode === "list"
                                                 && win.selectedListId
                                                    === listRow.modelData.id)
                                         onClicked: win.openListEditor(listRow.modelData) }

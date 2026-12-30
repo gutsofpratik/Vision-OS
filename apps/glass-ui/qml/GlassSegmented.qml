@@ -500,7 +500,7 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -3
-        visible: seg.activeFocus && seg.enabled
+        visible: seg.activeFocus && seg.enabled && Theme.keyboardNavigation
         radius: Theme.radiusCapsule + 3
         color: "transparent"
         border.width: 2
@@ -508,7 +508,7 @@ Rectangle {
     }
 
     // Full name on hover only when the label actually elides (F5).
-    GlassTooltip {
+    GlassTooltip { anchorPressed: segArea.pressed
         text: seg._hoverIndex >= 0
               ? seg._opts[seg._hoverIndex].label : ""
         shown: seg._hoverIndex >= 0 && seg.enabled

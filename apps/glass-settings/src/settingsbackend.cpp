@@ -234,7 +234,7 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     QTimer::singleShot(25000, this, [this] {
         refreshDefaultApps();
         refreshLoginItems();
-        refreshFirewall();
+        // Network and Security request firewall state on entry.
     });
 }
 
@@ -10849,6 +10849,21 @@ void SettingsBackend::setKScreen(const QString& output, const QString& verb,
                  .contains(value)) return;
         arg = base + QStringLiteral(".rotation.") + value;
     } else if (verb == QLatin1String("enable")) {
+        if (value != QLatin1String("on") && value != QLatin1String("off")) return;
+        if (value == QLatin1String("off")) {
+            bool other = false;
+            for (const auto& entry : m_kscreen) {
+                const auto screen = entry.toMap();
+                if (screen.value("name").toString() != output &&
+                    screen.value("connected").toBool() && screen.value("enabled").toBool())
+                    other = true;
+            }
+            if (!other) {
+                m_displayError = tr("Keep at least one connected display enabled.");
+                emit displayChanged();
+                return;
+            }
+        }
         arg = base + (value == QLatin1String("on")
                           ? QStringLiteral(".enable")
                           : QStringLiteral(".disable"));
@@ -10859,19 +10874,43 @@ void SettingsBackend::setKScreen(const QString& output, const QString& verb,
               + (value == QLatin1String("on") ? QStringLiteral("enable")
                                               : QStringLiteral("disable"));
     } else if (verb == QLatin1String("mirror")) {
-        // Mirror = same position as target; unmirror moves right of it.
-        // Position is read from the last kscreen-doctor snapshot.
-        int x = 0, y = 0; bool found = value.isEmpty();
-        for (const QVariant& e : m_kscreen) {
-            const QVariantMap m = e.toMap();
-            if (m.value(QStringLiteral("name")).toString() == value) {
-                x = m.value(QStringLiteral("posX")).toInt();
-                y = m.value(QStringLiteral("posY")).toInt();
+        // KScreen positions use logical pixels. Extend to the right of
+        // the active layout, including rotated and fractional-scale outputs.
+        int x = 0, y = 0;
+        bool found = false;
+        for (const auto& entry : m_kscreen) {
+            const auto screen = entry.toMap();
+            const auto name = screen.value("name").toString();
+            if (name == output || !screen.value("connected").toBool()
+                    || !screen.value("enabled").toBool()) continue;
+            if (!value.isEmpty()) {
+                if (name != value) continue;
+                x = screen.value("posX").toInt();
+                y = screen.value("posY").toInt();
                 found = true;
+                break;
+            }
+            const int rotation = screen.value("rotation").toInt();
+            const double scale = screen.value("scale").toDouble();
+            for (const auto& mv : screen.value("modes").toList()) {
+                const auto mode = mv.toMap();
+                if (mode.value("id") != screen.value("currentMode")) continue;
+                const int width = mode.value(rotation == 2 || rotation == 8
+                    ? "height" : "width").toInt();
+                if (width <= 0 || scale < 0.5) continue;
+                const int right = screen.value("posX").toInt() + qRound(width / scale);
+                if (!found || right > x) {
+                    x = right;
+                    y = screen.value("posY").toInt();
+                    found = true;
+                }
             }
         }
-        if (!found) return;
-        if (value.isEmpty()) x = 1920;
+        if (!found) {
+            m_displayError = tr("Reconnect the other display and refresh the display list.");
+            emit displayChanged();
+            return;
+        }
         arg = base + QStringLiteral(".position.%1,%2").arg(x).arg(y);
     } else return;
     m_displayBusy = true; m_displayError.clear(); emit displayChanged();
@@ -10879,7 +10918,11 @@ void SettingsBackend::setKScreen(const QString& output, const QString& verb,
         tr("Install kscreen — display modes need the KScreen backend."),
         [this](const CmdResult& r) {
         m_displayBusy = false;
-        if (!r.ok) m_displayError = r.error;
+        if (!r.ok) {
+            m_displayError = r.error;
+            emit displayChanged();
+            return;
+        }
         emit displayChanged();
         refreshKScreen(); // settle on compositor truth
     });
@@ -11466,6 +11509,18 @@ void SettingsBackend::applyProxy(const QString& http, const QString& https,
 }
 
 // --- Help -----------------------------------------------------------------
+void SettingsBackend::openDeviceTool(const QString& tool) {
+    static const QStringList allowed = {
+        QStringLiteral("qpwgraph"), QStringLiteral("pavucontrol"),
+        QStringLiteral("nm-connection-editor"), QStringLiteral("system-config-printer"),
+        QStringLiteral("bluedevil-wizard")
+    };
+    if (!allowed.contains(tool)) return;
+    m_helpError = startTrustedDetached(trustedExe(tool), {})
+        ? QString() : tr("Could not open %1. Check that it is installed.").arg(tool);
+    emit connectChanged();
+}
+
 void SettingsBackend::openHelp() {
     const QString exe = trustedExe(
         QStringLiteral("glass-help"));

@@ -15,7 +15,7 @@ ck("F6 setMode gate + validated restore + rpn cleared in programmer", "function 
 ck("F7 prog div0/shift error + paste cap + base subscript", "division by zero" in src and "shift count out of range" in src and "paste exceeds" in src and "progBaseSubscript" in src)
 ck("F8 strict convert + INR default + unit roving/scrollbar", "function parseStrictNumber" in src and 'rateCodeInput.text.trim().toUpperCase() || "INR"' in src and "activeFocusOnTab: unitRow.selected" in src and "fromScrollThumb" in src)
 ck("F9 RTL mirroring + IC op keys", src.count("LayoutMirroring.enabled")>=3 and "Theme.increaseContrast ? \"#b25e00\"" in src)
-ck("F10 tape roving/delete-focus + mainArea follows sidebar + toggle anchored", "activeFocusOnTab: tapeRow.index === tapeList.currentIndex" in src and "function deleteTapeRow" in src and "width: Math.max(0, parent.width - tapeSidebar.width)" in src and "win.showTape ? 210 : 78" in src)
+ck("F10 tape roving/delete-focus + mainArea follows sidebar + toggle anchored", "activeFocusOnTab: tapeRow.index === tapeList.currentIndex" in src and "function deleteTapeRow" in src and "width: Math.max(0, parent.width - tapeSidebar.width)" in src and "win.showTape ? win.tapeW - width - 10 : 78" in src)
 for n,ok in checks: print(("PASS " if ok else "FAIL ")+n)
 print(f"{sum(ok for _,ok in checks)}/{len(checks)}")
 sys.exit(0 if all(ok for _,ok in checks) else 1)

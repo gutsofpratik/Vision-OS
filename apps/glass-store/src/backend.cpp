@@ -21,6 +21,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkInformation>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include "storecatalog.h"
 #include <QSet>
 
 static bool safeId(const QString& v) {
@@ -1615,6 +1619,10 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     // timer with its pref (a pref flipped while Store was closed
     // takes effect now, not whenever Settings next opens).
     refreshDownloadPolicy(true, true);
+    QFile snapshot(QStringLiteral("/usr/share/glass-store/store-v1.json"));
+    if (snapshot.open(QIODevice::ReadOnly))
+        m_serverRows = StoreCatalog::parse(snapshot.read(StoreCatalog::maxBytes + 1));
+    QTimer::singleShot(0, this, &StoreBackend::fetchCatalog);
     // Live pref changes: Settings writes the shared store file;
     // watch it (and its directory, in case the file is replaced)
     // so toggling either row while Store is open applies at once.
@@ -2096,7 +2104,7 @@ void StoreBackend::browseCategory(const QString& category) {
                 m_mergeResults = true;
                 m_appStream.load();
                 m_results = markInstalled(
-                    m_appStream.catalogRows(0, m_pendingCategoryCats));
+                    catalogRows(m_pendingCategoryCats));
                 m_status = QStringLiteral("%1 queued — loads when %2 finishes.")
                                .arg(category, m_job);
                 schedulePendingChecks(); emit changed(); return;
@@ -2116,7 +2124,7 @@ void StoreBackend::browseCategory(const QString& category) {
             m_loadingResults = true;
             m_appStream.load();
             m_results = markInstalled(
-                m_appStream.catalogRows(0, m_pendingCategoryCats));
+                catalogRows(m_pendingCategoryCats));
             m_status = QStringLiteral("%1 apps in %2 — checking Arch "
                                       "and Flatpak for more\u2026")
                            .arg(m_results.size()).arg(category);
@@ -3047,16 +3055,61 @@ QString StoreBackend::busyLabel() const {
         return QStringLiteral("Removing\u2026");
     return QStringLiteral("Working\u2026");
 }
+QVariantList StoreBackend::catalogRows(const QStringList& categories) {
+    const auto local = m_appStream.catalogRows(0, categories);
+    if (categories.isEmpty()) return mergeRows(m_serverRows, local);
+    QVariantList matches;
+    for (const auto& row : m_serverRows)
+        if (AppStreamIndex::rowInCategories(row.toMap(), categories))
+            matches.append(row);
+    return mergeRows(matches, local);
+}
+
+void StoreBackend::fetchCatalog() {
+    if (m_fetchingCatalog || knownOffline() || downloadsPausedForMetered()) return;
+    // Fixed origin, metadata only. No env override in production.
+    QUrl url(QStringLiteral("https://gutsofpratik.github.io/Vision-OS/x86_64/store-v1.json"));
+#ifdef VISION_CATALOG_LOCAL_TEST
+    url = QUrl(QStringLiteral("http://127.0.0.1:18747/x86_64/store-v1.json"));
+#endif
+    QNetworkRequest request(url);
+    request.setTransferTimeout(10000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                         QNetworkRequest::ManualRedirectPolicy);
+    m_fetchingCatalog = true;
+    auto* net = new QNetworkAccessManager(this);
+    auto* reply = net->get(request);
+    reply->setReadBufferSize(StoreCatalog::maxBytes + 1);
+    connect(reply, &QIODevice::readyRead, reply, [reply] {
+        if (reply->bytesAvailable() > StoreCatalog::maxBytes) reply->abort();
+    });
+    QTimer::singleShot(15000, reply, &QNetworkReply::abort);
+    connect(reply, &QNetworkReply::finished, this, [this, net, reply] {
+        m_fetchingCatalog = false;
+        net->deleteLater();
+        if (reply->error() != QNetworkReply::NoError ||
+            reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+            return;
+        auto rows = StoreCatalog::parse(reply->readAll());
+        if (rows.isEmpty() || rows == m_serverRows) return;
+        m_serverRows = std::move(rows);
+        m_discoverRows.clear();
+        // Never replace a search, installed list or transaction in flight.
+        emit changed();
+    });
+}
+
 QVariantList StoreBackend::discoverRows() {
     m_appStream.load(); // lazy, once per run
     if (m_discoverRows.isEmpty())
         // Full catalogue, no 48-row first batch (Dec 26:
         // Discover showed a stale partial count). QML
         // paginates rendering and shows the real total.
-        m_discoverRows = m_appStream.catalogRows(0);
+        m_discoverRows = catalogRows();
     return markInstalled(m_discoverRows);
 }
 void StoreBackend::refreshAppStream() {
+    fetchCatalog();
     m_discoverRows.clear();
     m_appStream.load(true);
     m_results = m_appStream.enrichAll(m_results);
@@ -3131,6 +3184,7 @@ void StoreBackend::setOnline(bool online, bool known) {
     const bool wasOffline = knownOffline();
     m_online = online; m_connectivityKnown = known;
     if (wasOffline && known && online) {
+        fetchCatalog();
         m_status = m_queue.isEmpty()
             ? QStringLiteral("Back online.")
             : QStringLiteral("Back online — retrying %1 queued action(s). "

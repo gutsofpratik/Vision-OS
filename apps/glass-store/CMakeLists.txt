@@ -38,6 +38,10 @@ install(FILES data/org.glassos.Store.metainfo.xml
 option(GLASS_STORE_TESTS "Build glass-store unit harnesses" OFF)
 if(GLASS_STORE_TESTS)
     enable_testing()
+    add_executable(storecatalog-test tests/storecatalog_test.cpp)
+    target_include_directories(storecatalog-test PRIVATE src)
+    target_link_libraries(storecatalog-test PRIVATE Qt6::Core)
+    add_test(NAME storecatalog COMMAND storecatalog-test)
     add_executable(downloadpolicy-test tests/downloadpolicy_test.cpp)
     target_include_directories(downloadpolicy-test PRIVATE src)
     target_link_libraries(downloadpolicy-test PRIVATE Qt6::Core)
@@ -77,4 +81,20 @@ if(GLASS_STORE_TESTS)
     add_executable(installgate-test tests/installgate_test.cpp)
     target_include_directories(installgate-test PRIVATE src)
     add_test(NAME installgate COMMAND installgate-test)
+endif()
+
+# The same snapshot served by Pages is available before the first reply
+# and when offline. Non-Arch development builds can use local AppStream.
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_FOUND AND EXISTS "/usr/share/swcatalog/xml/extra.xml.gz"
+        AND EXISTS "/usr/share/swcatalog/xml/core.xml.gz")
+    set(catalog "${CMAKE_CURRENT_BINARY_DIR}/store-v1.json")
+    set(generator "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build-store-catalog.py")
+    add_custom_command(OUTPUT "${catalog}"
+        COMMAND "${Python3_EXECUTABLE}" "${generator}" "${catalog}"
+        DEPENDS "${generator}" /usr/share/swcatalog/xml/core.xml.gz
+                /usr/share/swcatalog/xml/extra.xml.gz VERBATIM)
+    add_custom_target(store-catalog DEPENDS "${catalog}")
+    add_dependencies(glass-store store-catalog)
+    install(FILES "${catalog}" DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-store)
 endif()

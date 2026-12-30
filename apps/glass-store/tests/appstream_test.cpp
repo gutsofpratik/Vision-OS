@@ -2,7 +2,7 @@
 // install source/remote. Flatpak only from a real configured
 // remote's catalog, Arch only from a real pkgname (bare name,
 // no invented repo), otherwise source "" + installable=false.
-// Remote https icons are kept on Discover rows (grammar guard).
+// Remote https icons are reserved for detail rows.
 #include "../src/appstream.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -158,9 +158,8 @@ int main(int argc, char** argv) {
           "remote is the configured dir name, not catalog origin");
     check(flat.value(QStringLiteral("installable")).toBool(),
           "real remote row installable");
-    check(flat.value(QStringLiteral("iconSource")).toString()
-              == QStringLiteral("https://icons.example/flat.png"),
-          "remote https icon kept on Discover row");
+    check(flat.value(QStringLiteral("iconSource")).toString().isEmpty(),
+          "remote Flatpak icon withheld from Discover row");
 
     const QVariantMap arch = rowFor(rows, QStringLiteral("org.example.Archy"));
     check(arch.value(QStringLiteral("source")).toString()

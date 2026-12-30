@@ -653,8 +653,9 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     }
     // No explanatory detail text in the shortcut column
     // (mac grammar; batch2 Go "Nowhere to go back to" class).
-    help = {item("About " + name, "app:about", glass || desktop),
-            item("Search Actions…", "search")};
+    if (name != QStringLiteral("Files"))
+        help << item("About " + name, "app:about", glass || desktop);
+    help << item("Search Actions…", "search");
     QVariantList menus;
     if (!shell.isEmpty()) menus << menu("Shell", shell);
     if (!file.isEmpty()) menus << menu("File", file);

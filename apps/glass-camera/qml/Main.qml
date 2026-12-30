@@ -343,7 +343,12 @@ GlassWindow {
             if (win.wasExportActive && !Camera.exportActive)
                 win.trimNote = Camera.status
             win.wasExportActive = Camera.exportActive
-            if (!win.device) win.pickDefaultDevice()
+            // selectDevice emits changed even when clearing an empty
+            // selection. Only retry on hotplug or an actual disconnect.
+            if (!win.device && !Camera.recording
+                    && (Camera.deviceDetails.length > 0
+                        || win.selectedDevice || win.selectedQtId))
+                win.pickDefaultDevice()
             if (Camera.lastCapture.length > 0
                     && Camera.lastCapture !== win.seenCapture) {
                 win.seenCapture = Camera.lastCapture
@@ -908,7 +913,6 @@ GlassWindow {
                 visible: controlCapsule.width >= 500
                 enabled: win.canCapture && !Camera.recording
                 label: qsTr("Timer")
-                toolTip: qsTr("Timer (T)")
                 anchors.left: shutter.right; anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Off"), value: "0" },
@@ -1110,7 +1114,6 @@ GlassWindow {
                     Repeater { model: Camera.deviceDetails
                         delegate: Item { id: devItem
                             required property var modelData
-                                   textFormat: Text.PlainText
                                    LayoutMirroring.enabled:
                                        Qt.application.layoutDirection
                                            === Qt.RightToLeft
@@ -1621,24 +1624,17 @@ GlassWindow {
                                   label: viewerPlayer.playbackState
                                          === MM.MediaPlayer.PlayingState
                                          ? qsTr("Pause") : qsTr("Play")
-                                  anchors.verticalCenter:
-                                      parent.verticalCenter
                                   onClicked: win.toggleViewerPlayback() }
                 GlassButton { id: backBtn; label: qsTr("-10s")
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: win.skipViewer(-10000) }
                 GlassButton { id: fwdBtn; label: qsTr("+10s")
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: win.skipViewer(10000) }
                 Text {
                     textFormat: Text.PlainText
                     id: elapsedText; text: Camera.formatPlaybackTime(
                                  viewerPlayer.position)
                        color: "white"; font.family: Theme.monoFont
-                       font.pixelSize: Theme.callout
-                       anchors.verticalCenter: parent.verticalCenter }
+                       font.pixelSize: Theme.callout }
                 GlassSlider { id: viewerSeek
                               width: Math.max(80, parent.width - playBtn.width
                                   - backBtn.width - fwdBtn.width
@@ -1646,8 +1642,6 @@ GlassWindow {
                                   - muteBtn.width - volumeSlider.width
                                   - loopBtn.width
                                   - rateBtn.width - 72)
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               from: 0
                               to: Math.max(1, viewerPlayer.duration)
                               value: viewerPlayer.position
@@ -1670,8 +1664,7 @@ GlassWindow {
                            : "--:--"
                        color: Qt.rgba(1, 1, 1, 0.65)
                        font.family: Theme.monoFont
-                       font.pixelSize: Theme.callout
-                       anchors.verticalCenter: parent.verticalCenter }
+                       font.pixelSize: Theme.callout }
                 GlassIconButton { id: muteBtn;
                                   toolTipAbove: true; icon: Camera.viewerMuted
                                         || Camera.viewerVolume === 0
@@ -1679,12 +1672,8 @@ GlassWindow {
                                   label: Camera.viewerMuted
                                          ? qsTr("Unmute")
                                          : qsTr("Mute")
-                                  anchors.verticalCenter:
-                                      parent.verticalCenter
                                   onClicked: Camera.setViewerMuted(!Camera.viewerMuted) }
                 GlassSlider { id: volumeSlider; width: 72
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               from: 0; to: 100
                               value: Math.round(
                                   Camera.viewerVolume * 100)
@@ -1699,13 +1688,9 @@ GlassWindow {
                                   selected: win.viewerLoop
                                   Accessible.checkable: true
                                   Accessible.checked: win.viewerLoop
-                                  anchors.verticalCenter:
-                                      parent.verticalCenter
                                   onClicked: win.viewerLoop
                                              = !win.viewerLoop }
                 GlassButton { id: rateBtn; label: win.viewerRate + "\u00d7"
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: win.viewerRate =
                                   Camera.nextPlaybackRate(win.viewerRate) } }
             // Trim/export (videos only): set in/out at the
@@ -1717,15 +1702,12 @@ GlassWindow {
                 Text { text: qsTr("Trim")
                        color: "white"; font.family: Theme.font
                        font.pixelSize: Theme.callout
-                       font.weight: Font.DemiBold
-                       anchors.verticalCenter: parent.verticalCenter }
+                       font.weight: Font.DemiBold }
                 GlassButton { label: qsTr("Start %1").arg(
                                   Camera.formatPlaybackTime(
                                       win.trimStartMs))
                               enabled: viewerPlayer.duration > 0
                                        && !Camera.exportActive
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: win.setTrimStart() }
                 GlassButton { label: qsTr("End %1").arg(
                                   win.trimEndMs > 0
@@ -1734,13 +1716,10 @@ GlassWindow {
                                       : qsTr("end"))
                               enabled: viewerPlayer.duration > 0
                                        && !Camera.exportActive
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: win.setTrimEnd() }
                 GlassSegmented {
                     label: qsTr("Trim mode")
 id: trimModeSeg; equalWidths: false
-                    anchors.verticalCenter: parent.verticalCenter
                     options: [{ label: qsTr("Lossless"),
                                 value: "copy" },
                               { label: qsTr("Accurate"),
@@ -1757,8 +1736,6 @@ id: trimModeSeg; equalWidths: false
                               enabled: Camera.exportAvailable
                                        && !Camera.exportActive
                                        && viewerPlayer.duration > 0
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: if (win.viewing) {
                                   viewerPlayer.pause()
                                   win.trimNote = ""
@@ -1771,13 +1748,10 @@ id: trimModeSeg; equalWidths: false
                               } }
                 GlassButton { label: qsTr("Cancel")
                               visible: Camera.trimActive
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: Camera.cancelTrim() }
                 Text {
                     textFormat: Text.PlainText
                     width: Math.min(parent.width, Math.max(180, parent.width - 640))
-                       anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
                        text: !Camera.exportAvailable
                            ? qsTr("Trimming needs ffmpeg, which is not installed on this system.")
@@ -1798,13 +1772,11 @@ id: trimModeSeg; equalWidths: false
                 Text { text: qsTr("Effect")
                        color: "white"; font.family: Theme.font
                        font.pixelSize: Theme.callout
-                       font.weight: Font.DemiBold
-                       anchors.verticalCenter: parent.verticalCenter }
+                       font.weight: Font.DemiBold }
                 GlassSegmented {
                     label: qsTr("Effect")
 id: videoEffectSeg
                     equalWidths: false
-                    anchors.verticalCenter: parent.verticalCenter
                     options: [{ label: qsTr("Mono"),
                                 value: "mono" },
                               { label: qsTr("Sepia"),
@@ -1824,8 +1796,6 @@ id: videoEffectSeg
                               enabled: Camera.exportAvailable
                                        && !Camera.exportActive
                                        && viewerPlayer.duration > 0
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: if (win.viewing) {
                                   viewerPlayer.pause()
                                   win.trimNote = ""
@@ -1836,13 +1806,10 @@ id: videoEffectSeg
                               } }
                 GlassButton { label: qsTr("Cancel")
                               visible: Camera.effectExportActive
-                              anchors.verticalCenter:
-                                  parent.verticalCenter
                               onClicked: Camera.cancelExport() }
                 Text {
                     textFormat: Text.PlainText
                     width: Math.min(parent.width, Math.max(180, parent.width - 560))
-                       anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
                        text: !Camera.exportAvailable
                            ? qsTr("Effect export needs ffmpeg, which is not installed on this system.")

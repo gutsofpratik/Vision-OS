@@ -14,7 +14,7 @@ optdepends=('yay: AUR installs' 'paru: AUR installs'
             'timeshift: snapshot alternative to snapper'
             'fuse3: AppImage lane (fusermount3)'
             'darling: macOS lane (experimental, AUR)')
-makedepends=('cmake' 'ninja' 'zlib' 'qt6-base' 'qt6-declarative' 'glass-ui')
+makedepends=('python' 'cmake' 'ninja' 'zlib' 'qt6-base' 'qt6-declarative' 'glass-ui')
 install=glass-store.install
 source=()
 sha256sums=()

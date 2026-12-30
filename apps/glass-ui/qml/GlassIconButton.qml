@@ -486,7 +486,7 @@ Rectangle {
     // Accessible-only before: 130 toolbar buttons, no tooltip).
     // Disabled-but-visible still shows name + reason (mac help
     // tag); an invisible (faded) button never shows one.
-    GlassTooltip { text: !root.enabled
+    GlassTooltip { anchorPressed: area.pressed; text: !root.enabled
                          ? (root._description.length > 0
                             ? root._name + " — " + root._description
                             : root._name)

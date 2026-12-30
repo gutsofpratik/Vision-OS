@@ -46,7 +46,7 @@ has("_atHasSub","F8 honest sub AT")
 # F9
 has("onPressed:","F9 press"); has("onPositionChanged:","F9 drag track")
 has("onReleased:","F9 release selects"); has("_rowAt","F9 rowAt")
-has("root._panelOpacity > 0.01","F9 catcher through fade")
+has("root._shown || exitHold.running","F9 catcher through fade")
 # F10
 has("_typeBuffer","F10 type buffer"); has("800","F10 buffer timeout")
 has("normalize(","F10 normalised type-select")

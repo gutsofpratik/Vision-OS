@@ -5,6 +5,7 @@ pkgbase = glass-store
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
+	makedepends = python
 	makedepends = cmake
 	makedepends = ninja
 	makedepends = zlib

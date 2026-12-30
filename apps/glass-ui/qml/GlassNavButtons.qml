@@ -440,7 +440,7 @@ GlassGroup {
                                    && btn._usable
                           onRunningChanged: if (!running)
                                                 btn._holdProgress = 0 }
-        GlassTooltip { text: btn._name
+        GlassTooltip { anchorPressed: area.pressed; text: btn._name
                        shown: area.containsMouse && btn._usable
                               && btn._name.length > 0
                        above: btn.toolTipAbove }

@@ -58,20 +58,10 @@ Item {
         interval: Math.max(0, Theme.tooltipDelayMs)
         onTriggered: if (root._wanted) root._visible = true
     }
-    // Press on the anchor dismisses (F4) at every call site, not
-    // just GlassIconButton; returns on re-hover / refocus.
-    TapHandler {
-        target: root.parent
-        acceptedButtons: Qt.AllButtons
-        onPressedChanged: if (pressed) root._suppressed = true
-    }
-    WheelHandler {
-        target: root.parent
-        onWheel: function(ev) {
-            root._suppressed = true
-            ev.accepted = false
-        }
-    }
+    // A handler on this full-size overlay can take the press away
+    // from the MouseArea beneath it. Observe the owner's state only.
+    property bool anchorPressed: false
+    onAnchorPressedChanged: if (anchorPressed) root._suppressed = true
     // Ancestor liveness + geometry (F2/F7): visible does not
     // propagate, so walk the chain like GlassIconButton._live.
     function _computeLive() {
@@ -86,9 +76,10 @@ Item {
         root._live = root._computeLive()
         root._geom++
     }
-    function _rewire() {
+    function _disconnectWatchers() {
         for (var n = 0; n < root._watched.length; n++) {
             var w = root._watched[n]
+            if (!w) continue
             w.visibleChanged.disconnect(root._refresh)
             w.enabledChanged.disconnect(root._refresh)
             w.xChanged.disconnect(root._refresh)
@@ -97,6 +88,9 @@ Item {
             w.heightChanged.disconnect(root._refresh)
         }
         root._watched = []
+    }
+    function _rewire() {
+        root._disconnectWatchers()
         var it = root
         while (it) {
             it.visibleChanged.connect(root._refresh)
@@ -113,8 +107,10 @@ Item {
     onParentChanged: root._rewire()
     Component.onCompleted: root._rewire()
     Component.onDestruction: {
-        // Pill may live in the window overlay: never orphan it.
-        if (pill.parent !== root) pill.destroy()
+        root._disconnectWatchers()
+        // The declarative child is owned by root even after visual
+        // reparenting. Only dynamically created objects allow destroy().
+        if (pill) pill.parent = root
     }
     // Window resigning active hides the tag (F7); a panel window
     // that was never active (menu bar) is not latched off.

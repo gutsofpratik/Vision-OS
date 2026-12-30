@@ -43,6 +43,7 @@ pkgbase = glass-shell
 	depends = aurorae
 	depends = kdecoration
 	depends = kcoreaddons
+	depends = kglobalaccel
 	depends = pam
 	depends = networkmanager
 	depends = bluez-utils

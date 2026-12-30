@@ -1286,10 +1286,17 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                     } } } } } } }
             BackendError { messages: [Backend.soundError,
                                       Backend.soundBalanceError] }
-            GlassButton { label: Backend.soundBusy ? qsTr("Working…")
-                                                   : qsTr("Refresh")
-                          enabled: !Backend.soundBusy
-                          onClicked: Backend.refreshSound() } }
+            Flow { width: parent.width; spacing: 8
+                GlassButton { label: qsTr("Audio routing…")
+                              onClicked: Backend.openDeviceTool("qpwgraph") }
+                GlassButton { label: qsTr("App volume and devices…")
+                              onClicked: Backend.openDeviceTool("pavucontrol") }
+                GlassButton { label: Backend.soundBusy ? qsTr("Working…") : qsTr("Refresh")
+                              enabled: !Backend.soundBusy
+                              onClicked: Backend.refreshSound() } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout
+                   text: qsTr("In Audio routing, connect an app to multiple speakers or route microphones to recording apps. Save a patchbay to reuse the connections.") } }
                  } }
 
         // Users: real accounts (getent + id via Backend). The

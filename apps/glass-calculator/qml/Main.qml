@@ -76,7 +76,7 @@ GlassWindow {
     // under the rate editor, refreshed on save/clear/category.
     property string rateStatus: ""
 
-    readonly property int tapeW: showTape ? 248 : 0
+    readonly property int tapeW: showTape ? 152 : 0
     function baseSize() {
         if (mode === "scientific") return { w: 693, h: 434 }
         if (mode === "programmer") return { w: 534, h: showBinary ? 594 : 517 }
@@ -1118,7 +1118,7 @@ GlassWindow {
             id: sidebarBtn
             // F10: rides the sidebar top-right edge when open (f-0328),
             // sits by the traffic lights when closed.
-            x: win.showTape ? 210 : 78
+            x: win.showTape ? win.tapeW - width - 10 : 78
             Behavior on x { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.sidebarAnimMs; easing.type: Easing.OutCubic } }
             anchors.verticalCenter: parent.verticalCenter
             GlassSidebarToggle { sidebarOpen: win.showTape
@@ -1181,6 +1181,15 @@ GlassWindow {
         }
     }
 
+    // GlassSidebar cuts out the entire window height. Continue the
+    // content surface behind the toolbar when history is visible.
+    Rectangle {
+        anchors.fill: parent
+        z: -9
+        radius: win.chromeActive ? Theme.windowRadius : 0
+        color: Theme.contentSurface
+        visible: tapeSidebar.width > 0
+    }
     // ================= body =================
     Row {
         anchors.fill: parent; anchors.topMargin: 44
@@ -1190,7 +1199,7 @@ GlassWindow {
         Item {
             id: tapeSidebar
             visible: width > 1; clip: true
-            width: win.showTape ? 248 : 0; height: parent.height
+            width: win.tapeW; height: parent.height
             Behavior on width { NumberAnimation {
                 duration: Theme.sidebarAnimMs
                 easing.type: Easing.OutCubic } }
@@ -1201,7 +1210,7 @@ GlassWindow {
                     Row { width: parent.width
                           visible: Calc.tapeEntries.length > 0
                         Text { textFormat: Text.PlainText; id: historyTitle; text: qsTr("History")
-                               visible: Calc.tapeEntries.length > 0
+                               visible: tapeSidebar.width >= 208 && Calc.tapeEntries.length > 0
                                color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.title3
                                font.weight: Font.DemiBold

@@ -176,6 +176,7 @@ GlassWindow {
         else if (y + win.sideRowH > sideFlick.contentY + sideFlick.height)
             sideFlick.contentY = y + win.sideRowH - sideFlick.height + 8 }
     function moveSidebar(delta) {
+        Theme.noteKeyboard()
         var panes = win.flatPanes(), idx = panes.indexOf(win.pane)
         idx = Math.max(0, Math.min(panes.length - 1, idx + delta))
         win.goPane(panes[idx]); win.revealSidebar() }
@@ -573,11 +574,12 @@ GlassWindow {
                            : win.pane === "Users" ? Theme.accent
                            : profileArea.containsMouse ? Theme.hover
                                                      : "transparent"
-                    border.width: profileRow.activeFocus ? 1 : 0
+                    border.width: profileRow.activeFocus && Theme.keyboardNavigation ? 1 : 0
                     border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
                 activeFocusOnTab: true
+                onActiveFocusChanged: if (activeFocus) Theme.noteFocusArrival()
                 Keys.onSpacePressed: if (win.guardNav("profile")) win.goPane("Users")
                 Keys.onReturnPressed: if (win.guardNav("profile")) win.goPane("Users")
                 Keys.onEnterPressed: if (win.guardNav("profile")) win.goPane("Users")
@@ -630,7 +632,7 @@ GlassWindow {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: { profileRow.forceActiveFocus()
+                            onClicked: { Theme.noteMouseFocus(); profileRow.forceActiveFocus()
                                          if (win.guardNav("profile")) win.goPane("Users") }
                             onDoubleClicked: {} } }
                 Item { width: 1; height: 8 }
@@ -643,9 +645,10 @@ GlassWindow {
                            : win.updateSelected ? Theme.accent
                            : updateArea.containsMouse ? Theme.hover
                                                       : "transparent"
-                    border.width: updateRow.activeFocus ? 1 : 0
+                    border.width: updateRow.activeFocus && Theme.keyboardNavigation ? 1 : 0
                     border.color: Theme.focusRing
                     activeFocusOnTab: true
+                    onActiveFocusChanged: if (activeFocus) Theme.noteFocusArrival()
                     Keys.onSpacePressed: win.openUpdate()
                     Keys.onReturnPressed: win.openUpdate()
                     Keys.onEnterPressed: win.openUpdate()
@@ -678,7 +681,7 @@ GlassWindow {
                                 hoverEnabled: true
                             acceptedButtons: Qt.LeftButton
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: { updateRow.forceActiveFocus(); win.openUpdate() }
+                                onClicked: { Theme.noteMouseFocus(); updateRow.forceActiveFocus(); win.openUpdate() }
                                 onDoubleClicked: {} } }
                 Item { width: 1; height: 4 }
                 Repeater { model: Backend.paneGroups()
@@ -697,9 +700,10 @@ GlassWindow {
                                 width: parent ? parent.width : 204
                                 height: win.sideRowH
                                 radius: Theme.sidebarRowRadius
-                                border.width: item.activeFocus ? 1 : 0
+                                border.width: item.activeFocus && Theme.keyboardNavigation ? 1 : 0
                                 border.color: Theme.focusRing
                                 activeFocusOnTab: win.pane === item.modelData
+                                onActiveFocusChanged: if (activeFocus) Theme.noteFocusArrival()
                                 Keys.onDownPressed: win.moveSidebar(1)
                                 Keys.onUpPressed: win.moveSidebar(-1)
                                 // Home/End/Page keys: no Keys.on*Pressed handler
@@ -756,7 +760,7 @@ GlassWindow {
                                 MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                             acceptedButtons: Qt.LeftButton
                                             cursorShape: Qt.PointingHandCursor
-                                            onClicked: { item.forceActiveFocus()
+                                            onClicked: { Theme.noteMouseFocus(); item.forceActiveFocus()
                                                          if (win.guardNav("pane:" + item.modelData)) win.goPane(item.modelData) }
                                             onDoubleClicked: {} }
                                 Accessible.role: Accessible.ListItem
@@ -788,7 +792,7 @@ GlassWindow {
                 backDestination: win.activeSub.length > 0
                     ? win.displayName(win.pane)
                     : win.history.length > 0
-                      ? win.displayName(win.history[win.history.length - 1]) : ""
+                      ? win.displayName(win.history[win.history.length - 1].pane || win.history[win.history.length - 1]) : ""
                 forwardDestination: win.forwardStack.length > 0
                     ? (win.forwardStack[win.forwardStack.length - 1].title
                        || win.displayName(win.forwardStack[win.forwardStack.length - 1].pane)) : ""
@@ -799,7 +803,7 @@ GlassWindow {
                 onBackHistoryChosen: index => win.jumpBack(index)
                 onForwardHistoryChosen: index => win.jumpForward(index) }
             Text { text: win.displayName(win.pane); color: Theme.text
-                   width: Math.min(implicitWidth, 420, Math.max(0, win.width - 320)) // batch642 F12
+                   width: Math.min(implicitWidth, 420, Math.max(0, content.width - 206)) // batch642 F12
                    elide: Text.ElideRight
                    anchors.verticalCenter: parent.verticalCenter
                    font.family: Theme.font; font.pixelSize: 14
@@ -870,6 +874,7 @@ GlassWindow {
                         border.width: hit.activeFocus ? 1 : 0
                         border.color: Theme.focusRing
                         activeFocusOnTab: true
+                        onActiveFocusChanged: if (activeFocus) Theme.noteFocusArrival()
                         Keys.onSpacePressed: win.openResult(hit.modelData)
                         Keys.onReturnPressed: win.openResult(hit.modelData)
                         Keys.onEnterPressed: win.openResult(hit.modelData)
@@ -912,8 +917,8 @@ GlassWindow {
         // Dec 20: every click delayed). Startup instantiates only
         // the visible group; remaining groups preload staggered
         // after first frame, then clicks are instant visibility
-        // flips. Preload incubation is ASYNC and the stagger is
-        // wide (first at 600 ms, then 800 ms apart): synchronous
+        // flips. Async preload starts after 350 ms and advances
+        // every 650 ms. Synchronous
         // instantiation of these 1.3k-3.2k-line groups at 80 ms
         // intervals froze the window right after open, and clicks
         // queued behind it read as select lag/crash (optimisation
@@ -934,17 +939,9 @@ GlassWindow {
                            radiusTopLeft: 0; radiusTopRight: 0
                            radiusBottomLeft: 0 }
             property int preload: 0
-            // Preload starts only once the wanted pane has painted
-            // and then staggers wide: starting at 600 ms made the
-            // other three groups compete with first paint and the
-            // window sat blank (Dec 23 VM proof, TCG-inflated but
-            // the contention is real on slow hardware too).
-            // Was 45000/20000: for the first ~2 minutes every
-            // other group incubated ON CLICK (select lag).
-            // Async incubation after the wanted pane painted
-            // does not block input; 2.5s + 1.5s stagger keeps
-            // it off first paint without stranding clicks.
-            Timer { interval: parent.preload === 0 ? 2500 : 1500
+            // Start only after the current pane lays out. Remember any
+            // group the user opens before its scheduled preload.
+            Timer { interval: parent.preload === 0 ? 350 : 650
                     repeat: true
                     running: parent.preload < 4
                              && win.activePaneItem !== null
@@ -953,50 +950,62 @@ GlassWindow {
                     onTriggered: parent.preload++ }
             Loader { id: connectLoader; anchors.fill: parent
                      asynchronous: true
+                     property bool visited: false
+                     onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
-                     active: wanted || (win.shellPainted && parent.preload >= 1)
+                     active: wanted || visited || (win.shellPainted && parent.preload >= 1)
                      visible: search.text.length === 0 && wanted
                      source: "Team1ConnectPane.qml"
                      // Bound components cannot capture win from an
                      // inline Component (blank panes, Dec 20): load
                      // by URL and bind pane after creation.
-                     onLoaded: { item.anchors.fill = item.parent
+                     onLoaded: { if (wanted) visited = true
+                                 item.anchors.fill = item.parent
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } }
             Loader { id: personalLoader; anchors.fill: parent
                      asynchronous: true
+                     property bool visited: false
+                     onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
-                     active: wanted || (win.shellPainted && parent.preload >= 2)
+                     active: wanted || visited || (win.shellPainted && parent.preload >= 2)
                      visible: search.text.length === 0 && wanted
                      source: "Team1PersonalPane.qml"
                      // Bound components cannot capture win from an
                      // inline Component (blank panes, Dec 20): load
                      // by URL and bind pane after creation.
-                     onLoaded: { item.anchors.fill = item.parent
+                     onLoaded: { if (wanted) visited = true
+                                 item.anchors.fill = item.parent
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } }
             Loader { id: systemLoader; anchors.fill: parent
                      asynchronous: true
+                     property bool visited: false
+                     onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
-                     active: wanted || (win.shellPainted && parent.preload >= 3)
+                     active: wanted || visited || (win.shellPainted && parent.preload >= 3)
                      visible: search.text.length === 0 && wanted
                      source: "Team1SystemPane.qml"
                      // Bound components cannot capture win from an
                      // inline Component (blank panes, Dec 20): load
                      // by URL and bind pane after creation.
-                     onLoaded: { item.anchors.fill = item.parent
+                     onLoaded: { if (wanted) visited = true
+                                 item.anchors.fill = item.parent
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } }
             Loader { id: inputLoader; anchors.fill: parent
                      asynchronous: true
+                     property bool visited: false
+                     onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
-                     active: wanted || (win.shellPainted && parent.preload >= 4)
+                     active: wanted || visited || (win.shellPainted && parent.preload >= 4)
                      visible: search.text.length === 0 && wanted
                      source: "Team1InputPane.qml"
                      // Bound components cannot capture win from an
                      // inline Component (blank panes, Dec 20): load
                      // by URL and bind pane after creation.
-                     onLoaded: { item.anchors.fill = item.parent
+                     onLoaded: { if (wanted) visited = true
+                                 item.anchors.fill = item.parent
                                  item.pane = Qt.binding(
                                      function() { return win.pane }) } } }
         // Slow-open affordance: a quiet spinner only if the wanted
@@ -1051,7 +1060,7 @@ GlassWindow {
                          anchors.bottom: parent.bottom; z: 6 }
         GlassIconButton { icon: "help"; label: qsTr("Help")
                           anchors.right: parent.right
-                          anchors.rightMargin: 16
+                          anchors.rightMargin: win.isFullScreen ? 16 : 54
                           anchors.top: parent.top
                           anchors.topMargin: 10; z: 5
                           onClicked: {

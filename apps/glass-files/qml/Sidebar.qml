@@ -733,7 +733,7 @@ GlassSidebar {
                         Qt.application.layoutDirection === Qt.RightToLeft
                     readonly property bool sidebarRow: true
                     readonly property string rowLabel: tagItem.modelData
-                    visible: !root._hideTags
+                    visible: !!root && !root._hideTags
                     width: parent ? parent.width : 200
                     height: Theme.sidebarRow
                     radius: Theme.sidebarRowRadius

@@ -1025,7 +1025,7 @@ Window {
                                 enabled: ctl.on
                                 hoverEnabled: ctl.on
                                 onClicked: ctl.activate() }
-                    GlassTooltip { text: ctl._label
+                    GlassTooltip { anchorPressed: ctlArea.pressed; text: ctl._label
                                    shown: ctlArea.containsMouse && ctl.on
                                    above: true }
                     Accessible.role: Accessible.Button

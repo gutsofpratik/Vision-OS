@@ -88,7 +88,7 @@ GlassWindow {
         else if (actionId === "actual-size") win.setFontSize(13)
     }
 
-    readonly property int titlebarH: 28
+    readonly property int titlebarH: 40
     readonly property color titlebarBg: Theme.dark ? "#2c2c2e" : "#f6f6f6"
     readonly property color titlebarText: Theme.dark ? "#f2f2f5" : "#1c1c20"
     readonly property color titlebarSep: Theme.dark
@@ -1047,11 +1047,17 @@ GlassWindow {
                                    paneItem.modelData.mouseMode > 0)
                         acceptedButtons: Qt.RightButton | Qt.MiddleButton
                         onClicked: function(mouse) {
+                            // Selecting a split can rebuild the pane delegate.
+                            // Snapshot before activation and finish outside delivery.
+                            const pt = paneItem.mapToItem(null, mouse.x, mouse.y)
+                            const sid = paneItem.modelData.sid
+                            const paste = mouse.button === Qt.MiddleButton
                             win.setActivePane(paneItem.index)
-                            if (mouse.button === Qt.MiddleButton) {
-                                win.pasteClipboard(); return }
-                            var pt = paneItem.mapToItem(null, mouse.x, mouse.y)
-                            paneMenu.openAt(pt.x, pt.y) } }
+                            Qt.callLater(function() {
+                                if (!win.pane || win.pane.sid !== sid || !win.visible) return
+                                if (paste) win.pasteClipboard()
+                                else paneMenu.openAt(pt.x, pt.y)
+                            }) } }
                     MouseArea { anchors.fill: parent; z: -1
                                 onClicked: { win.setActivePane(paneItem.index)
                                     cmd.forceActiveFocus() } }
@@ -1165,9 +1171,9 @@ GlassWindow {
         // same glyph/action as the capsule's Profile button.
         Rectangle { id: optionsBtn
                     anchors.right: parent.right
-                    anchors.rightMargin: 8
+                    anchors.rightMargin: win.isFullScreen ? 12 : 54
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 30; height: 22; radius: 11
+                    width: 30; height: 26; radius: 11
                     color: win.profileOpen
                            ? Theme.sidebarSelection
                            : optionsArea.containsMouse

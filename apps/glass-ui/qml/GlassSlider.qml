@@ -170,12 +170,12 @@ Item {
             return slider._value * 100
         return slider._value
     }
-    function _refreshA11y() {
+    function _refreshA11y(force) {
         var shown = slider._shown()
         var rounded = (shown < 0 ? -1 : 1)
             * Math.round(Math.abs(shown) * slider._decFactor)
         var key = rounded === 0 ? (shown < 0 ? -0.5 : 0.5) : rounded
-        if (key === slider._a11yShown)
+        if (!force && key === slider._a11yShown)
             return
         slider._a11yShown = key
         slider._a11yText = shown.toFixed(slider._decimals) + slider.suffix
@@ -255,11 +255,11 @@ Item {
             slider._bubbleO.setTarget(0)
         }
     }
-    onSuffixChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
-    onPercentModeChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
-    onFromChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
-    onToChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
-    onDecimalsChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
+    onSuffixChanged: slider._refreshA11y(true)
+    onPercentModeChanged: slider._refreshA11y(true)
+    onFromChanged: slider._refreshA11y(true)
+    onToChanged: slider._refreshA11y(true)
+    onDecimalsChanged: slider._refreshA11y(true)
     onValueChanged: {
         slider._refreshA11y()
         if (!slider._dragging

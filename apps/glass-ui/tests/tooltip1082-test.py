@@ -13,9 +13,10 @@ checks = [
     ("F3 pill reparents to window overlay",
      "pill.parent = overlay" in tip and "contentItem" in tip),
     ("F3 orphan pill destroyed with component",
-     "Component.onDestruction" in tip and "pill.destroy()" in tip),
-    ("F4 press dismisses via TapHandler on anchor",
-     "TapHandler" in tip and "target: root.parent" in tip
+     "Component.onDestruction" in tip and "pill.parent = root" in tip),
+    ("F4 press dismisses without grabbing input",
+     "TapHandler {" not in tip and "WheelHandler {" not in tip
+     and "onAnchorPressedChanged" in tip
      and "_suppressed = true" in tip),
     ("F5 keyboard focus is a trigger",
      "parent.activeFocus" in tip and "keyboardNavigation" in tip),

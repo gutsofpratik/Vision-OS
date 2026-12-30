@@ -2294,20 +2294,10 @@ void PersonalInputBackend::readAll() {
     m_mouseDevices = mice.isEmpty() ? tr("No mouse found")
                                     : mice.join(QStringLiteral(", "));
 
-    // Firewall block-all: firewalld default zone wins when its CLI
-    // is installed (mirrors SettingsBackend detection); otherwise
-    // the ufw default input policy. Daemon down / no tool = not
-    // blocking, shown as off; the setter fails with the exact error.
-    m_firewallBlockAll = false;
-    if (!trustedExe(QStringLiteral("firewall-cmd"))
-             .isEmpty()) {
-        QString out, err;
-        if (runCapture(QStringLiteral("firewall-cmd"),
-                       {QStringLiteral("--get-default-zone")}, out, err,
-                       3000))
-            m_firewallBlockAll = out == QStringLiteral("drop")
-                || out == QStringLiteral("block");
-    } else {
+    // The live UI reads Backend.blockAllEnabled on explicit entry.
+    // A routine input refresh must not activate firewalld or polkit.
+    if (trustedExe(QStringLiteral("firewall-cmd")).isEmpty()) {
+        m_firewallBlockAll = false;
         // Test hook gated by settingsfixturegate.h (batch526:
         // harness + canonical temp file only; production reads
         // the real /etc/default/ufw, bounded so no source can
@@ -4531,6 +4521,16 @@ void PersonalInputBackend::setFirewallBlockAll(bool on) {
         const QString verify = verifySystemUnitRunning(
             QStringLiteral("firewalld"), tr("Block-all"));
         if (!verify.isEmpty()) { fail(verify); return; }
+    }
+    if (firewalld) {
+        QString zone, error;
+        if (!runCapture(QStringLiteral("firewall-cmd"),
+                        {QStringLiteral("--get-default-zone")}, zone, error, 3000)) {
+            fail(tr("Could not verify the firewall zone. %1").arg(error));
+            return;
+        }
+        m_firewallBlockAll = zone == QStringLiteral("drop")
+            || zone == QStringLiteral("block");
     }
     if (m_firewallBlockAll != on)
         fail(tr("Block-all was turned %1, but %2 still reports it %3.")

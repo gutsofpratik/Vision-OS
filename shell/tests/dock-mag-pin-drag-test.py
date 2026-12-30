@@ -103,7 +103,7 @@ check("dragJustEndedTimer" in dock,
       "stale drag-click flag expires")
 check("if (!win.forceClick || win.dragging" in dock,
       "press-and-hold menu cannot fire mid-drag")
-check("win.dwellCancel(\n                                    \"app:\" + cell.modelData.name)" in dock,
+check("win.dwellCancel(\n                                    \"app:\" + (cell.modelData.exec || cell.modelData.name))" in dock,
       "press cancels dwell launch")
 check("function commitDrag(di, dt)" in dock, "commitDrag by index")
 check("Apps.setDockPinned(dragged.exec, true)" in dock,
