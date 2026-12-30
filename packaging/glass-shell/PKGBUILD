@@ -250,8 +250,12 @@ package() {
   # general CSD closure; this stops duplicate Firefox buttons.
   install -Dm644 "$startdir/../../profile/airootfs/etc/firefox/policies/policies.json" \
     "$pkgdir/etc/firefox/policies/policies.json"
-  # Chromium-class integrated frame for new profiles (tabs +
-  # buttons one row, KWin shadow-only adds shadow/clipping).
+  # Chromium-class system title bar for new profiles
+  # (custom_chrome_frame=false): KWin's forced server
+  # decoration draws the traffic lights, so a Chrome/
+  # Chromium update or profile reset cannot remove the
+  # window buttons (Dec 30 compat; was true = app-drawn
+  # frame, contradicting kwinrulesrc server policy).
   for f in etc/chromium/initial_preferences etc/chromium/master_preferences \
            etc/opt/chrome/initial_preferences etc/opt/chrome/master_preferences; do
     install -Dm644 "$startdir/../../profile/airootfs/$f" "$pkgdir/$f"

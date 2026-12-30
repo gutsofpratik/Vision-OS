@@ -3,6 +3,8 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
+#include <QQmlIncubationController>
+#include <QTimer>
 #include <QUrl>
 #include "glassscreenshot.h"
 #include "glassresident.h"
@@ -26,6 +28,35 @@ int main(int argc, char* argv[]) {
                  (long long)clock.elapsed());
     if (GlassResident::forwardToResident()) return 0;
     QQmlApplicationEngine engine;
+    // Wanted-pane Loader is asynchronous (Main.qml); async
+    // incubation only progresses when a controller ticks it
+    // or an exposed window drives it. Before first expose
+    // (slow/occluded first frame) nothing ticked it, so the
+    // pane sat uncreated behind the spinner = late open.
+    // Same bounded-slice controller the shell uses
+    // (shell/src/main.cpp gen745); timer runs only while
+    // objects incubate.
+    struct SettingsIncubationController
+            : QQmlIncubationController {
+        QTimer timer;
+        SettingsIncubationController() {
+            timer.setInterval(16);
+            QObject::connect(&timer, &QTimer::timeout,
+                [this] {
+                    if (incubatingObjectCount() > 0)
+                        incubateFor(6);
+                    else
+                        timer.stop();
+                });
+        }
+        void incubatingObjectCountChanged(int count)
+                override {
+            if (count > 0 && !timer.isActive())
+                timer.start();
+        }
+    };
+    SettingsIncubationController incubationController;
+    engine.setIncubationController(&incubationController);
     engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
 
     // loadFromModule cannot see the qrc-embedded module (not installed

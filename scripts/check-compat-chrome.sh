@@ -32,14 +32,25 @@ need "$K" 'ElectricBorderTiling=false' 'drag tiling owned by tile manager, no do
 need "$K" 'BorderlessMaximizedWindows=false' 'maximised keeps traffic lights'
 need "$R" 'decorationpolicy=none' 'first-party frameless rule'
 need "$R" 'decorationpolicy=server' 'foreign server-decoration rule'
-need "$R" 'decorationpolicy=client-preference' 'CSD browser integrated row rule'
-need "$R" 'vision-csd-browser-shadow' 'CSD browser rule present'
+# Retired Dec 26: no ACTIVE client-preference rule may return
+# (the word survives only in explanatory comments).
+if grep -q '^decorationpolicy=client-preference' "$R"; then
+  echo "FAIL: retired CSD client-preference rule is active in $R"; fail=1
+fi
+if grep -q '^\[vision-csd-browser-shadow\]' "$R"; then
+  echo "FAIL: retired vision-csd-browser-shadow rule section in $R"; fail=1
+fi
 # Empty GTK layout: KWin server decoration draws the traffic
 # lights; GTK CSD buttons would double the controls.
 need profile/airootfs/etc/xdg/gtk-3.0/settings.ini 'gtk-decoration-layout=:' 'GTK3 CSD buttons emptied'
 need profile/airootfs/etc/xdg/gtk-4.0/settings.ini 'gtk-decoration-layout=:' 'GTK4 CSD buttons emptied'
 need profile/airootfs/etc/firefox/policies/policies.json 'browser.tabs.inTitlebar' 'Firefox integrated tab row'
-need profile/airootfs/etc/chromium/initial_preferences 'custom_chrome_frame' 'Chromium integrated frame'
+for f in profile/airootfs/etc/chromium/initial_preferences \
+         profile/airootfs/etc/chromium/master_preferences \
+         profile/airootfs/etc/opt/chrome/initial_preferences \
+         profile/airootfs/etc/opt/chrome/master_preferences; do
+  need "$f" '"custom_chrome_frame":false' "system title bar in $f"
+done
 need shell/decoration/visionglassdecoration.cpp 'clusterHovered' 'cluster hover glyphs'
 need shell/decoration/visionglass.json '"shadow"' 'shadow-only style for CSD apps'
 need profile/airootfs/usr/local/bin/glass-session 'MOZ_ENABLE_WAYLAND' 'Firefox Wayland default'

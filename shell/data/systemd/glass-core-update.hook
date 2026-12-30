@@ -1,0 +1,23 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = kwin
+Target = qt6-base
+Target = qt6-declarative
+Target = qt6-wayland
+Target = wayland
+Target = mesa
+Target = libdrm
+Target = vulkan-icd-loader
+Target = linux
+Target = linux-firmware
+Target = nvidia-utils
+Target = layer-shell-qt
+Target = kdecoration
+Target = libinput
+
+[Action]
+Description = Vision OS: core/driver stack changed, restart needed to apply safely...
+When = PostTransaction
+Exec = /usr/lib/glassos/glass-auto-update mark-restart

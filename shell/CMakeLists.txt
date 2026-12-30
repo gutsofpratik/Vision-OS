@@ -191,6 +191,11 @@ install(FILES data/systemd/glass-update-install.service
     DESTINATION /usr/lib/systemd/system)
 install(FILES data/systemd/90-vision.preset
     DESTINATION /usr/lib/systemd/system-preset)
+# Manual-update compat hook: core/driver upgrades done by
+# hand (not glass-auto-update) must also drop the
+# restart-needed marker (see glass-auto-update mark-restart).
+install(FILES data/systemd/glass-core-update.hook
+    DESTINATION /usr/share/libalpm/hooks)
 # Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):
 # Settings ▸ Wallpaper and the shell wallpaper/lock layers resolve
 # glass-<id>-<dark|light>.jpg from share/backgrounds/glassos

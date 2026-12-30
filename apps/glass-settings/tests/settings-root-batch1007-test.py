@@ -16,7 +16,7 @@ checks = [
  ("F9 help not floating+error+debounce", "helpErrorBanner" in m and "Backend.helpError" in m and "helpGuard" in m and "anchors.bottomMargin: 14; z: 5" not in m),
  ("F10 tooltip/rtl/grapheme/res reset", "ToolTip" in m and "LayoutMirroring" in m and "firstGrapheme" in m and "resFlick.contentY = 0" in m),
  ("guard D519", "D519" in (root/"scripts/security-guards-test.py").read_text()),
- ("pkgrel150", "pkgrel=150" in (root/"packaging/glass-settings/PKGBUILD").read_text()),
+ ("pkgrel151", "pkgrel=151" in (root/"packaging/glass-settings/PKGBUILD").read_text()),
 ]
 bad=[n for n,ok in checks if not ok]
 for n,ok in checks: print(("PASS " if ok else "FAIL ")+n)

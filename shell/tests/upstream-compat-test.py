@@ -170,6 +170,7 @@ def run_auto(tmp, before, after):
         f.write("Server = https://example.invalid/$repo\n")
     env = dict(os.environ)
     env.update({
+        "GLASS_AUTO_UPDATE_TEST_HARNESS": "1",
         "GLASS_DB_LOCK": os.path.join(tmp, "db.lck"),
         "GLASS_AUTO_UPDATE_STATUS_DIR": os.path.join(tmp, "st"),
         "GLASS_AUTO_UPDATE_LOCK": os.path.join(tmp, "own.lock"),

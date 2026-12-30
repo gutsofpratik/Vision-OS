@@ -30,7 +30,7 @@
 #    file instead of a silent daily pacman failure. A
 #    healthy mirrorlist is never touched.
 #
-# Usage: glass-auto-update [install|download|clean-stale-lock]
+# Usage: glass-auto-update [install|download|clean-stale-lock|mark-restart]
 set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
@@ -214,6 +214,28 @@ heal_mirrorlist() {
   return 1
 }
 
+if [ "$MODE" = "mark-restart" ]; then
+  # libalpm hook entry (manual `pacman -Syu` path): the
+  # auto-update marker above only fires for OUR install
+  # runs, so a manual core/driver update left the running
+  # shell with no restart banner and no plugin-load guard.
+  # PostTransaction hook targets the same core list as
+  # core_versions(); dropping the marker is best-effort and
+  # must never fail the transaction. Same symlink refusal
+  # as the install path.
+  _rdir="$(dirname "$RESTART_MARKER")"
+  if [ ! -L "$_rdir" ] && [ ! -L "$RESTART_MARKER" ] \
+      && mkdir -p "$_rdir" 2>/dev/null; then
+    printf 'core-update\n' > "$RESTART_MARKER.tmp.$$" 2>/dev/null \
+      && chmod 644 "$RESTART_MARKER.tmp.$$" 2>/dev/null \
+      && mv -f "$RESTART_MARKER.tmp.$$" "$RESTART_MARKER" \
+           2>/dev/null \
+      || rm -f "$RESTART_MARKER.tmp.$$"
+    log "core stack changed (pacman hook); restart needed to apply safely"
+  fi
+  exit 0
+fi
+
 if [ "$MODE" = "clean-stale-lock" ]; then
   # Boot cleanup: a lock left by a killed update must never
   # block the first manual update after reboot, and a broken
@@ -317,7 +339,15 @@ fi
 # into the old KWin (shell guard), and glass-session's
 # ABI guard sorts plugins at next login.
 core_versions() {
-  "$PACMAN" -Q kwin qt6-base mesa linux layer-shell-qt \
+  # Driver/session stack too (Dec 30 compat): a Mesa-only
+  # list missed libdrm/Vulkan/NVIDIA/firmware and the
+  # Qt Wayland/declarative libs the shell+decoration load;
+  # replacing those under a running session is the same
+  # old-compositor/new-client crash shape. Missing optional
+  # packages just print nothing for that name.
+  "$PACMAN" -Q kwin qt6-base qt6-declarative qt6-wayland \
+    wayland mesa libdrm vulkan-icd-loader linux \
+    linux-firmware nvidia-utils layer-shell-qt \
     kdecoration libinput 2>/dev/null || true
 }
 CORE_BEFORE=""
