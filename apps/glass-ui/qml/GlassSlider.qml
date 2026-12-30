@@ -260,7 +260,7 @@ Item {
     onFromChanged: slider._refreshA11y(true)
     onToChanged: slider._refreshA11y(true)
     onDecimalsChanged: slider._refreshA11y(true)
-    onValueChanged: {
+    on_ValueChanged: {
         slider._refreshA11y()
         if (!slider._dragging
                 && Math.abs(slider._spring.target - slider._value) > 1e-9)

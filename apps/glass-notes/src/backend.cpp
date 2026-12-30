@@ -16,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QFont>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -120,7 +121,7 @@ bool saveList(const QString& name, const QVariantList& list) {
     // store is owner-only from birth. Atomic replace: a
     // crash/power loss mid-write keeps the old file.
     const QString path = dataFile(name);
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =
@@ -3400,7 +3401,9 @@ bool NotesBackend::saveSyncState() {
                         {QStringLiteral("folderUpdated"), folderUpdated},
                         {QStringLiteral("folderTombstones"), folderTombs},
                         {QStringLiteral("folderRenames"), folderRenames}};
-    return atomicWriteFile(dataFile(QStringLiteral("sync-state.json")),
+    const QString stateFile = dataFile(QStringLiteral("sync-state.json"));
+    if (!GlassPrivateStore::prepareSave(stateFile)) return false;
+    return atomicWriteFile(stateFile,
         QJsonDocument(QJsonObject::fromVariantMap(s)).toJson(), true);
 }
 void NotesBackend::recordTombstone(const QString& id) {

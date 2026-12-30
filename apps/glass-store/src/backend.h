@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QProcess>
+#include <QJsonArray>
 #include <QTimer>
 #include <QStringList>
 #include <QVariantList>
@@ -256,6 +257,7 @@ private:
     QVariantList m_installed, m_updates, m_results, m_remotes;
     // Server metadata is separate from installed state and live jobs.
     QVariantList m_discoverRows, m_serverRows;
+    QJsonArray m_packageIndex;
     bool m_fetchingCatalog = false;
     void fetchCatalog();
     QVariantList catalogRows(const QStringList& categories = {});

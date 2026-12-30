@@ -5,6 +5,7 @@ import gzip
 import json
 from pathlib import Path
 import re
+import tarfile
 import xml.etree.ElementTree as ET
 
 
@@ -32,12 +33,45 @@ def generate(source):
     return dict(schema=1, apps=sorted(rows.values(), key=lambda r: r["name"].casefold()))
 
 
+def package_index(sync):
+    # Read the same official repository databases used by pacman. Stream
+    # metadata only, never extract archive paths or download payloads.
+    packages = {}
+    for repo in ("core", "extra", "multilib"):
+        db = sync / (repo + ".db")
+        if not db.exists() and repo == "multilib":
+            continue
+        with tarfile.open(db, "r|*") as archive:
+            for entry in archive:
+                if not entry.isfile() or not entry.name.endswith("/desc"):
+                    continue
+                if entry.size > 4 * 1024 * 1024:
+                    raise ValueError("oversized repository description")
+                fields = {}
+                for block in archive.extractfile(entry).read().decode("utf-8").split("\n\n"):
+                    key, _, value = block.partition("\n")
+                    if key in ("%NAME%", "%DESC%", "%VERSION%"):
+                        fields[key] = " ".join(value.split())
+                name = fields["%NAME%"]
+                if not re.fullmatch(r"[a-z0-9][a-z0-9@+._-]{0,254}", name):
+                    raise ValueError(f"invalid package name in {repo}")
+                packages.setdefault(name, [name, fields.get("%DESC%", "")[:220],
+                                           repo, fields["%VERSION%"][:128]])
+    if not packages or len(packages) > 40000:
+        raise ValueError("unexpected official package count")
+    return sorted(packages.values())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--source", type=Path, default=Path("/usr/share/swcatalog/xml"))
+    parser.add_argument("--sync", type=Path, help="directory with official pacman sync databases")
     args = parser.parse_args()
     result = generate(args.source)
+    if args.sync:
+        result["packages"] = package_index(args.sync)
+        print(len(result["packages"]), "official Arch packages indexed")
     payload = json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()
     if len(payload) > 4 * 1024 * 1024 or len(result["apps"]) > 20000:
         raise ValueError("catalogue exceeds Store limits")

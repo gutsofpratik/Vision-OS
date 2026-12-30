@@ -90,9 +90,19 @@ if(Python3_FOUND AND EXISTS "/usr/share/swcatalog/xml/extra.xml.gz"
         AND EXISTS "/usr/share/swcatalog/xml/core.xml.gz")
     set(catalog "${CMAKE_CURRENT_BINARY_DIR}/store-v1.json")
     set(generator "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/build-store-catalog.py")
+    set(catalog_args)
+    set(catalog_dbs)
+    if(EXISTS "/var/lib/pacman/sync/core.db" AND EXISTS "/var/lib/pacman/sync/extra.db")
+        list(APPEND catalog_args --sync /var/lib/pacman/sync)
+        foreach(repo core extra multilib)
+            if(EXISTS "/var/lib/pacman/sync/${repo}.db")
+                list(APPEND catalog_dbs "/var/lib/pacman/sync/${repo}.db")
+            endif()
+        endforeach()
+    endif()
     add_custom_command(OUTPUT "${catalog}"
-        COMMAND "${Python3_EXECUTABLE}" "${generator}" "${catalog}"
-        DEPENDS "${generator}" /usr/share/swcatalog/xml/core.xml.gz
+        COMMAND "${Python3_EXECUTABLE}" "${generator}" "${catalog}" ${catalog_args}
+        DEPENDS "${generator}" ${catalog_dbs} /usr/share/swcatalog/xml/core.xml.gz
                 /usr/share/swcatalog/xml/extra.xml.gz VERBATIM)
     add_custom_target(store-catalog DEPENDS "${catalog}")
     add_dependencies(glass-store store-catalog)

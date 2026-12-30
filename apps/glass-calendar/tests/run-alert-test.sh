@@ -32,7 +32,7 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$app/../../common" -I"$work" 
     "$app/daemon/main.cpp" "$app/src/backend.cpp" \
     "$app/src/caldav.cpp" "$app/src/icalendar.cpp" \
     "$work/moc_backend.cpp" "$work/moc_caldav.cpp" \
-    $(pkg-config --cflags --libs Qt6Core Qt6DBus Qt6Qml Qt6Network) \
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6DBus Qt6Qml Qt6Network) \
     -o "$work/glass-calendard"
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$work" \

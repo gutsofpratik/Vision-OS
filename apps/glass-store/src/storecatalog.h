@@ -11,7 +11,7 @@ constexpr qint64 maxBytes = 4 * 1024 * 1024;
 
 // Project only the display fields. The feed cannot supply commands, URLs,
 // a remote, privileges, an installed flag, or a choice of installer.
-inline QVariantList parse(const QByteArray& data) {
+inline QVariantList parse(const QByteArray& data, QJsonArray* index = nullptr) {
     if (data.size() > maxBytes) return {};
     const auto root = QJsonDocument::fromJson(data).object();
     const auto apps = root.value("apps").toArray();
@@ -39,6 +39,56 @@ inline QVariantList parse(const QByteArray& data) {
             {"installable", true}, {"installed", false}, {"hasAppStream", true},
             {"description", summary}, {"summary", summary}, {"categories", categories}});
     }
+    // Older v1 catalogues have only apps. Validate the whole optional
+    // package index before swapping either live data set.
+    const auto packages = root.value("packages");
+    if (!packages.isUndefined() && !packages.isArray()) return {};
+    const auto records = packages.toArray();
+    if (records.size() > 40000 || rows.isEmpty()) return {};
+    seen.clear();
+    for (const auto& record : records) {
+        const auto fields = record.toArray();
+        const auto name = fields.at(0).toString();
+        const auto repo = fields.at(2).toString();
+        if (fields.size() != 4 || !package.match(name).hasMatch() || seen.contains(name)
+                || !fields.at(1).isString() || fields.at(1).toString().size() > 440
+                || (repo != "core" && repo != "extra" && repo != "multilib")
+                || !fields.at(3).isString() || fields.at(3).toString().size() > 256)
+            return {};
+        seen.insert(name);
+    }
+    if (index) *index = records;
     return rows;
+}
+
+// Keep libraries and CLI tools searchable without adding them to Discover.
+// Limit the initial matches and always retain an exact package-name match.
+inline QVariantList search(const QJsonArray& records, const QString& query) {
+    const auto terms = query.simplified().toLower().split(' ', Qt::SkipEmptyParts);
+    if (terms.isEmpty() || terms.size() > 16) return {};
+    QVariantList results;
+    for (const auto& record : records) {
+        const auto fields = record.toArray();
+        const auto name = fields.at(0).toString();
+        const bool exact = terms.size() == 1 && terms.first() == name;
+        if (!exact && results.size() >= 100) continue;
+        const auto description = fields.at(1).toString();
+        bool match = true;
+        for (const auto& term : terms)
+            if (!name.contains(term) && !description.contains(term, Qt::CaseInsensitive)) {
+                match = false;
+                break;
+            }
+        if (!match) continue;
+        QVariantMap row{{"name", name}, {"appId", name}, {"source", "Arch"},
+            {"lane", "Linux"}, {"description", description}, {"summary", description},
+            {"score", -1}, {"remotes", ""}, {"version", fields.at(3).toString()},
+            {"installed", false}, {"installable", true}};
+        if (exact) {
+            if (results.size() >= 100) results.removeLast();
+            results.prepend(row);
+        } else results.append(row);
+    }
+    return results;
 }
 } // namespace StoreCatalog

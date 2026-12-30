@@ -13,7 +13,7 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$apps/glass-screenshot/src/backend.h" -o "$work/moc_shot.cpp"
 "$moc" "$apps/glass-about/src/backend.h" -o "$work/moc_about.cpp"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
+g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$app/../../common" \
     "$here/sizeround964-test.cpp" "$app/src/backend.cpp" \
     "$apps/glass-screenshot/src/backend.cpp" \
     "$apps/glass-screenshot/src/captureoptions.cpp" \

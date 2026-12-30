@@ -7,5 +7,5 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$app/src/backend.h" -o "$work/moc_backend.cpp"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -I"$app/src" "$here/runbuffer-output-test.cpp" "$app/src/backend.cpp" "$work/moc_backend.cpp" $(pkg-config --cflags --libs Qt6Core Qt6Qml) -o "$work/runbuffer-output-test"
+g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" "$here/runbuffer-output-test.cpp" "$app/src/backend.cpp" "$work/moc_backend.cpp" $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) -o "$work/runbuffer-output-test"
 "$work/runbuffer-output-test"

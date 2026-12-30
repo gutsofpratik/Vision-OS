@@ -216,7 +216,9 @@ Item {
             maximumLineCount: 3
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
-            width: Math.min(implicitWidth, Theme.tooltipMaxW)
+            width: Math.min(implicitWidth, Theme.tooltipMaxW,
+                Math.max(0, (root.Window.window ? root.Window.window.width
+                                                : Theme.tooltipMaxW + 28) - 28))
         }
     }
 }

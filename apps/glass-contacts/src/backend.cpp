@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
@@ -150,7 +151,7 @@ bool saveList(const QString& name, const QVariantList& list) {
     // renamed store is 0600 from birth (a pre-existing loose
     // store tightens on this save).
     const QString path = dataFile(name);
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =

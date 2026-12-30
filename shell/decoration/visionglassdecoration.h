@@ -21,6 +21,7 @@
 
 #include <QColor>
 #include <QList>
+#include <QVariantAnimation>
 
 namespace VisionGlass
 {
@@ -38,6 +39,7 @@ public:
     void paint(QPainter *painter, const QRectF &repaintArea) override;
 
 private:
+    QVariantAnimation m_press;
     Decoration *m_decoration = nullptr;
 };
 
@@ -53,6 +55,7 @@ public:
     // Read by Button::paint (cluster hover + appearance).
     bool clusterHovered() const;
     bool darkAppearance() const { return m_dark; }
+    bool reduceMotion() const { return m_reduceMotion; }
     bool increaseContrast() const { return m_increaseContrast; }
 
 private:
@@ -68,6 +71,7 @@ private:
     Button *m_tileButton = nullptr; // Columns3, titlebar right
     bool m_dark = true;
     double m_glassAlpha = 0.2; // Clear preset; Tinted is ~0.78
+    bool m_reduceMotion = false;
     bool m_reduceTransparency = false;
     bool m_increaseContrast = false;
 };

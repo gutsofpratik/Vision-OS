@@ -1068,8 +1068,10 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 const QVariantList stageRows = enrichRows(parseArchSearch(
                     out, m_job.startsWith(QStringLiteral("aur"))
                         ? QStringLiteral("AUR") : QStringLiteral("Arch")));
-                m_results = m_mergeResults ? mergeRows(m_results, stageRows)
-                                           : stageRows;
+                if (!m_mergeResults) m_results = stageRows;
+                else if (m_job.startsWith(QStringLiteral("arch search")))
+                    m_results = mergeRows(stageRows, m_results);
+                else m_results = mergeRows(m_results, stageRows);
             }
             m_output.clear();
             if (!m_exe.isEmpty() && !m_job.startsWith(QStringLiteral("aur"))) {
@@ -1621,7 +1623,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     refreshDownloadPolicy(true, true);
     QFile snapshot(QStringLiteral("/usr/share/glass-store/store-v1.json"));
     if (snapshot.open(QIODevice::ReadOnly))
-        m_serverRows = StoreCatalog::parse(snapshot.read(StoreCatalog::maxBytes + 1));
+        m_serverRows = StoreCatalog::parse(snapshot.read(StoreCatalog::maxBytes + 1), &m_packageIndex);
     QTimer::singleShot(0, this, &StoreBackend::fetchCatalog);
     // Live pref changes: Settings writes the shared store file;
     // watch it (and its directory, in case the file is replaced)
@@ -2054,7 +2056,17 @@ void StoreBackend::search(const QString& query) {
     m_pendingCategoryCats.clear();
     m_mergeResults = false;
     m_loadingResults = true;
-    m_results.clear(); // live fetch; never show the last search
+    m_results.clear();
+    if (!q.startsWith(QStringLiteral("aur:")) && !m_packageIndex.isEmpty()) {
+        m_results = markInstalled(StoreCatalog::search(m_packageIndex, q));
+        m_mergeResults = !m_results.isEmpty();
+        if (knownOffline() && m_mergeResults) {
+            m_loadingResults = false;
+            m_status = tr("Offline · showing matches from the Arch package index.");
+            emit changed();
+            return;
+        }
+    }
     emit changed();
     if (q.startsWith(QStringLiteral("aur:"))) {
         const QString term = q.mid(4).trimmed();
@@ -2389,6 +2401,11 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
     const bool toolPresent = v.tool.isEmpty()
         || !trustedExe(v.tool).isEmpty();
     in.toolPresent = toolPresent;
+    if (v.lane == QLatin1String("Android")) {
+        in.androidInitialized =
+            QFileInfo::exists(QStringLiteral("/var/lib/waydroid/images/system.img"))
+            || QFileInfo::exists(QStringLiteral("/usr/share/waydroid-extra/images/system.img"));
+    }
     CompatRoute::applyGates(v, in);
     QVariantList blockersList, factorsList;
     for (const CompatRoute::Blocker& b : v.blockers)
@@ -2481,7 +2498,12 @@ void StoreBackend::routeFile(const QString& rawPath) {
         if (appName.isEmpty()) appName = QStringLiteral("windows-app");
         const QString prefix = QDir::homePath() + QStringLiteral("/.local/share/glass-compat/wine/")
             + appName;
-        QDir().mkpath(prefix);
+        if (!QDir().mkpath(prefix) || !QFileInfo(prefix).isWritable()
+                || QFileInfo(prefix).isSymLink()) {
+            m_status = tr("Cannot prepare the Wine prefix. Check folder permissions.");
+            emit changed();
+            return;
+        }
         run(ext == QLatin1String("msi")
                 ? QStringList{QStringLiteral("msiexec"), QStringLiteral("/i"), path}
                 : QStringList{path},
@@ -2489,10 +2511,6 @@ void StoreBackend::routeFile(const QString& rawPath) {
             trustedExe(QStringLiteral("wine")),
             {QStringLiteral("WINEPREFIX=") + prefix});
     } else if (lane == QStringLiteral("Android")) {
-        if (!QFileInfo::exists(QStringLiteral("/var/lib/waydroid/images/system.img"))) {
-            m_status = QStringLiteral("Waydroid is installed but not initialised — run 'sudo waydroid init' once (downloads the Android image), then 'waydroid session start', and retry. Nothing was installed.");
-            emit changed(); return;
-        }
         run({QStringLiteral("app"), QStringLiteral("install"), path},
             QStringLiteral("Android install of %1").arg(QFileInfo(path).fileName()),
             trustedExe(QStringLiteral("waydroid")));
@@ -3090,8 +3108,10 @@ void StoreBackend::fetchCatalog() {
         if (reply->error() != QNetworkReply::NoError ||
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
             return;
-        auto rows = StoreCatalog::parse(reply->readAll());
-        if (rows.isEmpty() || rows == m_serverRows) return;
+        QJsonArray packages;
+        auto rows = StoreCatalog::parse(reply->readAll(), &packages);
+        if (rows.isEmpty() || (rows == m_serverRows && packages == m_packageIndex)) return;
+        if (!packages.isEmpty()) m_packageIndex = std::move(packages);
         m_serverRows = std::move(rows);
         m_discoverRows.clear();
         // Never replace a search, installed list or transaction in flight.

@@ -4,12 +4,12 @@
 
 The package workflow builds a JSON snapshot from the Arch core and extra AppStream XML files and publishes it beside the package database at [store-v1.json](https://gutsofpratik.github.io/Vision-OS/x86_64/store-v1.json). This endpoint starts serving the new data after a successful Pages deployment from main. The same metadata is bundled in the Arch Store package at /usr/share/glass-store/store-v1.json.
 
-Discover and category lists combine the snapshot with local AppStream data. Store requests the server copy at startup and metadata refresh when network policy permits. A missing or invalid response leaves the existing list intact. The feed contains display metadata and Arch package identifiers. It carries no package binaries or install commands. Pacman and Flatpak remain responsible for live package operations.
+Discover and category lists combine the snapshot with local AppStream data. The optional package index includes core, extra and multilib when enabled. Search shows up to 100 cached package matches and prioritizes a live package search when connected. AUR queries remain separate and require an installed helper. Store requests the server copy at startup and metadata refresh when network policy permits. A missing or invalid response leaves the existing list intact. The feed contains display metadata and Arch package identifiers. It carries no package binaries or install commands. Pacman and Flatpak remain responsible for live package operations.
 
 For an isolated test on Arch, install archlinux-appstream-data, Python and the usual build dependencies. From the repository root run these commands.
 
 ```sh
-python3 scripts/build-store-catalog.py /tmp/vision-feed/x86_64/store-v1.json
+python3 scripts/build-store-catalog.py /tmp/vision-feed/x86_64/store-v1.json --sync /var/lib/pacman/sync
 python3 -m http.server 18747 --bind 127.0.0.1 --directory /tmp/vision-feed
 ```
 

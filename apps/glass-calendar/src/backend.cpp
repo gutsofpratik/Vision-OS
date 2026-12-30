@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -64,7 +65,7 @@ bool saveList(const QString& name, const QVariantList& list) {
     // the open temp file so the renamed store is 0600 from
     // birth (a pre-existing loose store tightens on save).
     const QString path = dataFile(name);
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =
@@ -1175,18 +1176,20 @@ namespace {
 // time in the event's tzid ("" = local). These convert between the
 // two without ever guessing an unrecognised zone name.
 enum class WallKind { Ordinary, Gap, Ambiguous };
-// Classify a wall time in a zone. Qt makes a spring-forward gap
-// time invalid, and resolves a fall-back repeat to its second
-// occurrence; the repeat is detected by finding another instant
-// with the same wall reading (offset changes are 30 min..2 h).
+// Qt can normalize a skipped wall time and choose either side of a
+// repeated hour. Round-trip the wall reading and choose the later
+// occurrence explicitly so the editor, conversion and save agree.
 WallKind classifyWall(const QDate& date, const QTime& time,
                       const QTimeZone& zone, QDateTime& instant) {
     instant = QDateTime(date, time, zone);
-    if (!instant.isValid()) return WallKind::Gap;
+    if (!instant.isValid() || instant.date() != date || instant.time() != time)
+        return WallKind::Gap;
     for (const qint64 delta : {-7200, -3600, -1800, 1800, 3600, 7200}) {
         const QDateTime other = instant.addSecs(delta).toTimeZone(zone);
-        if (other.date() == date && other.time() == time)
+        if (other.date() == date && other.time() == time) {
+            if (other > instant) instant = other;
             return WallKind::Ambiguous;
+        }
     }
     return WallKind::Ordinary;
 }
@@ -2768,7 +2771,7 @@ bool CalendarBackend::saveSyncState() {
     // server/user/email and calendar hrefs -- same owner-only
     // 0600 + symlink-drop discipline as saveList above.
     const QString path = dataFile(QStringLiteral("caldav.json"));
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =

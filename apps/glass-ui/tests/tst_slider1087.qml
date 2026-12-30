@@ -19,6 +19,13 @@ TestCase {
             from: 0; to: 1; value: 0.5; percentMode: "range"
             label: "Volume" }
     }
+    function init() {
+        win.requestActivate()
+        tryVerify(function() { return win.active })
+        adj.value = -1
+        stepped.value = 11
+        vol.value = 0.5
+    }
     function test_percent_contract() {
         compare(adj.Accessible.description, "-100%")
         adj.value = 0.5; compare(adj.Accessible.description, "50%")
@@ -45,7 +52,7 @@ TestCase {
     }
     function test_double_click_reset() {
         adj.value = 0.8
-        mouseDoubleClick(adj, 110, 14)
+        mouseDoubleClickSequence(adj, 110, 14)
         compare(adj.value, 0)
     }
 }

@@ -13,12 +13,12 @@ def sinks(path):
     s = (root / path).read_text()
     out = []
     for m in re.finditer(r'\bText\s*\{', s):
-        blk = s[m.start():m.start()+700]
+        blk = s[m.start():].split('}', 1)[0]
         tm = re.search(r'text:\s*([^\n]+)', blk)
         if tm and not tm.group(1).strip().startswith(('"', "'", 'qsTr')):
             out.append((tm.group(1).strip()[:60], 'Text.PlainText' in blk[:tm.end()+200]))
     return s, out
-for path, want in [("apps/glass-fonts/qml/Main.qml", 3),
+for path, want in [("apps/glass-fonts/qml/Main.qml", 5),
                    ("apps/glass-ui/qml/EmptyState.qml", 3),
                    ("apps/glass-ui/qml/SidebarItem.qml", 2)]:
     s, dyn = sinks(path)

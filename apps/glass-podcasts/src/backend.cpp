@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QNetworkRequest>
 #include <QStandardPaths>
 #include <QUrl>
@@ -149,7 +150,7 @@ bool openUrlTrustedHandler(const QUrl& url) {
 bool writePrivateSubscriptions(const QString& path,
                                const QByteArray& bytes) {
     QDir().mkpath(QFileInfo(path).absolutePath());
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     if (f.write(bytes) != bytes.size() || !f.flush()) {

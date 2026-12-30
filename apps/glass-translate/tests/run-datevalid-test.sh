@@ -10,7 +10,7 @@ trap 'rm -rf "$work"' EXIT
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$app/src/backend.h" -o "$work/moc_backend.cpp"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
+g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$app/../../common" \
     "$here/datevalid-test.cpp" "$app/src/backend.cpp" \
     "$app/src/languages.cpp" "$app/src/speech.cpp" \
     "$app/src/ocr.cpp" "$app/src/dictation.cpp" \

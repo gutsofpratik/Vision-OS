@@ -140,6 +140,7 @@ Rectangle {
     // stacked dialog must not snap to disabled grey.
     property bool inert: false
     activeFocusOnTab: root._live && root.keyboardFocusable
+                      && (root.label.length > 0 || root.accessibleName.length > 0)
     // One key handler for Space/Return/Enter (was three).
     onActiveFocusChanged: {
         if (root.activeFocus) Theme.noteFocusArrival()
@@ -260,7 +261,7 @@ Rectangle {
                      : root.label.length > 0 ? root.label
                                              : qsTr("Button")
     Accessible.ignored: !root._live
-    Accessible.focusable: root._live && root.label.length > 0
+    Accessible.focusable: root.activeFocusOnTab
     Accessible.description: {
         var parts = []
         if (root.primary) parts.push(qsTr("Default button"))

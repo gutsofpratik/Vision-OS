@@ -102,6 +102,9 @@ jobs:
           # first or -Syu dies on signature verification. --needed skips
           # reinstalling deps the image already carries.
           sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf || true
+          if ! grep -q '^\[multilib\]' /etc/pacman.conf; then
+            printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf
+          fi
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Su --needed --noconfirm base-devel git cmake ninja ccache qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt kglobalaccel extra-cmake-modules kconfig kcoreaddons kdecoration vulkan-headers pam zlib python archlinux-appstream-data openssl qtkeychain-qt6 libepoxy
       - name: Build packages
@@ -346,7 +349,7 @@ jobs:
           rm -f /var/cache/pacman/pkg/*.part
       - name: Publish AppStream catalogue
         shell: bash
-        run: python3 scripts/build-store-catalog.py repo/x86_64/store-v1.json
+        run: python3 scripts/build-store-catalog.py repo/x86_64/store-v1.json --sync /var/lib/pacman/sync
       - name: Add landing page
         shell: bash
         run: cp site/index.html repo/index.html

@@ -22,6 +22,7 @@ static Input in(const QString& name, const QByteArray& head = {},
     Input i;
     i.fileName = name; i.exists = true; i.head = head;
     i.hostArch = QStringLiteral("x86_64"); i.toolPresent = toolPresent;
+    i.androidInitialized = true;
     return i;
 }
 static Verdict run(const Input& i) {
@@ -150,6 +151,9 @@ int main() {
     CHECK(!run(in("app-arm64.exe", pe(0xaa64))).canRoute);
     CHECK(!run(in("app.exe", "text")).canRoute);
 
+    Input uninitialized = in("app.apk", QByteArray("PK\x03\x04", 4));
+    uninitialized.androidInitialized = false;
+    CHECK(!run(uninitialized).canRoute);
     // Android: apk, banking token (not substring), split bundle.
     CHECK(run(in("app.apk", QByteArray("PK\x03\x04", 4))).canRoute);
     CHECK(run(in("payload.apk", QByteArray("PK\x03\x04", 4))).canRoute);

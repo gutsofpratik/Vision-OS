@@ -7,10 +7,10 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 app=$(dirname -- "$here")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-moc=$(command -v moc-qt6 || echo /usr/lib/qt6/libexec/moc)
+moc=$(command -v moc-qt6 || command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" -I"$app/src" "$app/src/backend.h" -o "$work/moc_backend.cpp"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
+g++ -std=c++20 -fPIC -I"$app/../../common" -Wall -Wextra -I"$app/src" \
     "$here/storedplaces-test.cpp" "$work/moc_backend.cpp" \
     "$app/src/backend.cpp" "$app/src/placeorder.cpp" \
     "$app/src/summary.cpp" "$app/src/maptiles.cpp" \

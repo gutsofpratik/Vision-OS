@@ -18,6 +18,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -172,15 +173,15 @@ QVariantList loadList(const QString& name, bool deleted) {
     }
     return out;
 }
-void unlinkSymlink(const QString& path) {
+bool prepareVaultFile(const QString& path) {
     // batch463: QSaveFile follows symlinks on commit, so a
     // planted vault/passphrase symlink would redirect the
     // save onto its target outside AppData. Drop the link
     // first; the save then lands as a regular file here.
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    return GlassPrivateStore::prepareSave(path);
 }
 bool saveList(const QString& name, const QVariantList& list) {
-    unlinkSymlink(dataFile(name));
+    if (!prepareVaultFile(dataFile(name))) return false;
     // Atomic replace via QSaveFile, never QFile Truncate in
     // place: truncating vault.json first meant a short write
     // (full disk / size limit) destroyed the previous vault
@@ -237,7 +238,7 @@ bool PasswordsBackend::setPassphrase(const QString& pass) {
     // a short write destroyed the previous passphrase, still
     // returned true and unlocked -- and no passphrase could
     // ever unlock again (backend119).
-    unlinkSymlink(passFile());
+    if (!prepareVaultFile(passFile())) return false;
     QSaveFile f(passFile());
     if (!f.open(QIODevice::WriteOnly)) {
         m_error = QStringLiteral("Could not write the passphrase file."); emit changed(); return false;

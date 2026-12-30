@@ -21,9 +21,8 @@ static QString readAll(const QString& path) {
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     AboutBackend b;
-    check(!b.summaryText().isEmpty(), "report text is real and non-empty");
-
     const QVariantMap first = b.saveSummary().toMap();
+    check(!b.summaryText().isEmpty(), "immediate save populates real report text");
     check(first.value(QStringLiteral("ok")).toBool(),
           "first save succeeds: " + first.value(QStringLiteral("error")).toString());
     const QString p1 = first.value(QStringLiteral("path")).toString();

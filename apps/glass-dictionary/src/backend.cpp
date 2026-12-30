@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QSet>
 #include <QStandardPaths>
 #include <QUuid>
@@ -107,7 +108,7 @@ bool saveList(const QString& name, const QVariantList& list) {
     // store tightens on this save; the rename also replaces a
     // FIFO entry instead of blocking on it).
     const QString path = dataFile(name);
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     if (f.write(raw) != raw.size() || !f.flush()) {

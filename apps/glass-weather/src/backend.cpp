@@ -27,6 +27,7 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QSettings>
 #include <QNetworkRequest>
 #include <QStandardPaths>
@@ -677,7 +678,7 @@ void WeatherBackend::save() const {
     // on the open temp so the renamed store is owner-only
     // from birth.
     const QString path = storePath();
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return;
     const QByteArray bytes =

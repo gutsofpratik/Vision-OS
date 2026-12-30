@@ -11,8 +11,8 @@ qml = (root / "shell/qml/Wallpaper.qml").read_text()
 texts = len(re.findall(r"(?<![A-Za-z])Text ?\{", qml))
 plain = qml.count("textFormat: Text.PlainText")
 fails = []
-if texts != 18:
-    fails.append(f"expected 18 Text sinks, found {texts}")
+if texts != 25:
+    fails.append(f"expected 25 Text sinks, found {texts}")
 if plain != texts:
     fails.append(f"{texts - plain}/{texts} Text sinks lack PlainText")
 if "text: deskItem.fileName" not in qml:

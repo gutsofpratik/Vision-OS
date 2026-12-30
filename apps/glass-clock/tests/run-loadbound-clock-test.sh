@@ -23,7 +23,7 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
 fail=0
 for phase in normal drifted oversize corrupt fifo zero missing; do
     echo "phase $phase"
-    GLASS_CLOCK_MENUBAR_OFF=1 GLASS_CLOCK_DATA_DIR="$work/data-$phase" \
+    GLASS_CLOCK_TEST_HARNESS=1 GLASS_CLOCK_MENUBAR_OFF=1 GLASS_CLOCK_DATA_DIR="$work/data-$phase" \
         timeout 10 "$work/loadbound-clock-test" "$phase" \
         || { echo "FAIL phase $phase rc=$?"; fail=1; }
 done

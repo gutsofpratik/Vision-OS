@@ -4895,7 +4895,8 @@ check("D368 passwords vault load bounded, drift cleaned, FIFO-safe, no fail-open
       and "::lstat" in _pw463
       and "preserveAside(path)" in _pw463
       and "kMaxVaultEntries = 4096" in _pw463
-      and _pw463.count("unlinkSymlink(") == 3
+      and _pw463.count("prepareVaultFile(") == 3
+      and "GlassPrivateStore::prepareSave(path)" in _pw463
       and "f.readAll()" not in _pw463
       and "vaultload" in read(
           "apps/glass-passwords/tests/vaultload-test.cpp"))
@@ -10432,7 +10433,7 @@ check("D659 saved-search kinds mirror Kind column",
 # pile, never force.
 _wall861 = read("shell/qml/Wallpaper.qml")
 check("D660 Desktop text PlainText (batch861)",
-      _wall861.count("textFormat: Text.PlainText") == 18
+      _wall861.count("textFormat: Text.PlainText") == 25
       and "batch861" in _wall861
       and "text: deskItem.fileName" in _wall861
       and "batch861" in read("shell/tests/desktop-markup-test.py"))
@@ -12274,7 +12275,7 @@ check("D761 Weather summary rejects impossible snapshot numbers",
 _con1030 = read("apps/glass-contacts/src/backend.cpp")
 check("D762 Contacts store owner-only, symlink dropped",
       "batch1030" in _con1030
-      and "isSymLink())" in _con1030
+      and "GlassPrivateStore::prepareSave(path)" in _con1030
       and _con1030.count(
           "QFileDevice::ReadOwner") >= 2
       and "batch1030" in read(
@@ -12322,7 +12323,7 @@ check("D764 Notes tags keep combining marks whole, NFC identity",
 _cal1035 = read("apps/glass-calendar/src/backend.cpp")
 check("D765 Calendar events/caldav stores save 0600 symlink-safe",
       _cal1035.count("batch1035") >= 2
-      and _cal1035.count("QFileInfo(path).isSymLink()") >= 2
+      and _cal1035.count("GlassPrivateStore::prepareSave(path)") >= 2
       and _cal1035.count("QFileDevice::ReadOwner") >= 4
       and "batch1035" in read(
           "apps/glass-calendar/tests/storeprivate-test.cpp"))
@@ -13406,7 +13407,7 @@ check("D823 Mail mailto keeps every ?to=, hnames case-insensitive",
 _stickies1145 = read("apps/glass-stickies/src/backend.cpp")
 check("D824 Stickies store owner-only, symlink dropped, bounded load",
       "batch1145" in _stickies1145
-      and "isSymLink())" in _stickies1145
+      and "GlassPrivateStore::prepareSave(path)" in _stickies1145
       and _stickies1145.count("QFileDevice::ReadOwner") >= 2
       and "kMaxStoreBytes" in _stickies1145
       and "batch1145" in read(
@@ -13521,7 +13522,7 @@ check("D829 Reminders never persists a store the loader refuses",
 _dict1155 = read("apps/glass-dictionary/src/backend.cpp")
 check("D830 Dictionary store owner-only, symlink dropped",
       "batch1155" in _dict1155
-      and "isSymLink())" in _dict1155
+      and "GlassPrivateStore::prepareSave(path)" in _dict1155
       and _dict1155.count("QFileDevice::ReadOwner") >= 2
       and "QSaveFile" in _dict1155
       and "batch1155" in read(
@@ -13753,7 +13754,7 @@ _weather1175 = read("apps/glass-weather/src/backend.cpp")
 check("D842 Weather store owner-only, load bounded regular-only",
       "batch1175" in _weather1175
       and "readBoundedPlacesStore" in _weather1175
-      and "isSymLink()) QFile::remove" in _weather1175
+      and "GlassPrivateStore::prepareSave(path)" in _weather1175
       and _weather1175.count(
           "QFileDevice::ReadOwner") >= 2
       and "batch1175" in read(
@@ -13815,7 +13816,7 @@ check("D845 Photos stores owner-only, bounded regular-only load",
       "batch1180" in _photos1180
       and _photos1180.count("writePrivateStore(") >= 5
       and _photos1180.count("readBoundedStoreFile(") >= 5
-      and "isSymLink()) QFile::remove" in _photos1180
+      and "GlassPrivateStore::prepareSave(path)" in _photos1180
       and "O_NONBLOCK" in _photos1180
       and "QFileDevice::ReadOwner" in _photos1180
       and "batch1180" in read(
@@ -13989,7 +13990,10 @@ _text1195 = read("apps/glass-text/src/backend.cpp")
 check("D854 Text recovery/session snapshots owner-only",
       "writePrivateSnapshot" in _text1195
       and "batch1195" in _text1195
-      and "isSymLink()) QFile::remove(path)" in _text1195
+      and "if (!GlassPrivateStore::prepareSave(path)) return false" in _text1195
+      and "S_ISLNK(st.st_mode)" in read("common/glassprivatestore.h")
+      and "S_ISFIFO(st.st_mode)" in read("common/glassprivatestore.h")
+      and "return QFile::remove(path);" in read("common/glassprivatestore.h")
       and _text1195.count("writePrivateSnapshot(path, bytes)") == 2
       and "batch1195" in read(
           "apps/glass-text/tests/snapshotprivate-batch1195-test.cpp"))

@@ -19,5 +19,15 @@ int main() {
     const auto object = QJsonDocument::fromJson(valid).object()["apps"].toArray().first();
     QJsonDocument duplicate(QJsonObject{{"schema", 1}, {"apps", QJsonArray{object, object}}});
     if (!StoreCatalog::parse(duplicate.toJson()).isEmpty()) return 5;
+    auto catalog = QJsonDocument::fromJson(valid).object();
+    const QJsonArray index{QJsonArray{"ripgrep", "Text search", "extra", "15.0"}};
+    catalog["packages"] = index;
+    QJsonArray parsed;
+    if (StoreCatalog::parse(QJsonDocument(catalog).toJson(), &parsed).isEmpty()
+        || parsed != index || StoreCatalog::search(parsed, "TEXT search").size() != 1
+        || !StoreCatalog::search(parsed, "missing").isEmpty()) return 6;
+    catalog["packages"] = QJsonArray{QJsonArray{"--config", "", "unknown", "1"}};
+    if (!StoreCatalog::parse(QJsonDocument(catalog).toJson(), &parsed).isEmpty()
+        || parsed != index) return 7;
     return 0;
 }

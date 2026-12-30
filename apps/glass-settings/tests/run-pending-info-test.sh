@@ -20,7 +20,7 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
     -o "$work/moc_personalinputbackend.cpp"
 if pkg-config --exists Qt6Core Qt6Gui Qt6Qml Qt6Quick 2>/dev/null; then
     # shellcheck disable=SC2046
-    g++ -std=c++20 -fPIC -I"$app/src" \
+    g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" \
         "$here/pending-info-test.cpp" \
         "$app/src/personalinputbackend.cpp" \
         "$work/moc_personalinputbackend.cpp" \
@@ -29,7 +29,7 @@ if pkg-config --exists Qt6Core Qt6Gui Qt6Qml Qt6Quick 2>/dev/null; then
 else
     # Ubuntu Qt6 dev layout (no .pc files in some installs).
     qtinc=/usr/include/x86_64-linux-gnu/qt6
-    g++ -std=c++20 -fPIC -I"$app/src" -I"$qtinc" \
+    g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" -I"$qtinc" \
         -I"$qtinc/QtCore" -I"$qtinc/QtGui" -I"$qtinc/QtQml" \
         -I"$qtinc/QtQuick" \
         "$here/pending-info-test.cpp" \

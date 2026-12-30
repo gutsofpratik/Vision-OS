@@ -18,9 +18,9 @@ mkdir -p "$work/bin" "$work/linkbin" "$work/home" "$work/config" \
 moc=$(qmake6 -query QT_HOST_LIBEXECS)/moc
 "$moc" -I"$app/src" "$app/src/filesmodel.h" -o "$work/moc_filesmodel.cpp"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
+g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$app/../../common" \
     "$here/trusted-terminal-test.cpp" \
-    "$app/src/filesmodel.cpp" "$app/src/archivebrowse.cpp" \
+    "$app/src/filesmodel.cpp" "$app/src/contextmenu.cpp" "$app/src/appinstall.cpp" "$app/src/docview.cpp" "$app/src/pathsafety.cpp" "$app/src/archivebrowse.cpp" \
     "$app/src/openwith.cpp" "$app/src/savedsearch.cpp" \
     "$app/src/grouping.cpp" "$app/src/permissions.cpp" \
     "$app/src/tagscan.cpp" "$app/src/mimeicon.cpp" \

@@ -166,6 +166,24 @@ Button::Button(KDecoration3::DecorationButtonType type,
     : KDecoration3::DecorationButton(type, decoration)
     , m_decoration(decoration)
 {
+    if (type == KDecoration3::DecorationButtonType::Custom)
+        return;
+    m_press.setStartValue(1.0);
+    m_press.setEndValue(0.88);
+    m_press.setDuration(80);
+    m_press.setEasingCurve(QEasingCurve::OutQuad);
+    connect(&m_press, &QVariantAnimation::valueChanged, this,
+            [this] { m_decoration->update(); });
+    connect(this, &KDecoration3::DecorationButton::pressedChanged, this, [this] {
+        if (m_decoration->reduceMotion()) {
+            m_press.stop();
+            m_press.setCurrentTime(0);
+            return;
+        }
+        m_press.setDirection(isPressed() ? QAbstractAnimation::Forward
+                                         : QAbstractAnimation::Backward);
+        m_press.start();
+    });
 }
 
 void Button::paint(QPainter *painter, const QRectF &repaintArea)
@@ -232,6 +250,13 @@ void Button::paint(QPainter *painter, const QRectF &repaintArea)
         disc = disc.darker(118);
     painter->setPen(Qt::NoPen);
     painter->setBrush(disc);
+    // Paint only. Keep the hit target fixed while matching TrafficLights.qml.
+    if (live && !m_decoration->reduceMotion() && m_press.currentTime() > 0) {
+        const qreal scale = m_press.currentValue().toReal();
+        painter->translate(centre);
+        painter->scale(scale, scale);
+        painter->translate(-centre);
+    }
     painter->drawEllipse(centre, 6.0, 6.0);
 
     // Glyphs appear cluster-wide (hovering any disc shows all
@@ -304,6 +329,7 @@ void Decoration::reloadAppearance()
         m_dark = storedBool(shared.value(QStringLiteral("appearance/dark"), true), true);
     if (shared.contains(QStringLiteral("appearance/glassAlpha")))
         m_glassAlpha = storedAlpha(shared.value(QStringLiteral("appearance/glassAlpha"), 0.2), m_glassAlpha);
+    m_reduceMotion = storedBool(shared.value(QStringLiteral("a11y/reduceMotion"), false), false);
     m_reduceTransparency = storedBool(shared.value(QStringLiteral("a11y/reduceTransparency"), false), false);
     m_increaseContrast = storedBool(shared.value(QStringLiteral("a11y/a11y-display-increase-contrast"), false), false);
     if (!shared.contains(QStringLiteral("appearance/dark"))) {

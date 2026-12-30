@@ -8,8 +8,8 @@ mkdir -p "$work/home" "$work/data" "$work/config"
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$app/src/backend.h" -o "$work/moc_backend.cpp"
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -I"$app/src" "$here/contactsorder-test.cpp" \
+g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" "$here/contactsorder-test.cpp" \
     "$app/src/backend.cpp" "$work/moc_backend.cpp" \
-    $(pkg-config --cflags --libs Qt6Core Qt6Qml) -o "$work/contactsorder-test"
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) -o "$work/contactsorder-test"
 HOME="$work/home" XDG_DATA_HOME="$work/data" XDG_CONFIG_HOME="$work/config" \
     timeout 15 "$work/contactsorder-test"

@@ -215,6 +215,7 @@ GlassWindow {
                                 Text { anchors.left: parent.left; anchors.leftMargin: 10
                                        anchors.right: badge.left; anchors.rightMargin: 8
                                        anchors.verticalCenter: parent.verticalCenter
+                                       textFormat: Text.PlainText
                                        elide: Text.ElideRight; text: row.familyName
                                        font.family: row.familyName
                                        font.pixelSize: Theme.sidebarFontSize
@@ -223,6 +224,7 @@ GlassWindow {
                                 Text { id: badge; anchors.right: parent.right
                                        anchors.rightMargin: 10
                                        anchors.verticalCenter: parent.verticalCenter
+                                       textFormat: Text.PlainText
                                        text: String(row.modelData.styles)
                                        font.family: Theme.font; font.pixelSize: Theme.subhead
                                        color: row.isSelected ? Theme.accentInk : Theme.muted }

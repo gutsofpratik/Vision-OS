@@ -2423,7 +2423,8 @@ GlassWindow {
                                    ? qsTr("Approximate location · from your internet connection")
                                    : qsTr("Current location") } } }
 
-                Text { visible: win.place !== null && !!win.place.note
+                Text { textFormat: Text.PlainText
+                       visible: win.place !== null && !!win.place.note
                                 && win.place.note.length > 0
                        width: parent.width; wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter

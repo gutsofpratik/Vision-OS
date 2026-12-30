@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QMimeData>
+#include <QUrl>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QTemporaryDir>

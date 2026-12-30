@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QStringConverter>
 #include <QStringDecoder>
 #include <QStringEncoder>
@@ -1089,7 +1090,7 @@ bool readBoundedSnapshot(const QString& path, qint64 cap,
 bool writePrivateSnapshot(const QString& path,
                           const QByteArray& bytes) {
     QDir().mkpath(QFileInfo(path).absolutePath());
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     if (f.write(bytes) != bytes.size() || !f.flush()) {

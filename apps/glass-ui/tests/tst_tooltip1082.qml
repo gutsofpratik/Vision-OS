@@ -17,13 +17,21 @@ TestCase {
                         hoverEnabled: true }
             GlassTooltip { id: tip
                 text: "<b>Bold</b> tray label that is long enough to need clamping"
-                shown: area.containsMouse; above: true }
+                shown: area.containsMouse; anchorPressed: area.pressed; above: true }
         }
         Item { id: anchor2; x: 20; y: 200; width: 34; height: 28
             activeFocusOnTab: true
             GlassTooltip { id: tip2; text: "Keyboard label"
                            shown: false; above: true }
         }
+    }
+    function init() {
+        win.requestActivate()
+        tryVerify(function() { return win.active })
+        Theme.keyboardNavigation = false
+        tip.text = "<b>Bold</b> tray label that is long enough to need clamping"
+        mouseMove(win, 200, 150)
+        wait(80)
     }
     function pill(t) { return findChild(t, "glassTooltipPill") }
     function label(t) { return findChild(t, "glassTooltipLabel") }

@@ -22,7 +22,7 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
     -o "$work/moc_personalinputbackend.cpp"
 if pkg-config --exists Qt6Core Qt6Gui Qt6Qml Qt6Quick 2>/dev/null; then
     # shellcheck disable=SC2046
-    g++ -std=c++20 -fPIC -I"$app/src" \
+    g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" \
         "$here/pending-wired-test.cpp" \
         "$app/src/personalinputbackend.cpp" \
         "$work/moc_personalinputbackend.cpp" \
@@ -30,7 +30,7 @@ if pkg-config --exists Qt6Core Qt6Gui Qt6Qml Qt6Quick 2>/dev/null; then
         -o "$work/pending-wired-test"
 else
     qtinc=/usr/include/x86_64-linux-gnu/qt6
-    g++ -std=c++20 -fPIC -I"$app/src" -I"$qtinc" \
+    g++ -std=c++20 -fPIC -I"$app/src" -I"$app/../../common" -I"$qtinc" \
         -I"$qtinc/QtCore" -I"$qtinc/QtGui" -I"$qtinc/QtQml" \
         -I"$qtinc/QtQuick" \
         "$here/pending-wired-test.cpp" \
@@ -39,8 +39,6 @@ else
         -lQt6Core -lQt6Gui -lQt6Qml -lQt6Quick \
         -o "$work/pending-wired-test"
 fi
-mkdir -p "$work/bin" "$work/home/Documents" "$work/enabled" \
-    "$work/active" \
 mkdir -p "$work/bin" "$work/home/Documents" "$work/enabled" "$work/active" \
     "$work/sys" "$work/etc" "$work/dev" "$work/proc" "$work/var"
 cat > "$work/bin/systemctl" <<EOF

@@ -1332,7 +1332,7 @@ void CameraBackend::setViewerMuted(bool muted) {
     emit changed();
 }
 QString CameraBackend::fileUrl(const QString& path) const {
-    return QUrl::fromLocalFile(path).toString();
+    return QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded);
 }
 bool CameraBackend::trimAvailable() const {
     return !trustedFfmpeg().isEmpty();

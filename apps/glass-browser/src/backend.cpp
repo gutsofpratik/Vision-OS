@@ -131,7 +131,6 @@ QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 // addresses are kept now: no userinfo, no control/format chars,
 // bounded length, real host for http(s), local file only.
 constexpr int kMaxUrlChars = 8192;
-constexpr int kMaxHistory = 200;
 QString stripSpoof(const QString& s) {
     QString out;
     out.reserve(s.size());
@@ -412,7 +411,12 @@ void BrowserBackend::addBookmark(const QString& title,
     // batch617 F7: bookmark what Go would open (search text
     // bookmarks its DuckDuckGo page), never duplicate a URL --
     // re-bookmarking updates the existing title instead.
-    const QString cleaned = normalizeInput(url);
+    // Never turn pasted script or data URLs into search bookmarks.
+    const QString input = stripSpoof(url.trimmed());
+    const QString scheme = QUrl(input).scheme().toLower();
+    const QString cleaned = scheme == QStringLiteral("javascript")
+            || scheme == QStringLiteral("data") || scheme == QStringLiteral("vbscript")
+        ? QString() : normalizeInput(input);
     if (cleaned.isEmpty()) {
         m_error = QStringLiteral(
             "A bookmark needs an http, https or file address.");

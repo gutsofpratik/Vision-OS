@@ -15,10 +15,11 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/GlassUI"
 cp apps/glass-ui/qml/Theme.qml apps/glass-ui/qml/GlassButton.qml \
-   apps/glass-ui/qml/GlassTooltip.qml "$STAGE/GlassUI/"
+   apps/glass-ui/qml/GlassTooltip.qml apps/glass-ui/qml/GlassPanel.qml "$STAGE/GlassUI/"
 cat > "$STAGE/GlassUI/qmldir" <<'EOF'
 module GlassUI
 singleton Theme 1.0 Theme.qml
+GlassPanel 1.0 GlassPanel.qml
 GlassButton 1.0 GlassButton.qml
 GlassTooltip 1.0 GlassTooltip.qml
 EOF

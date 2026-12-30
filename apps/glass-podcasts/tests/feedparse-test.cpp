@@ -190,7 +190,7 @@ int main(int argc, char** argv) {
         QTcpSocket* s = server.nextPendingConnection();
         QObject::connect(s, &QTcpSocket::readyRead,
                          [s, atom, rss, ns, contentFeed, typed,
-                          typedAtom] {
+                          typedAtom, dc] {
             const QByteArray req = s->readAll();
             if (!req.contains("\r\n\r\n")) return;
             const QByteArray& body = req.contains("/typedatom")
@@ -198,10 +198,7 @@ int main(int argc, char** argv) {
                 : req.contains("/typed") ? typed
                 : req.contains("/content") ? contentFeed
                 : req.contains("/ns") ? ns
-        QObject::connect(s, &QTcpSocket::readyRead, [s, atom, rss, dc] {
-            const QByteArray req = s->readAll();
-            if (!req.contains("\r\n\r\n")) return;
-            const QByteArray& body = req.contains("/dc") ? dc
+                : req.contains("/dc") ? dc
                 : req.contains("/rss") ? rss : atom;
             s->write("HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\n"
                      "Content-Length: " + QByteArray::number(body.size())
@@ -309,6 +306,67 @@ int main(int argc, char** argv) {
               "batch868 all-empty notes carry no summary key");
     }
 
+    b.openFeed(base + QStringLiteral("/typed/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "typed rss fetch finishes");
+    check(b.episodes().size() == 8, "typed rss eight episodes");
+    if (b.episodes().size() == 8) {
+        auto audioAt = [&](int at) {
+            return b.episodes().at(at).toMap()
+                .value(QStringLiteral("audio")).toString();
+        };
+        const QString dir = base + QStringLiteral("/typed/");
+        check(audioAt(0) == dir + QStringLiteral("a1.mp3"),
+              "rss cover enclosure after audio does not replace it");
+        check(audioAt(1) == dir + QStringLiteral("a2.mp3"),
+              "rss audio enclosure after cover wins");
+        check(!b.episodes().at(2).toMap()
+                   .contains(QStringLiteral("audio")),
+              "rss cover-only episode has no audio button");
+        check(audioAt(3) == dir + QStringLiteral("a4.mp3"),
+              "rss typed audio beats earlier untyped enclosure");
+        check(audioAt(4) == dir + QStringLiteral("a5.mp3"),
+              "rss typed audio (case/params) beats later untyped");
+        check(audioAt(5) == dir + QStringLiteral("a6.mp3"),
+              "rss first of two audio enclosures wins");
+        check(audioAt(6) == dir + QStringLiteral("v7.mp4"),
+              "rss video-only enclosure still opens as episode media");
+        check(audioAt(7) == dir + QStringLiteral("a8.mp3"),
+              "rss audio beats earlier video enclosure");
+    }
+
+    b.openFeed(base + QStringLiteral("/typedatom/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000),
+          "typed atom fetch finishes");
+    check(b.episodes().size() == 1, "typed atom one episode");
+    if (b.episodes().size() == 1)
+        check(b.episodes().at(0).toMap()
+                  .value(QStringLiteral("audio")).toString()
+                  == base + QStringLiteral("/typedatom/ep.mp3"),
+              "atom audio enclosure link beats earlier cover link");
+
+    b.openFeed(base + QStringLiteral("/dc/feed.xml"));
+    check(waitUntil([&] { return !b.busy(); }, 10000), "dc fetch finishes");
+    check(b.episodes().size() == 6, "dc six episodes");
+    if (b.episodes().size() == 6) {
+        const auto dateAt = [&b](int i) {
+            return b.episodes().at(i).toMap()
+                .value(QStringLiteral("date")).toString();
+        };
+        check(dateAt(0) == QStringLiteral("2026-01-04T00:00:00Z"),
+              "batch1103 dc:date-only episode keeps its date");
+        check(dateAt(1).startsWith(QStringLiteral("Fri, 02 Jan 2026")),
+              "batch1103 pubDate wins over earlier dc:date");
+        check(dateAt(2) == QStringLiteral("2026-01-04T00:00:00Z"),
+              "batch1103 dc:date wins over updated");
+        check(dateAt(3) == QStringLiteral("2026-01-06T00:00:00Z"),
+              "batch1103 dcterms:date-only episode keeps its date");
+        check(dateAt(4) == QStringLiteral("2026-01-07T00:00:00Z"),
+              "batch1103 empty dc:date does not block a real one");
+        check(dateAt(5).isEmpty(),
+              "batch1103 foreign/plain date is not a stated date");
+    }
+
     // Security batch821: feed fields are server-controlled. Titles
     // were stored/displayed verbatim (bidi spoof, unbounded: a
     // >1 MiB channel title saved to subscriptions.json makes the
@@ -374,67 +432,6 @@ int main(int argc, char** argv) {
         PodcastsBackend reopened;
         check(reopened.subscriptions().size() == 1,
               "subscriptions survive reopen after hostile title");
-    }
-
-    b.openFeed(base + QStringLiteral("/typed/feed.xml"));
-    check(waitUntil([&] { return !b.busy(); }, 10000),
-          "typed rss fetch finishes");
-    check(b.episodes().size() == 8, "typed rss eight episodes");
-    if (b.episodes().size() == 8) {
-        auto audioAt = [&](int at) {
-            return b.episodes().at(at).toMap()
-                .value(QStringLiteral("audio")).toString();
-        };
-        const QString dir = base + QStringLiteral("/typed/");
-        check(audioAt(0) == dir + QStringLiteral("a1.mp3"),
-              "rss cover enclosure after audio does not replace it");
-        check(audioAt(1) == dir + QStringLiteral("a2.mp3"),
-              "rss audio enclosure after cover wins");
-        check(!b.episodes().at(2).toMap()
-                   .contains(QStringLiteral("audio")),
-              "rss cover-only episode has no audio button");
-        check(audioAt(3) == dir + QStringLiteral("a4.mp3"),
-              "rss typed audio beats earlier untyped enclosure");
-        check(audioAt(4) == dir + QStringLiteral("a5.mp3"),
-              "rss typed audio (case/params) beats later untyped");
-        check(audioAt(5) == dir + QStringLiteral("a6.mp3"),
-              "rss first of two audio enclosures wins");
-        check(audioAt(6) == dir + QStringLiteral("v7.mp4"),
-              "rss video-only enclosure still opens as episode media");
-        check(audioAt(7) == dir + QStringLiteral("a8.mp3"),
-              "rss audio beats earlier video enclosure");
-    }
-
-    b.openFeed(base + QStringLiteral("/typedatom/feed.xml"));
-    check(waitUntil([&] { return !b.busy(); }, 10000),
-          "typed atom fetch finishes");
-    check(b.episodes().size() == 1, "typed atom one episode");
-    if (b.episodes().size() == 1)
-        check(b.episodes().at(0).toMap()
-                  .value(QStringLiteral("audio")).toString()
-                  == base + QStringLiteral("/typedatom/ep.mp3"),
-              "atom audio enclosure link beats earlier cover link");
-
-    b.openFeed(base + QStringLiteral("/dc/feed.xml"));
-    check(waitUntil([&] { return !b.busy(); }, 10000), "dc fetch finishes");
-    check(b.episodes().size() == 6, "dc six episodes");
-    if (b.episodes().size() == 6) {
-        const auto dateAt = [&b](int i) {
-            return b.episodes().at(i).toMap()
-                .value(QStringLiteral("date")).toString();
-        };
-        check(dateAt(0) == QStringLiteral("2026-01-04T00:00:00Z"),
-              "batch1103 dc:date-only episode keeps its date");
-        check(dateAt(1).startsWith(QStringLiteral("Fri, 02 Jan 2026")),
-              "batch1103 pubDate wins over earlier dc:date");
-        check(dateAt(2) == QStringLiteral("2026-01-04T00:00:00Z"),
-              "batch1103 dc:date wins over updated");
-        check(dateAt(3) == QStringLiteral("2026-01-06T00:00:00Z"),
-              "batch1103 dcterms:date-only episode keeps its date");
-        check(dateAt(4) == QStringLiteral("2026-01-07T00:00:00Z"),
-              "batch1103 empty dc:date does not block a real one");
-        check(dateAt(5).isEmpty(),
-              "batch1103 foreign/plain date is not a stated date");
     }
 
     std::printf("%d failure(s)\n", failures);

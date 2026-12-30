@@ -51,6 +51,7 @@ struct Input {
     QByteArray head;       // first >=1024 bytes (PE header lives there)
     QByteArray trailer;    // last 512 bytes (DMG koly block), may be empty
     QString hostArch;      // x86_64 | aarch64 | ...
+    bool androidInitialized = false;
     bool toolPresent = false; // lane tool found by caller (per format)
 };
 struct Verdict {
@@ -571,6 +572,9 @@ inline void applyGates(Verdict& v, const Input& in) {
         v.gateReasons << QStringLiteral("Compatibility score %1/100 is below the 40 routing floor.").arg(v.score);
     if (!v.tool.isEmpty() && !in.toolPresent)
         v.gateReasons << QStringLiteral("Lane tool '%1' is not installed in this build — verdict only, nothing faked.").arg(v.tool);
+    if (v.lane == QLatin1String("Android") && v.routable
+            && in.toolPresent && !in.androidInitialized)
+        v.gateReasons << QStringLiteral("Waydroid needs an Android system image. Run sudo waydroid init on a Binder-capable host, then waydroid session start.");
     v.canRoute = v.gateReasons.isEmpty();
 }
 

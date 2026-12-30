@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -47,7 +48,7 @@ bool saveList(const QString& name, const QVariantList& list) {
     // owner-only from birth (a pre-existing loose store
     // tightens on this save).
     const QString path = dataFile(name);
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     const QByteArray bytes =

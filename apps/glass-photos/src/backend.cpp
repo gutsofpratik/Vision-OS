@@ -41,6 +41,7 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <QSet>
 #include <QUuid>
 #include <algorithm>
@@ -241,7 +242,7 @@ static bool readBoundedStoreFile(const QString& path,
 static bool writePrivateStore(const QString& path,
                               const QByteArray& bytes) {
     QDir().mkpath(QFileInfo(path).absolutePath());
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     if (f.write(bytes) != bytes.size() || !f.flush()) {

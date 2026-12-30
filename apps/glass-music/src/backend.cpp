@@ -37,6 +37,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QSaveFile>
+#include "../../../common/glassprivatestore.h"
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -162,7 +163,7 @@ bool saveList(const QString& name, const QVariantList& list) {
     // owner-only from birth. Atomic: a crash mid-write must
     // not truncate favourites/playlists.
     const QString path = dataFile(name);
-    if (QFileInfo(path).isSymLink()) QFile::remove(path);
+    if (!GlassPrivateStore::prepareSave(path)) return false;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     QByteArray bytes = QJsonDocument(QJsonArray::fromVariantList(list)).toJson();

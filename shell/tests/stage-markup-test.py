@@ -11,7 +11,7 @@ fails = []
 sinks = re.findall(r"\bText\s*\{", qml)
 plain = qml.count("textFormat: Text.PlainText")
 print(f"Text sinks={len(sinks)} PlainText={plain}")
-if len(sinks) != 8: fails.append(f"expected 8 Text sinks, got {len(sinks)}")
+if len(sinks) != 10: fails.append(f"expected 10 Text sinks, got {len(sinks)}")
 if plain != len(sinks): fails.append(f"{len(sinks)-plain} Text sinks lack PlainText")
 if "Text.RichText" in qml: fails.append("RichText present")
 if "batch900" not in qml: fails.append("batch900 marker missing")

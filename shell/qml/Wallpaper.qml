@@ -1167,7 +1167,7 @@ Window {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     color: Theme.accent
-                    Text { id: stackCountText
+                    Text { textFormat: Text.PlainText; id: stackCountText
                         anchors.centerIn: parent
                         text: win.deskStackCount(
                                   deskItem.stackKind)
@@ -1186,7 +1186,7 @@ Window {
                         (parent.width - width) / 2,
                         win.width - width))
                     y: -22; color: Qt.rgba(0, 0, 0, 0.72)
-                    Text { id: fullNameText
+                    Text { textFormat: Text.PlainText; id: fullNameText
                         anchors.centerIn: parent
                         width: parent.width - 12
                         elide: Text.ElideMiddle
@@ -1789,7 +1789,7 @@ Window {
         // F7/F9: label elides inside the panel, mirrors in
         // RTL; value readout opposite (also the
         // differentiateWithoutColour text cue, F6).
-        Text { id: valueText; text: deskSlider.clampedValue
+        Text { textFormat: Text.PlainText; id: valueText; text: deskSlider.clampedValue
                anchors.right: deskSlider.rtl ? undefined : parent.right
                anchors.left: deskSlider.rtl ? parent.left : undefined
                color: win.deskMenuMuted
@@ -2211,7 +2211,7 @@ Window {
                         color: popupHover.hovered
                             ? Theme.accent : "transparent" }
                     HoverHandler { id: popupHover }
-                    Text { anchors.left: parent.left
+                    Text { textFormat: Text.PlainText; anchors.left: parent.left
                         anchors.leftMargin: 28
                         anchors.verticalCenter: parent.verticalCenter
                         text: popupRow.modelData
@@ -2250,7 +2250,7 @@ Window {
         color: Qt.rgba(0, 0, 0, 0.72)
         Accessible.role: Accessible.AlertMessage
         Accessible.name: win.deskStatus
-        Text { id: statusText; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: statusText; anchors.centerIn: parent
             width: parent.width - 16; elide: Text.ElideMiddle
             horizontalAlignment: Text.AlignHCenter
             text: win.deskStatus; color: "white"
@@ -2265,7 +2265,7 @@ Window {
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Show all desktop items in Files")
         Accessible.onPressAction: Apps.openPath(win.desktopDir)
-        Text { id: overflowText; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: overflowText; anchors.centerIn: parent
             text: "+" + win.deskOverflowCount + qsTr(" more")
             color: "white"; font.family: Theme.font
             font.pixelSize: 12; font.weight: Font.DemiBold }
@@ -2283,7 +2283,7 @@ Window {
         Accessible.name: qsTr("Picture unavailable. Open Wallpaper settings")
         Accessible.onPressAction:
             Apps.launchExec("glass-settings --pane=Wallpaper")
-        Text { id: artErrorText; anchors.centerIn: parent
+        Text { textFormat: Text.PlainText; id: artErrorText; anchors.centerIn: parent
             text: qsTr("Picture unavailable — showing fallback")
             color: "white"; font.family: Theme.font
             font.pixelSize: 12 }

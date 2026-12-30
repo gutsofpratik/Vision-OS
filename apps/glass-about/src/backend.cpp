@@ -131,7 +131,7 @@ AboutBackend::AboutBackend(QObject* parent) : QObject(parent) {
     // counts, USB/net walks) after first paint, not in ctor
     // binding evaluation (perf Dec 23). refresh() emits
     // changed(), so rows populate when it lands.
-    QTimer::singleShot(0, this, &AboutBackend::refresh);
+    QTimer::singleShot(0, this, [this] { if (m_summary.isEmpty()) refresh(); });
 }
 
 void AboutBackend::refresh() {
@@ -539,6 +539,7 @@ void AboutBackend::refresh() {
 }
 
 bool AboutBackend::copyText(const QString& text) {
+    if (m_summary.isEmpty()) refresh();
     QClipboard* clip = QGuiApplication::clipboard();
     if (!clip || text.isEmpty()) return false;
     clip->setText(text);
@@ -546,6 +547,7 @@ bool AboutBackend::copyText(const QString& text) {
 }
 
 bool AboutBackend::copySummary() {
+    if (m_summary.isEmpty()) refresh();
     QClipboard* clip = QGuiApplication::clipboard();
     if (!clip) return false;
     clip->setText(m_summary);
@@ -553,6 +555,7 @@ bool AboutBackend::copySummary() {
 }
 
 QVariant AboutBackend::saveSummary() {
+    if (m_summary.isEmpty()) refresh();
     QString dir = QStandardPaths::writableLocation(
         QStandardPaths::DocumentsLocation);
     if (dir.isEmpty()) dir = QDir::homePath() + QStringLiteral("/Documents");
