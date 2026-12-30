@@ -57,8 +57,9 @@ lacks(M, '"~/Documents/untitled-" + (win.docs.length + 1)',
       "length+1 numbering collides after close")
 has(M, "function newDocument()", "+ reuses an empty Untitled")
 has(M, "onClicked: win.newDocument()", "+ uses newDocument")
-has(M, 'sequence: "Ctrl+T"; onActivated: win.newDocument()',
-    "Ctrl+T uses newDocument")
+checks += 1
+if not re.search(r'sequence: "Ctrl\+T"\s+onActivated: win\.newDocument\(\)', main):
+    fails.append("Ctrl+T uses newDocument")
 for where in ["label: win.displayName(docItem.modelData.path)",
               "text: win.displayName(pill.modelData.path)"]:
     has(M, where, "sidebar/tabs show human name")

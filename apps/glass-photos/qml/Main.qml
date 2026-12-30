@@ -935,6 +935,11 @@ GlassWindow {
         property bool active: false
         property string trailing: ""
         signal clicked()
+        // Album rows open their context menu on right-click;
+        // without this declaration the whole window failed to
+        // load ("Cannot assign to non-existent property
+        // onContextRequested", offscreen smoke Dec 30).
+        signal contextRequested(real x, real y)
         objectName: "localFocus"
         width: parent ? parent.width : 196; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
         border.color: sideRow.activeFocus ? Theme.focusRing : "transparent"

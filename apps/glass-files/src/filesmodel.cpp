@@ -940,49 +940,6 @@ static bool isWallpaperSuffix(const QString& suffix) {
     return exts.contains(suffix.toLower());
 }
 
-// Protected root/system paths for menu construction (Dec 26):
-// Move to Trash / Rename / Cut are removed for these, never
-// faded. MERGE NOTE: the install-safety lane's
-// src/pathsafety.* is the full version (backend refusal,
-// symlink/volume rules); when it lands, replace this helper
-// with PathSafety::isProtectedPath and delete it -- the
-// Context fields it feeds already match that lane exactly.
-static bool isProtectedMenuPath(const QString& path) {
-    const QString clean = QDir::cleanPath(path);
-    if (clean == QStringLiteral("/")) return true;
-    // Every top-level folder (/usr, /etc, /home, ...).
-    if (clean.count(QLatin1Char('/')) == 1) return true;
-    static const QStringList systemRoots = {
-        QStringLiteral("/usr"), QStringLiteral("/etc"),
-        QStringLiteral("/var"), QStringLiteral("/boot"),
-        QStringLiteral("/dev"), QStringLiteral("/proc"),
-        QStringLiteral("/sys"), QStringLiteral("/run"),
-        QStringLiteral("/opt"), QStringLiteral("/srv"),
-        QStringLiteral("/root")};
-    for (const QString& r : systemRoots)
-        if (clean == r || clean.startsWith(r + QLatin1Char('/')))
-            return true;
-    const QString home = QDir::cleanPath(QDir::homePath());
-    if (clean == home) return true;
-    using SP = QStandardPaths;
-    const QStringList userRoots = {
-        SP::writableLocation(SP::DesktopLocation),
-        SP::writableLocation(SP::DocumentsLocation),
-        SP::writableLocation(SP::DownloadLocation),
-        SP::writableLocation(SP::PicturesLocation),
-        SP::writableLocation(SP::MusicLocation),
-        SP::writableLocation(SP::MoviesLocation),
-        home + QStringLiteral("/Applications"),
-        home + QStringLiteral("/.local"),
-        home + QStringLiteral("/.local/share"),
-        home + QStringLiteral("/.local/share/applications"),
-        home + QStringLiteral("/.config"),
-        home + QStringLiteral("/.cache")};
-    for (const QString& r : userRoots)
-        if (!r.isEmpty() && clean == QDir::cleanPath(r))
-            return true;
-    return false;
-}
 QStringList FilesModel::contextMenuIds(
         const QStringList& paths) const {
     FileContextMenu::Context ctx;
@@ -992,11 +949,10 @@ QStringList FilesModel::contextMenuIds(
     ctx.inArchive = inArchive()
         || isArchiveEntryPath(paths.first());
     if (paths.size() > 1) {
-        for (const QString& p : paths)
-            if (isProtectedMenuPath(p)) {
-                ctx.anyProtected = true;
-                break;
-            }
+        // One protected check everywhere (PathSafety): the menu
+        // must remove exactly the verbs the backend refuses --
+        // a weaker menu-only copy showed Trash/Rename/Cut for
+        // e.g. /bin/sh and ~/.local/bin, which then failed.
         ctx.anyProtected =
             !PathSafety::protectedAmong(paths).isEmpty();
         if (ctx.inArchive) {
@@ -1077,7 +1033,6 @@ QStringList FilesModel::contextMenuIds(
     ctx.wallpaperEligible = ctx.regularFile
         && isWallpaperSuffix(fi.suffix());
     ctx.executable = ctx.regularFile && fi.isExecutable();
-    ctx.protectedPath = isProtectedMenuPath(path);
     return FileContextMenu::itemIds(ctx);
 }
 FileContextMenu::BackgroundContext

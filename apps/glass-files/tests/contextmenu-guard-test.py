@@ -77,9 +77,9 @@ check("no static fileMenu model left",
           "fileMenu.openAt(x, y)\n    }", ""))
 # Leaf dispatch.
 check("openwithapp dispatch",
-      "openWithPaths(selectedPaths()" in main_qml)
+      "openWithPaths(paths," in main_qml)
 check("wallpaper dispatch",
-      "setAsWallpaper(selectedPaths()[0]" in main_qml)
+      "setAsWallpaper(paths[0]," in main_qml)
 # Backend: Set as Wallpaper delegates to the ONE shared apply
 # contract (common/glasswallpaper.h applyCustomWallpaper, same
 # path Settings' picker takes): validated copy into
@@ -117,8 +117,56 @@ check("createFile declared", "createFile" in model_h)
 check("folder terminal dispatch",
       "openTerminalAt(selectedPaths()[0])" in main_qml)
 check("protected menu gate wired",
-      "isProtectedMenuPath" in model_cpp
+      "ctx.protectedPath = PathSafety::isProtected(path);"
+      in model_cpp
       and "anyProtected" in model_cpp)
+# Dec 30: one protected check. A weaker menu-only copy used to
+# overwrite PathSafety, so Trash/Rename/Cut showed for system
+# paths the backend then refused (/bin/sh, ~/.local/bin).
+check("no weaker menu-only protected copy",
+      "isProtectedMenuPath" not in model_cpp)
+check("protectedPath assigned once (never overwritten)",
+      model_cpp.count("ctx.protectedPath =") == 1)
+check("anyProtected from PathSafety",
+      "PathSafety::protectedAmong(paths)" in model_cpp)
+# Dec 30: sidebar right-click menus carry no Open in New Tab
+# either (the Main.qml check above missed Sidebar.qml);
+# middle-click new-tab stays.
+sidebar_qml = (app / "qml" / "Sidebar.qml").read_text()
+check("Open in New Tab gone from sidebar menus",
+      'qsTr("Open in New Tab")' not in sidebar_qml)
+check("sidebar middle-click new tab kept",
+      "MiddleButton" in sidebar_qml
+      and "root.openInNewTab(" in sidebar_qml)
+# Slim right-click: removed items live only in the More menu.
+file_bg = section(builders, "function buildFileMenuModel()",
+                  "function buildMoreMenuModel()")
+for label in ("Select All", "Show Hidden Files",
+              "Search Subfolders", "Show Second Pane",
+              "Go to Folder", "Save Search", "Find Tags",
+              "Open in New Tab"):
+    check(f"{label} not in file/background right-click",
+          f'qsTr("{label}' not in file_bg)
+more = section(builders, "function buildMoreMenuModel()",
+               "function openFileMenu")
+for label in ("Select All", "Show Hidden Files",
+              "Search Subfolders", "Go to Folder"):
+    check(f"{label} kept in More menu",
+          f'qsTr("{label}' in more)
+for label in ("New Folder", "+ New", "Sort By",
+              "Open Terminal Here", "Copy", "Paste"):
+    check(f"{label} kept in right-click",
+          f'qsTr("{label}' in file_bg)
+# F2 rename must not open on a protected system folder.
+check("F2 rename gated on protected selection",
+      "!win.selectionProtected" in main_qml
+      and "renameSheet.open()" in main_qml)
+# Drag-to-Applications install sheet wiring stays.
+check("install sheet drag target",
+      "applicationsTile" in main_qml
+      and "installSheet.doInstall()" in main_qml)
+check("install sheet opened on app open",
+      "onAppInstallRequested" in main_qml)
 
 if failures:
     print("FAILURES:")

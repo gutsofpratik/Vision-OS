@@ -3238,7 +3238,12 @@ GlassContextMenu { id: tabMenu
     Shortcut { sequence: "Ctrl+Shift+C"; enabled: win.fileKeysLive
                onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPathText(win.selectedPaths()) }
     Shortcut { sequence: "F2"; enabled: win.bareKeysLive
-               onActivated: if (win.hasSelection) renameSheet.open() }
+               // Protected system folder: Rename is removed from
+               // the menu and refused by the backend; F2 must not
+               // open a sheet that can only fail.
+               onActivated: if (win.hasSelection
+                                && !win.selectionProtected)
+                                renameSheet.open() }
     // batch962 F5 selection keyboard: extend, paging, context key.
     Shortcut { sequence: "Down"; enabled: win.bareKeysLive
                onActivated: win.activePaneItem.moveSelection(1, false) }

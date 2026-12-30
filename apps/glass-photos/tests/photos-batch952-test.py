@@ -36,6 +36,11 @@ checks = [
  ("F10 locale label", "toLocaleDateString" in q),
  ("F10 size units", "function formatSizeKb(" in q),
  ("F10 natural sort", "numeric: true" in q),
+ # Dec 30: SideRow must declare the signal album rows handle,
+ # or the whole window fails to load (onContextRequested).
+ ("SideRow contextRequested signal",
+  q.count("signal contextRequested(real x, real y)") >= 2
+  and "onContextRequested:" in q),
 ]
 fails=[n for n,ok in checks if not ok]
 for n,ok in checks: print(("PASS " if ok else "FAIL ")+n)

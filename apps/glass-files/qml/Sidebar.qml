@@ -22,8 +22,9 @@ GlassSidebar {
     property alias flick: sideFlick
     signal editSavedSearch(string name)
     signal deleteSavedSearch(string name)
-    // Middle-click / "Open in New Tab" (existing New Tab action
-    // in Main; kind: path|tag|saved). No other new options.
+    // Middle-click opens in a new tab (existing New Tab action
+    // in Main; kind: path|tag|saved). Right-click menus carry
+    // no "Open in New Tab" row (Dec 30 spec).
     signal openInNewTab(string kind, string value)
     LayoutMirroring.enabled:
         Qt.application.layoutDirection === Qt.RightToLeft
@@ -125,7 +126,6 @@ GlassSidebar {
     function _openRowMenu(item, x, y, openAction, kind, value,
                           ejectAction) {
         rowMenu.openAction = openAction
-        rowMenu.newTabKind = kind; rowMenu.newTabValue = value
         rowMenu.ejectAction = ejectAction || null
         const pt = item.mapToItem(null, x, y)
         rowMenu.openAt(pt.x, pt.y)
@@ -997,13 +997,9 @@ GlassSidebar {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 6 }
     GlassContextMenu { id: rowMenu
         property var openAction: null
-        property string newTabKind: ""
-        property string newTabValue: ""
         property var ejectAction: null
         model: {
             const m = [{ label: qsTr("Open"), id: "open" }]
-            if (rowMenu.newTabKind.length > 0)
-                m.push({ label: qsTr("Open in New Tab"), id: "newtab" })
             if (rowMenu.ejectAction) {
                 m.push({ separator: true })
                 m.push({ label: qsTr("Eject"), id: "eject" }) }
@@ -1011,9 +1007,6 @@ GlassSidebar {
         onTriggered: (index, id) => {
             if (id === "open" && rowMenu.openAction)
                 rowMenu.openAction()
-            else if (id === "newtab")
-                root.openInNewTab(rowMenu.newTabKind,
-                                  rowMenu.newTabValue)
             else if (id === "eject" && rowMenu.ejectAction)
                 rowMenu.ejectAction() } }
     GlassContextMenu { id: savedMenu
@@ -1021,7 +1014,6 @@ GlassSidebar {
         property int pendingIndex: -1
         model: [
             { label: qsTr("Open"), id: "open" },
-            { label: qsTr("Open in New Tab"), id: "newtab" },
             { separator: true },
             { label: qsTr("Edit Saved Search…"), id: "edit" },
             { separator: true },
@@ -1037,8 +1029,6 @@ GlassSidebar {
                        !== savedMenu.pendingName) return
             if (id === "open")
                 root.model.showSavedSearch(savedMenu.pendingName)
-            else if (id === "newtab")
-                root.openInNewTab("saved", savedMenu.pendingName)
             else if (id === "edit")
                 root.editSavedSearch(savedMenu.pendingName)
             else if (id === "delete")
