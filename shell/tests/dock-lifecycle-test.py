@@ -56,13 +56,16 @@ check("Show All Windows" in dock and "previewPanel" in dock,
 check("forwardToResident" in resident and "QEvent::Close" in resident,
       "resident close-to-background + forward reopen")
 for app in ("glass-installer", "glass-screenshot",
-            "glass-camera", "glass-recorder"):
+            "glass-camera", "glass-recorder", "glass-mirror"):
     check(app in resident, f"resident opt-out {app}")
 mains = list((ROOT / "apps").glob("*/src/main.cpp"))
 wired = [m for m in mains if "GlassResident::install" in m.read_text()]
 check(len(wired) == len(mains) and len(mains) >= 30,
       f"resident wired into all app mains ({len(wired)}/{len(mains)})")
-check("NEVER prompt for a read-only check" in settings,
+check_body = settings.split("void SettingsBackend::checkSystemUpdates()", 1)[1].split(
+    "void SettingsBackend::applySystemUpdates()", 1)[0]
+check('QStringLiteral("-Qu")' in check_body
+      and 'QStringLiteral("pkexec")' not in check_body,
       "update check never pkexecs")
 check("pkexec\", {pac, QStringLiteral(\"-Qu\")" not in settings
       and 'pkexec"),\n                {pac' not in settings,

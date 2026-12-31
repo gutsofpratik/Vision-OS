@@ -894,7 +894,6 @@ GlassWindow {
             if (!art.button) return 1
             var o = art.opacity
             for (var p = art.parent; p; p = p.parent) {
-                if (p.visible === false) return 0
                 if (p.opacity !== undefined) o *= p.opacity
             }
             return o
@@ -4040,23 +4039,22 @@ GlassWindow {
                    if (win.nowPlaying) win.closeNowPlaying()
                    else if (win.mini) win.toggleMini()
                    else { searchCapsule.text = ""; win.query = "" } } }
+    // Avoid querying sheet visibility while the home page builds its delegates.
+    readonly property bool trackKeysAvailable:
+        ["songs","search","recent","favourites","playlist"].indexOf(win.view) >= 0
+        && !searchCapsule.focused && !newPlaylistSheet.visible && !renameSheet.visible
+        && !tagSheet.visible && !batchSheet.visible && !deletePlaylistDialog.visible
     Shortcut { sequence: "Up"
                // batch953 F3: bare focus + track-table view only,
                // never hijack queue/lyrics/sidebar/seek arrows.
                enabled: win.focusIsBare() && !win.nowPlaying && !win.mini
-                        && !searchCapsule.focused && !newPlaylistSheet.visible
-                        && !renameSheet.visible && !tagSheet.visible && !batchSheet.visible
-                        && !deletePlaylistDialog.visible
-                        && ["songs","search","recent","favourites","playlist"].indexOf(win.view) >= 0
+                        && win.trackKeysAvailable
                onActivated: win.moveSelection(-1) }
     Shortcut { sequence: "Down"
                // batch953 F3: bare focus + track-table view only,
                // never hijack queue/lyrics/sidebar/seek arrows.
                enabled: win.focusIsBare() && !win.nowPlaying && !win.mini
-                        && !searchCapsule.focused && !newPlaylistSheet.visible
-                        && !renameSheet.visible && !tagSheet.visible && !batchSheet.visible
-                        && !deletePlaylistDialog.visible
-                        && ["songs","search","recent","favourites","playlist"].indexOf(win.view) >= 0
+                        && win.trackKeysAvailable
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
                enabled: (win.selected.length > 0 || win.nowPath.length > 0)

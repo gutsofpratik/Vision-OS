@@ -41,7 +41,7 @@ int main(int argc, char* argv[]) {
     const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
 
     writeKwinrc(cfg, true);
-    PersonalInputBackend b;
+    PersonalInputBackend b(nullptr);
     check(b.minimiseEffect() == QStringLiteral("Genie"),
           "ctor: magic lamp reads Genie");
 

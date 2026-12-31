@@ -51,7 +51,7 @@ int main(int argc, char* argv[]) {
              QDir(markers).entryList(QDir::Files))
             QFile::remove(markers + "/" + f);
     };
-    PersonalInputBackend b;
+    PersonalInputBackend b(nullptr);
     SettingsBackend s;
 
     // Phase 1: no opt-in, non-temp shadow first on PATH.

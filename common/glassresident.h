@@ -12,7 +12,7 @@
 //
 // Opt-outs (one-shot / capture apps quit on close):
 // glass-installer, glass-screenshot, glass-camera,
-// glass-recorder, GLASS_RESIDENT=0, and the screenshot QA
+// glass-recorder, glass-mirror, GLASS_RESIDENT=0, and the screenshot QA
 // hook (GLASS_SCREENSHOT) so offscreen shots still exit.
 #include <QCoreApplication>
 #include <QEvent>
@@ -43,6 +43,7 @@ inline bool enabled() {
         QStringLiteral("glass-installer"),
         QStringLiteral("glass-screenshot"),
         QStringLiteral("glass-camera"),
+        QStringLiteral("glass-mirror"), // close ends capture
         QStringLiteral("glass-recorder")};
     return !optOut.contains(QCoreApplication::applicationName());
 }

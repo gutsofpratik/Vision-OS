@@ -32,7 +32,7 @@ for fn, markers in [
 ]:
     start = backend.find(fn)
     check(start >= 0, fn + " exists")
-    body = backend[start:start + 1600] if start >= 0 else ""
+    body = backend[start:].split("\n}", 1)[0] if start >= 0 else ""
     gate = body.find("contactsMasterOn")
     for marker in markers:
         act = body.find(marker)
@@ -43,7 +43,7 @@ for fn, markers in [
 for fn in ["QString ContactsBackend::saveContact",
            "void ContactsBackend::removeContact"]:
     start = backend.find(fn)
-    body = backend[start:start + 1600] if start >= 0 else ""
+    body = backend[start:].split("\n}", 1)[0] if start >= 0 else ""
     check(0 <= body.find("ensureLoaded") < body.find("persist()"),
           fn + " ensureLoaded before persist")
 

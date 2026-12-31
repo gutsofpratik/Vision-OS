@@ -547,7 +547,7 @@ int main(int argc, char* argv[]) {
     // (/usr/local first): a shadow/failure silently dropped
     // the Downtime level. Same stateful stub markers.
     {
-        PersonalInputBackend personal;
+        PersonalInputBackend personal(nullptr);
         QCoreApplication::processEvents();
         marker(QStringLiteral("unit-start-dies"), true);
         personal.setBackupAuto(QStringLiteral("Daily"));
@@ -1470,7 +1470,7 @@ int main(int argc, char* argv[]) {
     // while nothing was ever checked; a notify failure still
     // advanced the seen state, losing the deletion forever.
     {
-        PersonalInputBackend personal;
+        PersonalInputBackend personal(nullptr);
         marker(QStringLiteral("snapper-fail"), true);
         personal.setBackupNotifyOldDeleted(true);
         check(personal.error().contains(
@@ -1505,7 +1505,7 @@ int main(int argc, char* argv[]) {
     // nothing checked at turn-on -- the monthly timer could
     // first run after the anniversary and miss it entirely.
     {
-        PersonalInputBackend personal;
+        PersonalInputBackend personal(nullptr);
         QString docs = QStandardPaths::writableLocation(
             QStandardPaths::DocumentsLocation);
         if (docs.isEmpty())
@@ -1577,7 +1577,7 @@ int main(int argc, char* argv[]) {
     // every report filename around now with a directory so
     // the write itself fails.
     {
-        PersonalInputBackend personal;
+        PersonalInputBackend personal(nullptr);
         QString docs = QStandardPaths::writableLocation(
             QStandardPaths::DocumentsLocation);
         if (docs.isEmpty())

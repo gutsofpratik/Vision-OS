@@ -858,12 +858,8 @@ GlassWindow {
         // is visible:false and the locked column hides on unlock,
         // so own visible/enabled alone never gates anything.
         function _chainLive(item) {
-            var it = item
-            while (it) {
-                if (!it.visible || !it.enabled) return false
-                it = it.parent
-            }
-            return true
+            // QQuickItem already inherits these flags from its ancestors.
+            return !!item && item.visible && item.enabled
         }
         function _register(list, item) {
             var a = list.slice(); a.push(item); return a

@@ -1039,6 +1039,7 @@ Window {
             radius: 6; color: win.ccGlass
             border.color: win.ccBorder; border.width: 1
             Text { id: circTipText; anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: circ.name; color: win.ccInk
                 font.family: Theme.font
                 font.pixelSize: Theme.subhead } }

@@ -87,7 +87,7 @@ int main(int argc, char* argv[]) {
               "/dev/sda2 /var/log btrfs rw,subvol=/@log 0 0\n"
               "tmpfs /run tmpfs rw 0 0\n");
 
-    PersonalInputBackend b;
+    PersonalInputBackend b(nullptr);
 
     // Fresh state + exclude-folders detection.
     check(!b.liveCaptions() && !b.headPointer()

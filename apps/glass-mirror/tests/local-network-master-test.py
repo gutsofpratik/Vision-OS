@@ -44,9 +44,10 @@ check("fetchBattery gated before D-Bus call",
 b = body("void MirrorBackend::finishRefresh")
 check("finishRefresh drops results if master flipped off",
       "localNetworkMasterOn()" in b)
-for fn in ["unpair(const QString& id)", "startMirror(const QString& id)"]:
-    b = body("void MirrorBackend::" + fn)
-    check(f"{fn.split('(')[0]} NOT gated (unpair/USB stay)",
-          "refuseIfMasterOff" not in b)
+check("unpair remains available", "refuseIfMasterOff" not in body("void MirrorBackend::unpair"))
+b = body("void MirrorBackend::startMirror")
+check("mirror checks privacy before using the reachable device list",
+      0 <= b.find("refuseIfMasterOff()") < b.find("m_devices")
+      and 'QStringLiteral("paired")' in b and 'QStringLiteral("reachable")' in b)
 print(f"\n{len(fails)} failure(s)" if fails else "\nall pass")
 sys.exit(1 if fails else 0)

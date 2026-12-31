@@ -570,7 +570,9 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString fnKeyAction READ fnKeyAction
                NOTIFY changed)
 public:
-    explicit PersonalInputBackend(QObject* parent = nullptr);
+    // Qt prefers a public default constructor over create(). Require a
+    // parent argument on the synchronous path to keep it out of QML.
+    explicit PersonalInputBackend(QObject* parent);
     // QML singleton factory: the pane-facing instance must NOT run
     // readAll()'s ~17 synchronous subprocess probes on the GUI
     // thread at first access -- that was the Settings open lag

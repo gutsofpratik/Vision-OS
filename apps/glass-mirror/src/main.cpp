@@ -4,6 +4,7 @@
 #include <QQmlApplicationEngine>
 #include <QUrl>
 #include "glassscreenshot.h"
+#include "glassresident.h"
 #include "glassfont.h"
 #include "backend.h"
 #include <glasspreferences.h>
@@ -13,11 +14,13 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-mirror"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Mirror"));
+    if (GlassResident::forwardToResident()) return 0;
     QQmlApplicationEngine engine;
     engine.addImportPath(QStringLiteral("qrc:/"));
     engine.load(QUrl(
         QStringLiteral("qrc:/GlassMirror/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 1;
     glassInstallScreenshotHook(engine);
+    GlassResident::install(engine);
     return app.exec();
 }

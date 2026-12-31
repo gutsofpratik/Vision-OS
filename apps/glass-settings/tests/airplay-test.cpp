@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
         QFile::remove(work + QLatin1Char('/') + name);
     };
 
-    PersonalInputBackend b;
+    PersonalInputBackend b(nullptr);
 
     // Fresh: off, anyone on the network, no PIN.
     check(!b.airplayReceiver(), "fresh: receiver off");
@@ -167,7 +167,7 @@ int main(int argc, char* argv[]) {
           "airplay final off: clean");
 
     // A fresh backend over the same config reads the choices.
-    PersonalInputBackend b2;
+    PersonalInputBackend b2(nullptr);
     check(!b2.airplayReceiver(), "reopen: off");
     check(b2.airplayRequirePin(), "reopen: PIN kept");
     check(b2.airplayAllow() == QStringLiteral(

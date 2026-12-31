@@ -510,10 +510,13 @@ GlassWindow {
                     visible: cell.activeFocus
                              && Theme.keyboardNavigation
                     Accessible.ignored: true }
+        TextMetrics { id: labelMeasure
+                      font: labelText.font
+                      text: cell._label }
         Text { id: labelText
                x: 0; y: cell._stacked ? 4 : (cell.height - height) / 2
                width: cell._stacked ? cell.width
-                      : Math.min(implicitWidth, cell.width * 0.42)
+                      : Math.min(Math.ceil(labelMeasure.advanceWidth), cell.width * 0.42)
                elide: Text.ElideRight; clip: true; maximumLineCount: 1
                textFormat: Text.PlainText
                text: cell._label; color: Theme.muted

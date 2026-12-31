@@ -105,7 +105,10 @@ Item {
     readonly property bool _dimmed: !root.enabled || root._controlsDimmed
     clip: true // explicit short height clips, never overlaps (F7)
     Layout.fillWidth: true
-    Layout.minimumHeight: root.implicitHeight
+    // An animated, width-dependent implicitHeight is a preferred size.
+    // Feeding it back as the layout minimum recurses on narrow sidebars.
+    Layout.minimumHeight: root._empty && controlSlot.width === 0 ? 0
+        : root._hasDetail ? Theme.rowHeightDetail : Theme.rowHeight
 
     function _chainLive(item) {
         for (var p = item; p; p = p.parent) {

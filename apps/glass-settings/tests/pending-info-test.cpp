@@ -73,7 +73,7 @@ int main(int argc, char* argv[]) {
               "user_pref(\"browser.shell.checkDefaultBrowser\","
               " false);\n");
 
-    PersonalInputBackend b;
+    PersonalInputBackend b(nullptr);
 
     // Target disk: no gadget controller -> unavailable, named
     // as such; present -> named, never claimed as sharing.

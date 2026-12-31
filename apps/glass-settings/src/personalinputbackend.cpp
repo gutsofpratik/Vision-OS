@@ -4,6 +4,7 @@
 #include "bluetoothsharing.h"
 #include "glasswallpaper.h"
 #include "settingsfixturegate.h"
+#include <type_traits>
 #include <QDateTime>
 #include <QDir>
 #include <QUrl>
@@ -1277,6 +1278,8 @@ static bool kdeConnectPluginEnabled(const QString& pluginKey) {
     return false;
 }
 
+static_assert(!std::is_default_constructible_v<PersonalInputBackend>,
+              "QML must use the deferred PersonalInput factory");
 PersonalInputBackend::PersonalInputBackend(QObject* parent)
     : QObject(parent) {
     readAll();
@@ -1308,7 +1311,7 @@ void PersonalInputBackend::refresh() {
     std::thread([self, gen] {
         // Worker thread: ctor runs the synchronous readAll()
         // (subprocess probes) here, never on the UI thread.
-        auto snap = std::make_unique<PersonalInputBackend>();
+        auto snap = std::make_unique<PersonalInputBackend>(nullptr);
         if (!self) return;
         QMetaObject::invokeMethod(
             self.data(),
@@ -2916,8 +2919,15 @@ void PersonalInputBackend::readAll() {
             : names.join(QStringLiteral(" \u00b7 "));
     }
     // Paired Bluetooth devices (names only, read-only).
-    if (trustedExe(QStringLiteral("bluetoothctl")).isEmpty()) {
+    const QString btTool = trustedExe(QStringLiteral("bluetoothctl"));
+    if (btTool.isEmpty()) {
         m_pairedDevices = tr("Bluetooth tools not installed");
+    } else if (!exeIsHarnessFake(btTool)
+               && QDir(sysRoot() + QStringLiteral("/class/bluetooth"))
+                      .entryList({QStringLiteral("hci*")}, QDir::Dirs).isEmpty()) {
+        // bluetoothctl can wait for BlueZ twice on machines without an
+        // adapter. Refresh rechecks sysfs after a USB adapter is attached.
+        m_pairedDevices = tr("No Bluetooth controller found");
     } else {
         QString out, err;
         // BlueZ >= 5.71 spells it `devices Paired`; older

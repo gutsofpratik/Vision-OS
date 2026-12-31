@@ -622,7 +622,6 @@ GlassWindow {
         property bool _copied: false
         property double _lastTapMs: 0
         property string _typeBuffer: ""
-        property int _tick: 0
         property var _connected: []
         readonly property bool _rtl:
             Qt.application.layoutDirection === Qt.RightToLeft
@@ -633,12 +632,16 @@ GlassWindow {
                 || chip._spaceHeld)
         // F5: one Tab stop per Flow group (first live chip, or
         // the chip holding focus so Tab leaves the group).
-        readonly property bool _tabStop: {
-            var t = chip._tick
-            var sibs = chip._siblings()
-            for (var i = 0; i < sibs.length; ++i)
-                if (sibs[i]._liveNow()) return sibs[i] === chip
-            return false
+        // Siblings may still be under construction while the Flow changes.
+        // Recompute once after their visibility and parentage settle.
+        property bool _tabStop: false
+        function _updateTabStops() {
+            const group = chip._siblings()
+            let first = true
+            for (const sibling of group) {
+                sibling._tabStop = first && sibling._liveNow()
+                if (sibling._tabStop) first = false
+            }
         }
         width: chip._hasLabel
             ? Math.min(chipText.implicitWidth + 22, chip.maxWidth) : 0
@@ -669,10 +672,7 @@ GlassWindow {
                 p = p.parent
             }
             chip._ancestorLive = ok
-            chip._tick++
-            var sibs = chip._siblings()
-            for (var i = 0; i < sibs.length; ++i)
-                if (sibs[i] !== chip) sibs[i]._tick++
+            Qt.callLater(chip._updateTabStops)
             chip._releaseIfDead()
         }
         function _releaseIfDead() {

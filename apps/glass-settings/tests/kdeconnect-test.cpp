@@ -52,7 +52,7 @@ int main(int argc, char* argv[]) {
     const QString runningFlag =
         qEnvironmentVariable("KDECONNECT_TEST_RUNNING_FLAG");
 
-    PersonalInputBackend b;
+    PersonalInputBackend b(nullptr);
 
     // No paired devices: reads off, setters fail naming pairing.
     check(!b.sharedClipboard() && !b.phoneNotifications()

@@ -142,7 +142,7 @@ smain = read("apps/glass-settings/src/main.cpp")
 check("settings incubation controller installed",
       "setIncubationController(&incubationController)" in smain)
 check("settings incubation bounded slice",
-      "incubateFor(6)" in smain)
+      "incubateFor(4)" in smain and "timer.setInterval(4)" in smain)
 check("settings controller before engine.load",
       smain.index("setIncubationController")
       < smain.index("engine.load("))
@@ -150,7 +150,7 @@ sqml = read("apps/glass-settings/qml/Main.qml")
 check("settings wanted pane async (unchanged)",
       sqml.count("asynchronous: true") == 4)
 check("settings preload stagger kept",
-      "parent.preload === 0 ? 2500 : 1500" in sqml)
+      "parent.preload === 0 ? 350 : 650" in sqml)
 check("settings shellPainted fallback kept",
       "interval: 1200" in sqml)
 

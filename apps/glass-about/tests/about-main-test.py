@@ -21,9 +21,9 @@ ck("F2 select all rows", "selectAllRows" in qml)
 ck("F2 shortcuts copy-report/refresh", "Ctrl+Shift+C" in qml and "Ctrl+R" in qml)
 # F3 AT/scroll
 ck("F3 row AT listitem", "Accessible.role: Accessible.ListItem" in qml and '": " + kv.modelData.value' in qml)
-ck("F3 progress value", "Accessible.value:" in qml and "Accessible.minimumValue: 0" in qml and "Accessible.maximumValue: 1" in qml)
+ck("F3 progress value", "Accessible.role: Accessible.ProgressBar" in qml and "Accessible.description: usage.modelData.detail" in qml and "Math.min(1, usage.modelData.fraction)) * 100" in qml)
 ck("F3 scrollbars both", qml.count("GlassScrollBar")==2)
-ck("F3 keyboard scroll", "Keys.onPageDownPressed" in qml and "Keys.onPageUpPressed" in qml)
+ck("F3 keyboard scroll", qml.count("event.key === Qt.Key_PageDown") >= 2 and qml.count("event.key === Qt.Key_PageUp") >= 2)
 ck("F3 status AT name", "Accessible.name: statusText.text" in qml or "Accessible.name: cardStatus.text" in qml)
 # F4 dropped data
 for s in ['"Kernel"', '"Qt version"', '"Base system"', '"Home folder"', '"Home volume"']:

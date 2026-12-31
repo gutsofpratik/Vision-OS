@@ -12,7 +12,7 @@ def check(name, ok):
 
 # F1 user text is PlainText (MenuRow label, share + locked title)
 check("F1 MenuRow label PlainText",
-      re.search(r"text: mrow\.label\s*\n\s*textFormat: Text\.PlainText", q) is not None)
+      re.search(r"Text\s*\{[^{}]*textFormat: Text\.PlainText[^{}]*text: mrow\.label\b", q) is not None)
 check("F1 share title PlainText",
       q.count("textFormat: Text.PlainText") >= 3)
 # F2 catcher: all buttons, press-dismiss, wheel dismiss+consume,

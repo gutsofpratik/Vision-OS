@@ -294,7 +294,7 @@ QString ContactsBackend::saveContact(const QString& id, const QString& name,
     if (!contactsMasterOn()) {
         m_error = kContactsOffNote; emit changed(); return QString();
     }
-    ensureLoaded();
+    if (!ensureLoaded()) { emit changed(); return QString(); }
     if (name.trimmed().isEmpty()) {
         m_error = QStringLiteral("A contact needs at least a name."); emit changed();
         return QString();
@@ -335,7 +335,7 @@ void ContactsBackend::removeContact(const QString& id) {
     if (!contactsMasterOn()) {
         m_error = kContactsOffNote; emit changed(); return;
     }
-    ensureLoaded();
+    if (!ensureLoaded()) { emit changed(); return; }
     // Empty/unknown id removes nothing; do not rewrite the store
     // (batch358: it used to persist -- and could delete a
     // blank-id row the user never selected).

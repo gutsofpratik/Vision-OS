@@ -60,6 +60,21 @@ def check(name):
 
             before = grab("before")
             w, h = before.size
+            if name == "installer":
+                # Stop at the licence step. Never choose a disk or accept terms.
+                assert (w, h) == (1280, 840), "unexpected installer geometry"
+                xdo("type", "--delay", "45", "English")
+                filtered = grab("languages")
+                assert delta(filtered, before, (245, 216, 940, 675)) > 700, "language filter"
+                click(944, 724)
+                time.sleep(.6)
+                licence = grab("licence")
+                assert delta(licence, filtered, (240, 130, 1030, 680)) > 3000, "licence"
+                click(285, 724)
+                time.sleep(.6)
+                back = grab("back")
+                assert delta(back, licence, (240, 130, 1030, 680)) > 3000, "Back"
+                return
             if name == "about":
                 click(152, 340)
                 xdo("windowmove", win, 64, 64)
@@ -68,16 +83,21 @@ def check(name):
                 assert w >= 860, "More Info"
             click(w - 24, 21)
             menu = grab("menu")
+            # Wait for actual menu text, never repeat the input. Package
+            # discovery or Settings probes can delay a cold VM's first paint.
+            box = (w-180, 55, w-10, 224)
+            for _ in range(6):
+                if delta(menu, before, box) > 650:
+                    break
+                menu = grab("menu")
+            assert delta(menu, before, box) > 650, "menu open"
             xdo("key", "Escape")
             closed = grab("closed")
-            box = (w-180, 55, w-10, 224)
-            # Package discovery on a cold VM can defer the repaint after Esc.
-            if name == "store":
-                for _ in range(4):
-                    if delta(menu, closed, box) > 650:
-                        break
-                    closed = grab("closed")
-            assert delta(menu, before, box) > 650 and delta(menu, closed, box) > 650, "menu open/Esc"
+            for _ in range(6):
+                if delta(menu, closed, box) > 650:
+                    break
+                closed = grab("closed")
+            assert delta(menu, closed, box) > 650, "menu Escape"
             if name == "clock":
                 previous = closed
                 for x, tab in ((473, "stopwatch"), (570, "timers"), (292, "world")):

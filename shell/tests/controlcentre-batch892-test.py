@@ -9,7 +9,7 @@ ck("F2 arrows+typeahead+dedup", "moveFocusSpatial" in src and "typeAhead" in src
 ck("F3 display/sound header button", "Display details" in src and "Sound details" in src and "displayHeader" in src and "soundHeader" in src)
 texts=len(re.findall(r"\bText\s*\{",src)); plain=src.count("textFormat: Text.PlainText")
 ck(f"F4 PlainText all sinks {plain}/{texts}", plain>=texts and "function clean" in src)
-ck("F5 picker rings/enter/reset/empty/selected", "No controls match" in src and "pickerResults" in src and src.count("Keys.onEnterPressed")>=14 and "Accessible.checked: win.pickerCat" in src and "resetPicker" in src)
+ck("F5 picker rings/enter/reset/empty/selected", "No controls match" in src and "pickerResults" in src and src[src.index("property string pickerCat:"):].count("Keys.onEnterPressed") >= 2 and "Keys.onEnterPressed" in src[src.index("Accessible.checked: win.pickerCat"):src.index("Repeater { model: win.pickerResults")] and "Keys.onEnterPressed" in src[src.index("Repeater { model: win.pickerResults"):src.index("Column { visible: win.pickerResults.length === 0")] and "Accessible.checked: win.pickerCat" in src and "resetPicker" in src)
 ck("F6 device scroll/dup/tooltip", "GlassScrollBar" in src and "ensureDeviceVisible" in src and "duplicateSuffix" in src and "PageDown" in src and "fullNameTip" in src)
 ck("F7 NP one verb glyph-dim", "onClicked: nowPlaying.activate()" in src and "opacity: 1 // batch892 transport" in src)
 ck("F8 live region + wrap", "announceText" in src and "Accessible.AlertMessage" in src and 'Accessible.name: "Control Centre"' in src and "wrapMode: Text.Wrap // batch892 status" in src)

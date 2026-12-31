@@ -45,7 +45,7 @@ def check_file(rel, needles):
 
 check_file("apps/glass-podcasts/qml/Main.qml", [
     "text: Podcasts.error",
-    "Podcasts.feedTitle.length > 0 ? Podcasts.feedTitle",
+    "text: Podcasts.feedTitle.length > 0",
     "text: win.plain(epCol.modelData.title)",
     "epCol.modelData.date",
     "epCol.modelData.summary",
