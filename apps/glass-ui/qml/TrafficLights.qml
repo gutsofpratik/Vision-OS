@@ -61,7 +61,7 @@ Row {
         if (!root.visible || !root.enabled) return false
         var p = root.parent
         while (p) {
-            if (p.visible === false || p.enabled === false) return false
+            // Qt already propagates ancestor visibility and enabled state.
             if (p.width !== undefined && p.width <= 1) return false
             if (p.height !== undefined && p.height <= 1) return false
             p = p.parent

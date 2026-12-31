@@ -6,10 +6,9 @@
 // (absolute or escaping) refuse the whole archive with nothing
 // written, wildcard/dash link names read only themselves, and an
 // encrypted archive pauses for its password before its links are
-// checked with the password on stdin. 7z's own lexical rule is
-// mirrored: a target whose component depth (normal minus "..")
-// is positive extracts even when it starts with ".."
-// ("../sub/file.txt", "../../../x/y/z/w.txt"), while a depth-zero
+// checked with the password on stdin. Newer 7z versions refuse
+// parent components before containment is considered. Older versions
+// accepted some of those targets with positive depth. A depth-zero
 // target ("../a.txt", ".") is refused up front because 7z would
 // drop it mid-extract, after writing other files; a
 // depth-positive target that still escapes the destination is
@@ -83,12 +82,12 @@ int main(int argc, char* argv[]) {
     const QString root = tmp.path();
     const QString pw = QStringLiteral("link-test-pw");
 
-    // Good links: inside the destination, one via an internal
-    // "sub/../" detour, one to a folder.
+    // Ordinary internal links must always round-trip. Probe the installed
+    // tool separately for its policy on parent components below.
     writeFile(root + "/good-src/a.txt", "alpha\n");
     writeFile(root + "/good-src/sub/file.txt", "nested\n");
     check(makeLink("sub/file.txt", root + "/good-src/goodlink")
-              && makeLink("sub/../a.txt", root + "/good-src/dotdotlink")
+              && makeLink("a.txt", root + "/good-src/filelink")
               && makeLink("sub", root + "/good-src/dirlink"),
           "fixture good-link source tree");
     check(make(root + "/good-src",
@@ -108,10 +107,10 @@ int main(int argc, char* argv[]) {
         arc.extract(root + "/good.7z", true);
         const bool ok = waitIdle(arc) && !arc.isError()
                   && isLinkTo(root + "/good/goodlink", "sub/file.txt")
-                  && isLinkTo(root + "/good/dotdotlink", "sub/../a.txt")
+                  && isLinkTo(root + "/good/filelink", "a.txt")
                   && isLinkTo(root + "/good/dirlink", "sub")
                   && readFile(root + "/good/goodlink") == "nested\n"
-                  && readFile(root + "/good/dotdotlink") == "alpha\n";
+                  && readFile(root + "/good/filelink") == "alpha\n";
         check(ok, "good 7z links verified and extracted as symlinks: "
                   + arc.status());
     }
@@ -176,14 +175,15 @@ int main(int argc, char* argv[]) {
                   + arc.status());
     }
 
-    // Depth-positive ".." targets 7z accepts: "../sub/file.txt"
+    // Depth-positive ".." targets accepted by older 7z: "../sub/file.txt"
     // from a nested link and "../../../x/y/z/w.txt" from a deeper one
     // both resolve inside the destination and extract as real
     // symlinks (previously refused by the stricter root-relative
     // check).
     writeFile(root + "/deep-src/a/sub/file.txt", "nested\n");
     writeFile(root + "/deep-src/x/y/z/w.txt", "deep\n");
-    check(makeLink("../sub/file.txt", root + "/deep-src/a/b/link")
+    check(makeLink("a/../x/y/z/w.txt", root + "/deep-src/detour")
+              && makeLink("../sub/file.txt", root + "/deep-src/a/b/link")
               && makeLink("../../../x/y/z/w.txt",
                           root + "/deep-src/a/b/c/link"),
           "fixture depth-positive .. link source");
@@ -192,16 +192,46 @@ int main(int argc, char* argv[]) {
           "fixture 7z with depth-positive .. links");
     {
         ArchiveBackend arc;
+        const QString probe = root + "/tool-probe";
+        check(QDir().mkpath(probe), "create tool probe directory");
+        const bool supported = make(probe, {"7z", "x", "-y", root + "/deep.7z"});
         arc.extract(root + "/deep.7z", true);
-        const bool ok = waitIdle(arc) && !arc.isError()
+        const bool done = waitIdle(arc);
+        const bool ok = done && !arc.isError()
+                  && isLinkTo(root + "/deep/detour", "a/../x/y/z/w.txt")
                   && isLinkTo(root + "/deep/a/b/link",
                               "../sub/file.txt")
                   && isLinkTo(root + "/deep/a/b/c/link",
                               "../../../x/y/z/w.txt")
                   && readFile(root + "/deep/a/b/link") == "nested\n"
                   && readFile(root + "/deep/a/b/c/link") == "deep\n";
-        check(ok, "7z depth-positive .. links extracted: "
-                  + arc.status());
+        if (supported)
+            check(ok, "7z depth-positive .. links extracted: " + arc.status());
+        else
+            check(done && arc.isError() && arc.status().contains("7z refuses")
+                      && !arc.passwordPending() && !QFileInfo::exists(root + "/deep"),
+                  "unsupported links refused before writing: " + arc.status());
+    }
+
+    // A password prompt can appear before a link-policy error. Once the
+    // password is accepted, a refused path must not reopen the prompt.
+    check(make(root + "/deep-src", {"7z", "a", "-bso0", "-snl", "-p" + pw,
+                                    root + "/deep-enc.7z", "."}),
+          "fixture encrypted 7z with parent components");
+    {
+        ArchiveBackend arc;
+        arc.extract(root + "/deep-enc.7z", true);
+        check(waitIdle(arc) && arc.passwordPending()
+                  && !QFileInfo::exists(root + "/deep-enc"),
+              "pause before encrypted link policy check");
+        arc.submitPassword(pw);
+        const bool done = waitIdle(arc);
+        const bool supported = isLinkTo(root + "/tool-probe/detour", "a/../x/y/z/w.txt");
+        check(done && !arc.passwordPending() && (supported
+                  ? !arc.isError() && isLinkTo(root + "/deep-enc/detour", "a/../x/y/z/w.txt")
+                  : arc.isError() && arc.status().contains("7z refuses")
+                    && !QFileInfo::exists(root + "/deep-enc")),
+              "encrypted link policy applied without a false password retry: " + arc.status());
     }
 
     // Depth-zero "." target: resolves inside, but 7z drops it
@@ -300,8 +330,8 @@ int main(int argc, char* argv[]) {
         const bool extracted = waitIdle(arc) && !arc.isError()
                   && isLinkTo(root + "/good-enc/goodlink",
                               "sub/file.txt")
-                  && isLinkTo(root + "/good-enc/dotdotlink",
-                              "sub/../a.txt");
+                  && isLinkTo(root + "/good-enc/filelink",
+                              "a.txt");
         check(extracted,
               "after password, good links verified and extracted: "
                   + arc.status());

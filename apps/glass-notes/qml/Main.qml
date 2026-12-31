@@ -60,7 +60,7 @@ GlassWindow {
         // One sync at launch when a folder is configured, before the
         // first note opens so the editor never shows pre-sync text.
         if (Notes.syncConfigured) win.runSync(false)
-        var list = win.listFor(win.rev)
+        var list = win.filteredNotes
         if (list.length > 0) win.openNote(list[0])
         if (st === "lock" && win.selectedId.length > 0)
             win.openPassword(win.selectedLocked() ? "unlock" : "set")
@@ -255,14 +255,10 @@ GlassWindow {
             Notes.suggestedExportUrl(win.selectedId, format)
         exportDialog.open() }
 
-    property string _listCacheKey: ""
-    property var _listCache: []
-    function listFor(token) {
-        // batch942 F7: cache per rev/query/folder/sort; bindings
-        // re-called this per card (O(n^2) deep-copy+sort).
-        var key = win.query + "\u0001" + win.folder + "\u0001"
-                  + win.sortMode + "\u0001" + String(token)
-        if (key === win._listCacheKey) return win._listCache
+    // One derived list per revision, query, folder and sort mode. Stringifying
+    // a list of maps cannot distinguish edits that leave the count unchanged.
+    readonly property var filteredNotes: win.sortedNotes(win.rev)
+    function sortedNotes(revision) {
         var list = Notes.search(win.query, win.folder)
         var arr = JSON.parse(JSON.stringify(list))
         if (win.sortMode === "title")
@@ -271,9 +267,7 @@ GlassWindow {
         else if (win.sortMode === "created")
             arr.sort(function(a, b) {
                 return (b.created || "").localeCompare(a.created || "") })
-        list = arr
-        win._listCacheKey = key; win._listCache = list
-        return list
+        return arr
     }
     function cardSummary(n) { // batch942 F8
         var bits = [n.title && n.title.length > 0 ? n.title : qsTr("Untitled")]
@@ -287,7 +281,7 @@ GlassWindow {
         if (n.preview && n.locked !== true) bits.push(n.preview)
         return bits.join(", ") }
     function moveSelection(delta) { // batch942 F4
-        var list = win.listFor(win.rev)
+        var list = win.filteredNotes
         if (list.length === 0) return
         var i = 0
         for (var k = 0; k < list.length; ++k)
@@ -371,7 +365,7 @@ GlassWindow {
         return r.ok
     }
     function countLabel() {
-        var n = win.listFor(win.rev).length
+        var n = win.filteredNotes.length
         return n === 0 ? qsTr("No notes")
              : n === 1 ? qsTr("1 note") : qsTr("%1 notes").arg(n)
     }
@@ -511,7 +505,7 @@ GlassWindow {
         } }
     function selectAfterRemoval() {
         win.cancelPendingSave()
-        var list = win.listFor(win.rev)
+        var list = win.filteredNotes
         if (list.length > 0) win.openNote(list[0])
         else { win.loading = true; win.selectedId = ""
                noteTitle.text = ""; noteBody.text = ""; win.loading = false }
@@ -2574,7 +2568,7 @@ GlassWindow {
                      spacing: 10
                 Row { width: parent.width; spacing: 8
                     visible: win.folder === "Recently Deleted"
-                             && win.listFor(win.rev).length > 0
+                             && win.filteredNotes.length > 0
                     Text { textFormat: Text.PlainText; width: parent.width - 44
                            text: qsTr("Recently Deleted")
                            color: Theme.muted; font.family: Theme.font
@@ -2582,7 +2576,7 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter }
                     GlassGroup {
                         visible: win.folder === "Recently Deleted"
-                                 && win.listFor(win.rev).length > 0
+                                 && win.filteredNotes.length > 0
                         anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "trash"
                             label: qsTr("Empty Recently Deleted")
@@ -2597,7 +2591,7 @@ GlassWindow {
                            spacing: win.viewMode === "gallery" ? 10 : 2
                         Item { width: parent.width
                                height: Math.max(320, win.height - 230)
-                            visible: win.listFor(win.rev).length === 0
+                            visible: win.filteredNotes.length === 0
                             // Same disc+title+detail grammar as
                             // the editor empty state (was a lone
                             // muted text pair in this column).
@@ -2634,7 +2628,7 @@ GlassWindow {
                                             : win.folder === "Recently Deleted"
                                               ? qsTr("Deleted notes wait here until restored or erased.")
                                               : qsTr("Compose a note and it appears here.") } }
-                        Repeater { model: win.listFor(win.rev)
+                        Repeater { model: win.filteredNotes
                             Column { id: cardWrap; required property var modelData
                                 required property int index
                                 width: win.viewMode === "gallery"
@@ -2645,7 +2639,7 @@ GlassWindow {
                                         && (cardWrap.index === 0
                                             || win.dateBucket(cardWrap.modelData.updated)
                                                !== win.dateBucket(
-                                                   win.listFor(win.rev)[cardWrap.index - 1].updated))
+                                                   win.filteredNotes[cardWrap.index - 1].updated))
                                     text: win.dateBucket(cardWrap.modelData.updated)
                                     color: Theme.text; font.family: Theme.font
                                     font.pixelSize: Theme.fontSize
@@ -2837,9 +2831,9 @@ GlassWindow {
                 width: Math.min(340, editorPane.width - 40)
                 visible: win.selectedId.length === 0
                 icon: "note"
-                title: win.listFor(win.rev).length > 0
+                title: win.filteredNotes.length > 0
                       ? qsTr("No note selected") : qsTr("No notes")
-                detail: win.listFor(win.rev).length > 0
+                detail: win.filteredNotes.length > 0
                       ? qsTr("Pick a note from the list, or just start typing to create a new one.")
                       : qsTr("Just start typing, or press Ctrl+N, to create your first note.") }
             GlassButton { anchors.horizontalCenter: editorPane.horizontalCenter

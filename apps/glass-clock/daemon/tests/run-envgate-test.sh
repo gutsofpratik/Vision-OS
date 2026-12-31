@@ -17,8 +17,14 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$daemon/main.cpp" -o "$work/main.moc" || exit 1
+# Redirect only the production RTC node into the test HOME. Leave the
+# runtime environment gate intact so a leaked WAKEALARM cannot steer a
+# write, and no test needs access to a machine's real hardware alarm.
+grep -q 'QStringLiteral("/sys/class/rtc/rtc0/wakealarm")' "$app/src/alarmstore.h" || exit 1
+sed 's|QStringLiteral("/sys/class/rtc/rtc0/wakealarm")|qEnvironmentVariable("HOME") + QStringLiteral("/rtc-node")|' \
+    "$app/src/alarmstore.h" > "$work/alarmstore.h" || exit 1
 # shellcheck disable=SC2046
-g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" -I"$work" \
+g++ -std=c++20 -fPIC -Wall -Wextra -I"$work" -I"$app/src" \
     "$daemon/main.cpp" "$app/src/menubarstate.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6DBus) \
     -o "$work/glass-alarmd" || exit 1
@@ -31,6 +37,7 @@ mkcase() { # name minutes-ago(or negative=future)
     home="$work/$1"; data="$home/.local/share/GlassOS/glass-clock"
     mkdir -p "$data"
     echo 0 > "$work/$1-wakealarm"
+    echo 0 > "$work/$1/rtc-node"
     python3 - "$data" "$2" <<'PY'
 import json, sys, datetime
 now = datetime.datetime.now().astimezone()
@@ -78,7 +85,8 @@ grep -q 'FIRE env-1' "$work/leaked-zero.log"; check "leaked zero window: still f
 #    is still programmed for an alarm 2 h ahead.
 mkcase leaked-rtcoff -120
 run_daemon leaked-rtcoff GLASS_ALARMD_RTC=off
-[ "$(cat "$work/leaked-rtcoff-wakealarm")" != "0" ]; check "leaked RTC=off: wakealarm programmed" $?
+[ "$(cat "$work/leaked-rtcoff/rtc-node")" -gt "$(date +%s)" ]; check "leaked RTC=off: wakealarm programmed" $?
+[ "$(cat "$work/leaked-rtcoff-wakealarm")" = "0" ]; check "leaked WAKEALARM path ignored" $?
 
 echo "$fails failure(s)"
 [ "$fails" = 0 ]

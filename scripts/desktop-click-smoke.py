@@ -4,6 +4,7 @@ Needs installed GlassUI, xdotool and Pillow. /b/<name>/glass-<name> are CMake bu
 Runs in a disposable test session. Never attach to an existing desktop.
 """
 from pathlib import Path
+import json
 from PIL import Image, ImageChops, ImageGrab
 import os
 import subprocess as sp
@@ -110,6 +111,26 @@ def check(name):
                 assert delta(alarms, closed, (50,60,750,390)) > 3500, "Alarms"
                 click(w-72, 20)
                 assert delta(grab("editor"), alarms, (155,65,705,330)) > 2500, "New Alarm"
+            if name == "notes":
+                xdo("key", "ctrl+n")
+                time.sleep(.5)
+                for title in ("First test title", "Renamed test note"):
+                    xdo("key", "ctrl+a")
+                    xdo("type", "--delay", "30", title)
+                    deadline = time.monotonic() + 5
+                    while time.monotonic() < deadline:
+                        files = list(home.rglob("notes.json"))
+                        if files and any(n.get("title") == title
+                                         for n in json.loads(files[0].read_text())):
+                            break
+                        time.sleep(.1)
+                    else:
+                        raise AssertionError("note title was not saved")
+                    updated = grab("renamed" if title.startswith("Renamed") else "created")
+                    if title.startswith("Renamed"):
+                        assert delta(updated, created, (215,50,485,255)) > 100, "note list refresh"
+                    else:
+                        created = updated
             if name == "terminal":
                 for _ in range(6):
                     click(300, 180, 3)

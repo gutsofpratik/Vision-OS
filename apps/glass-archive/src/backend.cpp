@@ -507,32 +507,31 @@ bool linkTargetUnsafe(const QString& name, const QString& target,
     return !apply(target.split(
         QRegularExpression(QStringLiteral("[/\\\\]"))));
 }
-// 7z applies a second, purely lexical rule to symbolic-link
-// targets on top of the containment check above: it drops the
-// link ("Dangerous symbolic link path was ignored", exit 2,
-// other files already written) unless the target's own component
-// depth — normal components minus ".." components, "." and empty
-// components ignored — is positive. Measured against 7z 23.01:
-// "../sub/file.txt" from "a/b/link" (depth 1) and
-// "../../x/y/z.txt" from "a/b/c/link" (depth 1) extract, while
-// "../a.txt" from "sub/up", "../x/../y.txt", "x/.." and "." (all
-// depth 0) are dropped even though they resolve inside the
-// destination. The probe mirrors the rule so those archives are
-// refused up front instead of green-lighting a partial extract,
-// and links 7z would accept are no longer refused for merely
-// starting with "..".
-bool sevenZipLinkDepthRefused(const QString& target) {
+// 23.01 accepts positive-depth targets with parent components.
+// 26.06 rejects even "sub/../a.txt" after writing unrelated files.
+// Use the tool banner before any archive-controlled names, and keep
+// the independent containment check for every version.
+bool strictSevenZipLinks(const QString& listing) {
+    static const QRegularExpression banner(
+        QStringLiteral(R"(\A\s*7-Zip\s+(\d+)\.(\d+)\b)"));
+    const auto match = banner.match(listing.left(128));
+    if (!match.hasMatch()) return true;
+    const int major = match.captured(1).toInt();
+    return major > 26 || (major == 26 && match.captured(2).toInt() >= 6);
+}
+bool sevenZipLinkDepthRefused(const QString& target, bool strict) {
     int depth = 0;
     for (const QString& part : target.split(
              QRegularExpression(QStringLiteral("[/\\\\]")))) {
         if (part.isEmpty() || part == QStringLiteral(".")) continue;
+        if (strict && part == QStringLiteral("..")) return true;
         depth += part == QStringLiteral("..") ? -1 : 1;
     }
     return depth <= 0;
 }
-bool sevenZipLinkUnsafe(const QString& name, const QString& target) {
+bool sevenZipLinkUnsafe(const QString& name, const QString& target, bool strict) {
     return linkTargetUnsafe(name, target, false)
-        || sevenZipLinkDepthRefused(target);
+        || sevenZipLinkDepthRefused(target, strict);
 }
 // 7z Attributes Unix mode token's type character ('-', 'd',
 // 'l', 'c', 'b', 'p', 's', ...), or '-' when no mode token is
@@ -1961,6 +1960,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                                  qint64& totalBytes) const {
     rows.clear(); names.clear(); totalBytes = 0;
     int unsafe = 0;
+    const bool strictLinks = format == QStringLiteral("7z") && strictSevenZipLinks(output);
     // linkTargetKnown=false only for a 7z symbolic link whose target
     // the listing does not show: not counted unsafe here, because
     // the extract probe reads and checks the real target before
@@ -1999,7 +1999,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                 && type != QLatin1Char('h'))
             || (link && linkTargetKnown
                 && (sevenZipLink
-                        ? sevenZipLinkUnsafe(name, linkTarget)
+                        ? sevenZipLinkUnsafe(name, linkTarget, strictLinks)
                         : linkTargetUnsafe(name, linkTarget,
                                            rootRelative)));
         if (bad) ++unsafe;
@@ -2016,6 +2016,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             {QStringLiteral("hardLink"), hardLink},
             {QStringLiteral("linkRootRelative"), rootRelative},
             {QStringLiteral("sevenZipLink"), sevenZipLink},
+            {QStringLiteral("strictLinks"), strictLinks},
             {QStringLiteral("linkTarget"), linkTarget},
             {QStringLiteral("encrypted"), encrypted},
             {QStringLiteral("divergent"), divergent},
@@ -2138,7 +2139,8 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
                     return QStringLiteral("symbolic link '%1' points outside the destination ('%2')")
                         .arg(name, target);
                 if (row.value(QStringLiteral("sevenZipLink")).toBool()
-                        && sevenZipLinkDepthRefused(target))
+                        && sevenZipLinkDepthRefused(
+                            target, row.value(QStringLiteral("strictLinks"), true).toBool()))
                     return QStringLiteral("symbolic link '%1' target '%2' is a path 7z refuses to extract")
                         .arg(name, target);
             }
@@ -2719,7 +2721,8 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
                 || row.value(QStringLiteral("divergent")).toBool()
                 || (row.value(QStringLiteral("hardLink")).toBool()
                         ? linkTargetUnsafe(name, target, true)
-                        : sevenZipLinkUnsafe(name, target));
+                        : sevenZipLinkUnsafe(
+                            name, target, row.value(QStringLiteral("strictLinks"), true).toBool()));
             m_probeRows[i] = row;
             break;
         }

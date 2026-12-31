@@ -13,7 +13,7 @@ checks = [
  ("F4 card arrows/delete/return-editor", "Keys.onDownPressed: win.moveSelection(1)" in s and "Keys.onDeletePressed: win.deleteSelected()" in s and "function moveSelection(delta)" in s),
  ("F5 menu focus+esc peel", "function closeMenu(restore)" in s and "function escapeLayer()" in s and "menuAnchor" in s),
  ("F6 shut guards", "if (win.selectedId.length === 0 || win.selectedShut()) return" in s and "onAccepted: if (!win.selectedShut())" in s and "win.menuOpen = \"\"\n            win.showToast(qsTr(\"Note locked\"))" in s),
- ("F7 cached list + search clear", "_listCacheKey" in s and "clearSearch" in s),
+ ("F7 cached list + search clear", "readonly property var filteredNotes: win.sortedNotes(win.rev)" in s and "model: win.filteredNotes" in s and "clearSearch" in s),
  ("F8 AT", "Accessible.selected: card.isSel" in s and "Accessible.description: win.cardSummary(card.modelData)" in s and s.count("Accessible.role: Accessible.AlertMessage")>=2),
  ("F9 RTL/locale/literal", "LayoutMirroring.enabled" in s and "toLocaleDateString" in s and "return win.folder\n    }" in s),
  ("F10 derived colours/RM", "#f3e2a0" not in s and "#e8b93e" not in s and "Theme.reduceMotion ? 0 : Theme.springMs" in s),

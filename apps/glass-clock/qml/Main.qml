@@ -407,8 +407,9 @@ GlassWindow {
         // Live gate for the swallow area + AT: an invisible
         // (hidden / opacity-0) face must not eat row clicks.
         readonly property bool _live: {
+            if (!face.visible) return false
             for (var p = face; p; p = p.parent)
-                if (!p.visible || p.opacity <= 0) return false
+                if (p.opacity <= 0) return false
             return true
         }
         Accessible.role: Accessible.StaticText
