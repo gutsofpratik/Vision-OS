@@ -17,6 +17,30 @@ case "$name" in *.*) ext=$(printf '%s' "${name##*.}" | tr 'A-Z' 'a-z');; *) ext=
 magic=""; [ -f "$f" ] && magic=$(head -c 8 "$f" | od -An -tx1 | tr -d ' \n')
 alt="-"
 have(){ command -v "$1" >/dev/null 2>&1; }
+# Same preflight as glass-store/src/waydroidstate.h. Read configuration
+# as plain text, never source it. Images must belong to the same setup.
+waydroid_initialized(){
+  local work=/var/lib/waydroid dir configured="" cfg
+  local -a dirs=("$work/images" /etc/waydroid-extra/images /usr/share/waydroid-extra/images)
+  cfg=$work/waydroid.cfg
+  [[ -f "$cfg" && -d "$work/rootfs" ]] || return 1
+  if [[ -r "$cfg" ]]; then
+    configured=$(head -c 16384 "$cfg" | awk '
+      /^[[:space:]]*\[/ {section = ($0 ~ /^[[:space:]]*\[waydroid\][[:space:]]*$/)}
+      section && /^[[:space:]]*images_path[[:space:]]*=/ {
+        sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*$/, ""); print "=" $0; exit
+      }')
+    if [[ -n "$configured" ]]; then
+      [[ "$configured" == =/* ]] || return 1
+      dirs=("${configured#=}")
+    fi
+  fi
+  for dir in "${dirs[@]}"; do
+    [[ ( -b "$dir/system.img" || ( -f "$dir/system.img" && -s "$dir/system.img" ) ) &&
+       ( -b "$dir/vendor.img" || ( -f "$dir/vendor.img" && -s "$dir/vendor.img" ) ) ]] && return 0
+  done
+  return 1
+}
 # ELF identity vs host (batch803, mirrors elfArchBlocker): echoes a
 # refusal reason, or nothing for an executable this host can exec.
 # The old check knew only x86_64/aarch64, so RISC-V/LoongArch/PPC64/
@@ -69,10 +93,9 @@ case "$ext" in
     if [ "${magic:0:8}" != "504b0304" ] && [ "${magic:0:8}" != "504b0506" ]; then
         score=5; verdict="blocked"; rc=2
         reason="not an APK (no ZIP signature) despite the .apk name"
-    elif have waydroid && [ ! -f /var/lib/waydroid/images/system.img ] \
-         && [ ! -f /usr/share/waydroid-extra/images/system.img ]; then
+    elif have waydroid && ! waydroid_initialized; then
         verdict="lane-missing"; rc=3
-        reason="Waydroid installed but not initialised: sudo waydroid init (downloads the Android image), then waydroid session start"
+        reason="Waydroid needs setup with system and vendor images. Run sudo waydroid init on a Binder-capable host, then waydroid session start"
     elif have waydroid; then verdict="installable"; rc=0
       cmd="waydroid app install $quoted_file   # after: sudo waydroid init && waydroid session start"
       reason="runs in Waydroid LXC; banking/Play-Integrity and some ARM-native apps will refuse"

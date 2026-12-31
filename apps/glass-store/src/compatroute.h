@@ -574,7 +574,7 @@ inline void applyGates(Verdict& v, const Input& in) {
         v.gateReasons << QStringLiteral("Lane tool '%1' is not installed in this build — verdict only, nothing faked.").arg(v.tool);
     if (v.lane == QLatin1String("Android") && v.routable
             && in.toolPresent && !in.androidInitialized)
-        v.gateReasons << QStringLiteral("Waydroid needs an Android system image. Run sudo waydroid init on a Binder-capable host, then waydroid session start.");
+        v.gateReasons << QStringLiteral("Waydroid setup requires Android system and vendor images. Run sudo waydroid init on a Binder-capable host, then waydroid session start.");
     v.canRoute = v.gateReasons.isEmpty();
 }
 

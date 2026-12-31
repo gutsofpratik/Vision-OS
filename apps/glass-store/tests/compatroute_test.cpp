@@ -5,6 +5,8 @@
 // or:    g++ -std=c++20 -Isrc tests/compatroute_test.cpp \
 //          $(pkg-config --cflags --libs Qt6Core) -fPIC -o /tmp/cr_test
 #include "compatroute.h"
+#include "waydroidstate.h"
+#include <QTemporaryDir>
 #include <cstdio>
 
 using namespace CompatRoute;
@@ -150,6 +152,30 @@ int main() {
     CHECK(run(in("valorant-setup.exe", pe(0x8664))).score == 5);
     CHECK(!run(in("app-arm64.exe", pe(0xaa64))).canRoute);
     CHECK(!run(in("app.exe", "text")).canRoute);
+
+    QTemporaryDir setup;
+    CHECK(setup.isValid());
+    if (!setup.isValid()) return 1;
+    const QDir work(setup.path());
+    CHECK(work.mkdir("custom images"));
+    const auto custom = work.filePath("custom images");
+    QFile system(custom + "/system.img"), vendor(custom + "/vendor.img");
+    CHECK(system.open(QIODevice::WriteOnly) && system.write("fixture") == 7);
+    system.close();
+    CHECK(!WaydroidState::initialized(work.path()));
+    QFile config(work.filePath("waydroid.cfg"));
+    CHECK(config.open(QIODevice::WriteOnly));
+    CHECK(config.write("[waydroid]\nimages_path = " + custom.toUtf8() + "\n") > 0);
+    config.close();
+    CHECK(work.mkdir("rootfs"));
+    CHECK(!WaydroidState::initialized(work.path()));
+    CHECK(vendor.open(QIODevice::WriteOnly));
+    CHECK(!WaydroidState::initialized(work.path()));
+    CHECK(vendor.write("fixture") == 7);
+    vendor.close();
+    CHECK(WaydroidState::initialized(work.path()));
+    CHECK(work.rmdir("rootfs"));
+    CHECK(!WaydroidState::initialized(work.path()));
 
     Input uninitialized = in("app.apk", QByteArray("PK\x03\x04", 4));
     uninitialized.androidInitialized = false;

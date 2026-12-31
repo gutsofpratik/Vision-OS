@@ -2,6 +2,7 @@
 #include "permedit.h"
 #include "fulldiskprivacy.h"
 #include "compatroute.h"
+#include "waydroidstate.h"
 #include "installgate.h"
 #include "trustedexe.h"
 #include "storeqa.h"
@@ -1708,6 +1709,13 @@ QVariantList StoreBackend::lanes() const {
         // ship in /usr/bin on Arch, a ~/.local/bin shadow must
         // not report the lane available or stand in for it.
         const QString found = trustedExe(exe);
+        if (!found.isEmpty() && exe == QLatin1String("waydroid")
+                && !WaydroidState::initialized()) {
+            return QVariantMap{{QStringLiteral("name"), name},
+                               {QStringLiteral("tool"), tool},
+                               {QStringLiteral("available"), false},
+                               {QStringLiteral("note"), QStringLiteral("Set up Waydroid with system and vendor images on a Binder-capable host.")}};
+        }
         return QVariantMap{{QStringLiteral("name"), name},
                            {QStringLiteral("tool"), tool},
                            {QStringLiteral("available"), !found.isEmpty()},
@@ -2402,9 +2410,7 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
         || !trustedExe(v.tool).isEmpty();
     in.toolPresent = toolPresent;
     if (v.lane == QLatin1String("Android")) {
-        in.androidInitialized =
-            QFileInfo::exists(QStringLiteral("/var/lib/waydroid/images/system.img"))
-            || QFileInfo::exists(QStringLiteral("/usr/share/waydroid-extra/images/system.img"));
+        in.androidInitialized = WaydroidState::initialized();
     }
     CompatRoute::applyGates(v, in);
     QVariantList blockersList, factorsList;
