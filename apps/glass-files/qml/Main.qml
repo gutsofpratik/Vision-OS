@@ -262,20 +262,10 @@ GlassWindow {
         || emptyTrashAlert.shown || deleteSavedAlert.shown
     readonly property bool textEditing: searchField.inputFocus
         || win.roleOf(win.activeFocusItem) === Accessible.EditableText
-    readonly property bool ctrlKeysLive:
-        !win.textEditing && !win.sheetOpen
-    readonly property bool bareKeysLive:
-        !win.textEditing && !win.sheetOpen && win.focusIsBare()
-    // Batch742 F1: a modal sheet/alert (or any EditableText
-    // focus) owns Ctrl+A/C/X/V/Z/... -- window Shortcuts win
-    // over the focused item, so ungated they acted on the
-    // files behind the sheet instead of the text in it.
-    // (sheetOpen itself is the batch962 union above, which
-    // also covers quickLook; one definition only.)
-    readonly property bool editingText:
-        win.roleOf(win.activeFocusItem) === Accessible.EditableText
-    readonly property bool fileKeysLive:
-        !win.sheetOpen && !quickLook.visible && !win.editingText
+    // SearchPill also reports focus while its internal editor is active.
+    // Keep window shortcuts out of search, sheet fields and Quick Look.
+    readonly property bool fileKeysLive: !win.textEditing && !win.sheetOpen
+    readonly property bool bareKeysLive: win.fileKeysLive && win.focusIsBare()
     // Batch742 F8: shared Edit menu for SheetFields (removal-
     // based rows, never faded -- inapplicable rows are absent).
     function openSheetEditMenu(field, x, y) {
@@ -1726,9 +1716,6 @@ GlassContextMenu { id: tabMenu
         signal cancelled()
         signal confirmed()
         signal invalidAttempt()
-        // batch962 F3 tryConfirm == confirm(): primaryEnabled
-        // check + invalid feedback + one-fire latch (below).
-        function tryConfirm() { confirm() }
         spacing: 8
         LayoutMirroring.enabled:
             Qt.application.layoutDirection === Qt.RightToLeft
@@ -3160,7 +3147,7 @@ GlassContextMenu { id: tabMenu
             Accessible.onPressAction: win.dismissNotice() } }
     // ---- Shortcuts ----
     // batch962 F1/F2: Tab traverses focus (F6 swaps panes); every
-    // Ctrl file verb is gated on ctrlKeysLive so text fields and
+    // Ctrl file verb is gated on fileKeysLive so text fields and
     // sheets keep Ctrl+A/C/X/V/Z/1-4/T/W for themselves.
     Shortcut { sequence: "Ctrl+Shift+N"
                enabled: win.fileKeysLive
@@ -3177,7 +3164,7 @@ GlassContextMenu { id: tabMenu
     Shortcut { sequence: "Ctrl+Shift+Tab"; enabled: win.fileKeysLive
                onActivated: win.cycleTab(-1) }
     Shortcut { sequence: "F6"
-               enabled: win.dualPane && !win.sheetOpen
+               enabled: win.dualPane && win.fileKeysLive
         onActivated: win.switchPane() }
     Shortcut { sequence: "Ctrl+1"; enabled: win.fileKeysLive
                onActivated: win.activeModel.viewMode = "icons" }

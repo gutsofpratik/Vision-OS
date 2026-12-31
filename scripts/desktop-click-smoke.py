@@ -156,6 +156,23 @@ def check(name):
                 click(96,22)
                 assert w < grab("history").width < 2*w, "history"
             if name == "files":
+                xdo("key", "ctrl+shift+n")
+                time.sleep(.5)
+                xdo("type", "--delay", "35", "invalid/name")
+                xdo("key", "Return")
+                time.sleep(.4)
+                xdo("key", "ctrl+a")
+                xdo("type", "--delay", "35", "QA-folder")
+                xdo("key", "Return")
+                time.sleep(.8)
+                assert (home / "QA-folder").is_dir(), "folder sheet edit and confirm"
+                assert not (home / "invalid").exists(), "invalid folder accepted"
+                xdo("key", "ctrl+f")
+                time.sleep(.3)
+                xdo("key", "ctrl+w")
+                time.sleep(.3)
+                assert xdo("getwindowname", win), "Ctrl+W closed Files while searching"
+                xdo("key", "Escape")
                 click(75,120)
                 assert delta(grab("applications"), closed, (0,80,214,320)) > 600, "Applications"
             if name == "store":

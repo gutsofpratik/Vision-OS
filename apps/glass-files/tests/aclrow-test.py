@@ -73,7 +73,7 @@ check("F9 label elide+tooltip", "maximumLineCount: 2" in acl and "elide: Text.El
 check("F9 chip width capped+elide", "Math.min(aclText.implicitWidth + 18" in acl)
 check("F9 RTL mirroring", "LayoutMirroring.enabled" in gi)
 # F10 appearance
-check("F10 IC selection", "selection: increaseContrast" in theme)
+check("F10 IC selection", "increaseContrast ?" in theme.split("property color selection:", 1)[1].split("property color", 1)[0])
 check("F10 IC disabledCapsule", "disabledCapsule: increaseContrast" in theme)
 check("F10 effective ink up", "color: Theme.text" in acl.split("effectiveText")[1][:300]
       if "effectiveText" in acl else False)

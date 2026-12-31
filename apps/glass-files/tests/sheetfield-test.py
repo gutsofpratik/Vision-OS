@@ -35,7 +35,7 @@ shortcuts = section("// ---- Shortcuts ----", "\n}\n")
 # (no sheet open + focus not EditableText).
 check("F1 sheetOpen covers sheets+alerts",
       "readonly property bool sheetOpen:" in main
-      and "savedSearchSheet.visible" in main
+      and "savedSearchSheet.shown" in main
       and "emptyTrashAlert.shown" in main)
 check("F1 editingText via EditableText role",
       "Accessible.EditableText" in main
@@ -101,7 +101,9 @@ check("F6 resetChoice does not steal focus",
       section("function resetChoice()", "function confirmChoice()"))
 check("F6 Up/Down/Page keys forwarded via keyTarget",
       "keyTarget: appList" in main and "Keys.onDownPressed" in sf
-      and "Keys.onPageDownPressed" in sf)
+      and "Keys.onUpPressed" in sf
+      and all("Qt.Key_Page" + key in sf for key in ("Up", "Down"))
+      and all(f"sf.moveKeyTarget({step})" in sf for step in (-10, -1, 1, 10)))
 
 # F9: stale text cleared / select-all, invalid reason, tooltip.
 check("F9 focusField selects all",

@@ -38,7 +38,8 @@ chk("F3 grid description tags", "Accessible.description" in grid and "tagged" in
 chk("F3 column description tags", "Accessible.description" in col and "tagged" in col)
 chk("F3 sidebar tag role+name+selected",
     "Accessible.role: Accessible.ListItem" in side
-    and "Accessible.selected: root.model.tagFilter" in side)
+    and "Accessible.name: tagItem.modelData" in side
+    and "Accessible.selected: root.model.tagFilter === tagItem.modelData" in " ".join(side.split()))
 # F4: hover tooltip naming tags, no new control
 chk("F4 GlassTooltip on hover", "GlassTooltip" in td and "HoverHandler" in td)
 chk("F4 no MouseArea control in TagDots", "MouseArea {" not in td)

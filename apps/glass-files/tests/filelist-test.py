@@ -36,7 +36,10 @@ chk("F7 chevron beside sorted label, dead/far chevrons gone", q.count("chevron-d
 chk("F7 header wheel forwards", "onWheel" in q)
 # F8
 chk("F8 row focusable+ring+AT open/context", "Accessible.focusable: true" in q and "onOpenAction" not in q and "Accessible.onPressAction: root.openSelection" in q)
-chk("F8 description size/date, list role/count, group heading", "row.kind + \", \" + row.size" in q and "Accessible.List" in q and "Accessible.Heading" in q)
+description = q.split("Accessible.description: row.kind", 1)[1].split("Accessible.selected:", 1)[0]
+chk("F8 description size/date, list role/count, group heading",
+    all(token in description for token in ("row.size", "row.added"))
+    and "Accessible.List" in q and "root.model.count" in q and "Accessible.Heading" in q)
 # F9
 chk("F9 edge autoscroll + dragging reset + mime once", "edgeScroll" in q and "root.dragging = false" in q and "dragMimeCache" in q)
 chk("F9 mimeData not recomputed per delegate", "Drag.mimeData: root.dragMime(row.index)" not in q)

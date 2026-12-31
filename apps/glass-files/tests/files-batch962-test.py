@@ -10,11 +10,11 @@ icon=read("apps/glass-files/qml/IconView.qml"); gal=read("apps/glass-files/qml/G
 grp=read("apps/glass-files/qml/GroupedGrid.qml"); info=read("apps/glass-files/qml/GetInfo.qml")
 ficon=read("apps/glass-files/qml/FileIcon.qml"); cpp=read("apps/glass-files/src/filesmodel.cpp")
 checks=[
- ("F1 no Tab pane hijack, F6 gated", 'sequence: "Tab"' not in main and 'sequence: "F6"' in main and "ctrlKeysLive" in main),
- ("F1 DropRow focus+keys+ring", "dropRow.activeFocus" in side and "Keys.onSpacePressed: dropRow.clicked()" in side),
+ ("F1 no Tab pane hijack, F6 gated", 'sequence: "Tab"' not in main and 'sequence: "F6"' in main and "win.dualPane && win.fileKeysLive" in main),
+ ("F1 DropRow focus+keys+ring", "dropRow.activeFocus" in side and "dropRow.activate()" in side.split("id: dropRow",1)[1].split("Keys.onSpacePressed:",1)[1][:190] and "if (dropRow._usable) dropRow.clicked()" in side),
  ("F1 tab cells focusable", "tabCell.activeFocus" in main and "activeFocusOnTab: true" in main),
- ("F2 ctrl shortcuts gated on text/sheet", "readonly property bool ctrlKeysLive" in main and main.count("enabled: win.ctrlKeysLive")>=10),
- ("F3 sheet accept via tryConfirm", "function tryConfirm()" in main and ".confirmed()" not in main.split("onAccepted")[1][:200] and main.count("tryConfirm()")>=6),
+ ("F2 ctrl shortcuts gated on text/sheet", "fileKeysLive: !win.textEditing && !win.sheetOpen" in main and "textEditing: searchField.inputFocus" in main and main.count("enabled: win.fileKeysLive")>=10),
+ ("F3 sheet accept via guarded confirm", "function confirm()" in main and "if (primaryEnabled)" in main and main.count("Btn.confirm()") >= 8 and "onAccepted:" in main and not any(".confirmed()" in line for line in main.splitlines() if "onAccepted:" in line)),
  ("F4 columns context+background+middle signals", "signal contextRequested" in col and "signal backgroundContext" in col and "onContextRequested" in pane),
  ("F4 columns selection drives verbs/QL", "selectedCount > 0" in main and "selectedPaths()" in main and "renamePath" in cpp and "duplicatePath" in cpp),
  ("F4 rename F2 not Return", 'shortcut: "F2"' in main and 'sequence: "F2"' in main),

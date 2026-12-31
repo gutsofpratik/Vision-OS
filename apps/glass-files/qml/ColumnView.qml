@@ -616,8 +616,9 @@ Item {
                                 [entryRow.modelData.kind || "",
                                  entryRow.modelData.size || "",
                                  entryRow.modelData.modified || "",
-                                 (entryRow.modelData.tags || [])
-                                     .join(", ")]
+                                 (entryRow.modelData.tags || []).length > 0
+                                     ? qsTr("tagged %1").arg(entryRow.modelData.tags.join(", "))
+                                     : ""]
                                 .filter(function(x) {
                                     return x.length > 0 }).join(", ")
                                 + (root.multiPaths.length > 1
