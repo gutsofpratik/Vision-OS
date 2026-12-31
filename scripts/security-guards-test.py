@@ -11460,14 +11460,20 @@ check("D720 Mirroring honours Local Network master OFF",
 
 # batch962 guard
 # --- (renumbered, batch962) frontend batch962: Files batch958 F1-F10 (Tab focus,
-# Ctrl gates in text/sheets, sheet tryConfirm, Columns verbs via
+# Ctrl gates in text/sheets, guarded confirm, Columns verbs via
 # paths, tab grammar, inspector overlay, empty/grouped honesty,
 # QL stepping, RTL/accentText/Clear tokens). Renumber by landing
 # order vs READY pile (D507 claimed), never force.
 _f962 = read("apps/glass-files/qml/Main.qml")
 check("D721 Files batch962 keyboard/columns/tabs/RTL",
-      "batch962" in _f962 and "ctrlKeysLive" in _f962
-      and "function tryConfirm()" in _f962
+      "batch962" in _f962
+      and "fileKeysLive: !win.textEditing && !win.sheetOpen" in _f962
+      and "textEditing: searchField.inputFocus" in _f962
+      and _f962.count("enabled: win.fileKeysLive") >= 10
+      and "function confirm()" in _f962
+      and "if (primaryEnabled) sb._fire(true)" in _f962
+      and "if (sb._fired || !sb._live()) return" in _f962
+      and _f962.count("Btn.confirm()") >= 8
       and 'sequence: "Tab"' not in _f962
       and "LayoutMirroring.enabled" in _f962
       and "renamePath" in read("apps/glass-files/src/filesmodel.cpp")
