@@ -56,6 +56,7 @@ GlassWindow {
     property bool installing: false
     property bool descExpanded: false
     property real returnScroll: 0
+    readonly property bool offline: Store.connectivityKnown && !Store.online
     readonly property bool discovering: win.page === "discover" && !win.searching
     readonly property bool loadingPage: win.discovering ? Store.discoverBusy : Store.loadingResults
     // True only for an explicit sidebar search: browse pages
@@ -1657,6 +1658,8 @@ GlassWindow {
                                    text: Store.pacmanAvailable
                                        ? (Store.systemUpdates.length > 0
                                           ? qsTr("%1 Arch update(s)%2 available.").arg(Store.systemUpdates.filter(r => (r.source || "Arch") === "Arch").length).arg(Store.systemUpdates.some(r => r.source === "AUR") ? qsTr(" and %1 AUR update(s) (not applied by Update Now)").arg(Store.systemUpdates.filter(r => r.source === "AUR").length) : "")
+                                          : win.offline ? qsTr("Reconnect to check for system updates.")
+                                          : Store.systemPartial ? qsTr("The system update check was incomplete.")
                                           : qsTr("No system updates found at the last check."))
                                        : qsTr("System updates aren't available on this computer.") }
                             Text { textFormat: Text.PlainText; width: parent.width - 28; wrapMode: Text.Wrap
@@ -1748,9 +1751,10 @@ GlassWindow {
                                height: emptySystem.visible ? emptySystem.implicitHeight : 0
                             EmptyState { id: emptySystem; anchors.horizontalCenter: parent.horizontalCenter
                                          visible: Store.systemUpdates.length === 0 && !Store.busy
+                                                  && !win.offline && !Store.systemPartial && Store.pacmanAvailable
                                          icon: "check"
-                                         title: qsTr("System is up to date")
-                                         detail: qsTr("Arch system packages are checked read-only (checkupdates).") } } }
+                                         title: qsTr("No system updates listed")
+                                         detail: qsTr("Use Check for Updates to refresh the package list.") } } }
                     Row { visible: Store.busy; spacing: 12
                         ProgressRing { value: Store.progress
                                        label: Store.busyLabel ? Store.busyLabel
@@ -1844,13 +1848,13 @@ GlassWindow {
                                height: emptyUpdates.visible ? emptyUpdates.implicitHeight : 0
                         EmptyState { id: emptyUpdates; anchors.horizontalCenter: parent.horizontalCenter
                                          visible: Store.updates.length === 0 && !Store.busy
-                                         icon: "check"
-                                         title: Store.updatesPartial
-                                                ? qsTr("Couldn't check everything")
-                                                : qsTr("You're up to date")
-                                         detail: Store.updatesPartial
-                                                ? qsTr("Part of the update check failed, so whether updates exist is unknown — not \"up to date\". Check again when you're online.")
-                                                : qsTr("No Arch or Flatpak app updates are available.") }
+                                         icon: win.offline || Store.updatesPartial ? "download" : "check"
+                                         title: win.offline ? qsTr("App updates unavailable offline")
+                                                : Store.updatesPartial ? qsTr("Couldn't check everything")
+                                                : qsTr("No app updates listed")
+                                         detail: win.offline || Store.updatesPartial
+                                                ? qsTr("Check again when you're online.")
+                                                : qsTr("Use Check for Updates to refresh the app list.") }
                         } }
                     GlassButton {
                         visible: Store.updates.length

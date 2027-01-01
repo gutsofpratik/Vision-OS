@@ -1889,6 +1889,9 @@ void StoreBackend::openUpdates() {
     if (!m_appStream.loaded()) prepareSources();
     refreshFamilyShared();
     refresh();
+    // Keep the installed library usable offline. A cached empty package
+    // database cannot establish that the system is current.
+    if (knownOffline()) return;
     checkUpdates();
     checkSystemUpdates();
 }
