@@ -65,15 +65,8 @@ GlassWindow {
     // colours (yellow/teal) where white text is unreadable.
     readonly property color onAccent: Theme.accentInk
     property string pane: Backend.initialPane
-    // Open lag: shell paints first, pane after (Dec 23) made
-    // first-open SERIAL -- pane compile waited for frameSwapped,
-    // and when the swap stalled (software GL/occlusion) the
-    // 1200 ms fallback below guaranteed a blank window. Dec 26:
-    // the WANTED pane's async Loader starts immediately, in
-    // parallel with first paint (asynchronous incubation compiles
-    // off the GUI thread and creates gradually); only the
-    // non-wanted preload groups still wait for shellPainted.
-    property bool shellPainted: false
+    // Begin the requested group immediately. Opening other groups is
+    // demand driven, and revisiting one reuses its existing controls.
     // True only after a frame actually swapped with the wanted
     // pane's content laid out. The old spinner keyed off
     // contentHeight alone, which flips before paint, so it hid
@@ -81,15 +74,8 @@ GlassWindow {
     property bool contentPainted: false
     onPaneChanged: { win.contentPainted = false
                      Qt.callLater(win.revealSidebar) }
-    // Fallback: if frameSwapped stalls (software GL / occluded
-    // first frame), content must still load -- keying pane
-    // creation solely to frameSwapped left first-open content
-    // stuck blank/input-dead (Pratik Dec 23).
-    Timer { interval: 1200; running: !win.shellPainted
-            onTriggered: win.shellPainted = true }
     Connections { target: win
         function onFrameSwapped() {
-            if (!win.shellPainted) win.shellPainted = true
             if (!win.contentPainted && win.activePaneItem
                     && win.activePaneItem.contentHeight > 200)
                 win.contentPainted = true } }
@@ -913,24 +899,11 @@ GlassWindow {
                              anchors.horizontalCenter: parent.horizontalCenter
                              icon: "search"; title: qsTr("No matches")
                              detail: qsTr("Try “awaz” for Sound, “roshni” for Brightness, or “glass” for Appearance.") } } }
-        // Live panes: lazy Loader per group + idle preload (Pratik
-        // Dec 20: every click delayed). Startup instantiates only
-        // the visible group; remaining groups preload staggered
-        // after first frame, then clicks are instant visibility
-        // flips. Async preload starts after 350 ms and advances
-        // every 650 ms. Synchronous
-        // instantiation of these 1.3k-3.2k-line groups at 80 ms
-        // intervals froze the window right after open, and clicks
-        // queued behind it read as select lag/crash (optimisation
-        // lane Dec 20). A wanted pane that is still incubating
-        // finishes in the background over the content surface
-        // instead of blocking the click.
         Item { anchors.top: parent.top; anchors.topMargin: 56
                anchors.bottom: parent.bottom
                anchors.left: parent.left; anchors.right: parent.right
                // Hidden while searching: its surface rectangle
                // occluded the search results (see resFlick z).
-               // Loaders/Timer inside keep incubating unseen.
                visible: search.text.length === 0
             // Real bottom-right window corner; square where it
             // meets the sidebar divider / toolbar (Dec 26).
@@ -938,22 +911,12 @@ GlassWindow {
                            color: Theme.contentSurface
                            radiusTopLeft: 0; radiusTopRight: 0
                            radiusBottomLeft: 0 }
-            property int preload: 0
-            // Start only after the current pane lays out. Remember any
-            // group the user opens before its scheduled preload.
-            Timer { interval: parent.preload === 0 ? 350 : 650
-                    repeat: true
-                    running: parent.preload < 4
-                             && win.activePaneItem !== null
-                             && win.activePaneItem !== undefined
-                             && win.activePaneItem.contentHeight > 200
-                    onTriggered: parent.preload++ }
             Loader { id: connectLoader; anchors.fill: parent
                      asynchronous: true
                      property bool visited: false
                      onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
-                     active: wanted || visited || (win.shellPainted && parent.preload >= 1)
+                     active: wanted || visited
                      visible: search.text.length === 0 && wanted
                      source: "Team1ConnectPane.qml"
                      // Bound components cannot capture win from an
@@ -968,7 +931,7 @@ GlassWindow {
                      property bool visited: false
                      onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
-                     active: wanted || visited || (win.shellPainted && parent.preload >= 2)
+                     active: wanted || visited
                      visible: search.text.length === 0 && wanted
                      source: "Team1PersonalPane.qml"
                      // Bound components cannot capture win from an
@@ -983,7 +946,7 @@ GlassWindow {
                      property bool visited: false
                      onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
-                     active: wanted || visited || (win.shellPainted && parent.preload >= 3)
+                     active: wanted || visited
                      visible: search.text.length === 0 && wanted
                      source: "Team1SystemPane.qml"
                      // Bound components cannot capture win from an
@@ -998,7 +961,7 @@ GlassWindow {
                      property bool visited: false
                      onWantedChanged: if (wanted) visited = true
                      readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
-                     active: wanted || visited || (win.shellPainted && parent.preload >= 4)
+                     active: wanted || visited
                      visible: search.text.length === 0 && wanted
                      source: "Team1InputPane.qml"
                      // Bound components cannot capture win from an

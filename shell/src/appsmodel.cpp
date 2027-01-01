@@ -1,4 +1,5 @@
 #include "appsmodel.h"
+#include <utility>
 #ifdef GLASS_HAVE_GLOBAL_ACCEL
 #include <KGlobalAccel>
 #include <QAction>
@@ -663,7 +664,7 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     // Bounded filename index, cached for 15 s per root set.
     // The walk keeps the old contract exactly (depth <= 4,
     // <= 8,000 entries scanned, hidden skipped, same traversal
-    // order and duplicate roots), but typing now filters the
+    // order and unique paths), but typing now filters the
     // in-memory index instead of re-walking the home tree and
     // re-lowercasing every filename on every keystroke. A file
     // created mid-session appears within the TTL; filename
@@ -679,17 +680,21 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
         // indexed once per containing root and Search showed
         // every home file two or more times. First root wins.
         QSet<QString> indexedPaths, watched;
+        // Documents etc. are searched before Home. Do not enumerate
+        // their contents again and spend the scan budget on duplicates.
+        QSet<QString> visitedDirs;
         int scanned=0;
         const std::function<void(const QString&,int)> walk=
             [&](const QString& dir,int depth){
-            if(depth>4||scanned>8000) return;
+            if(depth>4||scanned>=8000 || visitedDirs.contains(dir)) return;
+            visitedDirs.insert(dir);
             if (watched.size() < 256 && QDir(dir).exists()) watched.insert(dir);
             const QFileInfoList items=QDir(dir).entryInfoList(
                 QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot
                     |QDir::Readable,
                 QDir::DirsFirst|QDir::Name);
             for(const QFileInfo& item:items){
-                if(scanned>8000) return;
+                if(scanned>=8000) return;
                 ++scanned;
                 if(item.fileName().startsWith(QLatin1Char('.')))
                     continue;
@@ -726,12 +731,14 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     // match set is kept, not just the shown limit, so raising
     // the limit or narrowing further stays exact.
     QVector<int> matches;
-    const bool narrow = !m_fileSearchQuery.isEmpty()
-        && q.size() > m_fileSearchQuery.size()
-        && q.startsWith(m_fileSearchQuery)
-        && m_fileSearchRoots == rootsKey
+    const bool sameIndex = m_fileSearchRoots == rootsKey
         && m_fileSearchIndexMs == m_fileIndexBuiltMs;
-    if (narrow) {
+    const bool narrow = sameIndex && !m_fileSearchQuery.isEmpty()
+        && q.size() > m_fileSearchQuery.size()
+        && q.startsWith(m_fileSearchQuery);
+    if (sameIndex && q == m_fileSearchQuery) {
+        matches = m_fileSearchMatches;
+    } else if (narrow) {
         matches.reserve(m_fileSearchMatches.size());
         for (int i : m_fileSearchMatches)
             if (m_fileIndex[i].nameLower.contains(q))
@@ -745,7 +752,7 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     m_fileSearchMatches = matches;
     m_fileSearchRoots = rootsKey;
     m_fileSearchIndexMs = m_fileIndexBuiltMs;
-    for (int i : matches) {
+    for (int i : std::as_const(matches)) {
         const FileIndexEntry& item = m_fileIndex[i];
         out.push_back(QVariantMap{{QStringLiteral("name"),item.name},
             {QStringLiteral("path"),item.path},

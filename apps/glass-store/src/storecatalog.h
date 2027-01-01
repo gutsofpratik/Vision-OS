@@ -61,6 +61,28 @@ inline QVariantList parse(const QByteArray& data, QJsonArray* index = nullptr) {
     return rows;
 }
 
+constexpr int pageSize = 48;
+constexpr int maxPageBytes = 512 * 1024;
+struct Page {
+    QVariantList rows;
+    int total = 0;
+    QString revision;
+};
+
+inline Page parsePage(const QByteArray &data, int page) {
+    if (page < 0 || page > 20000 / pageSize || data.size() > maxPageBytes) return {};
+    const auto root = QJsonDocument::fromJson(data).object();
+    const int total = root.value("total").toInt(-1);
+    const auto revision = root.value("revision").toString();
+    static const QRegularExpression version(QStringLiteral(R"(\A[a-f0-9]{64}\z)"));
+    if (root.value("page").toInt(-1) != page || root.contains("packages")
+        || total <= page * pageSize || total > 20000 || !version.match(revision).hasMatch()
+        || root.value("apps").toArray().size() != qMin(pageSize, total - page * pageSize))
+        return {};
+    // Same allowlist and duplicate checks as the complete snapshot.
+    return {parse(data), total, revision};
+}
+
 // Keep libraries and CLI tools searchable without adding them to Discover.
 // Limit the initial matches and always retain an exact package-name match.
 inline QVariantList search(const QJsonArray& records, const QString& query) {

@@ -224,18 +224,8 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     if (restartLatchActive())
         m_sysStatus = tr("Restart to use the new kernel/core "
                          "packages from an earlier update.");
-    // Defaults + login items are cheap and shown on several panes;
-    // read them once at startup (deferred: the singleton is created
-    // during QML binding evaluation). Known Wi-Fi stays on-demand.
-    // Idle warm-up only, well after first paint: at 0 ms these
-    // three probe chains competed with pane incubation and the
-    // wanted pane's own refreshReal (which re-reads defaults
-    // itself), feeding the open lag + timeout banners (Dec 23).
-    QTimer::singleShot(25000, this, [this] {
-        refreshDefaultApps();
-        refreshLoginItems();
-        // Network and Security request firewall state on entry.
-    });
+    // Default applications and login items are requested by the visible
+    // Personal/Input pane. Do not start those subprocesses on an idle timer.
 }
 
 QSettings& SettingsBackend::localSettings() const {

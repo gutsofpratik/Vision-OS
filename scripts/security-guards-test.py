@@ -6024,7 +6024,8 @@ check("D430 ProgressRing spin-reset/repaint/AT/fade/label/click",
       and "visible: busyCluster.visible" in _ring407
       and _ring407.count("visible: Store.busy }") == 2
       and 'label: qsTr("Loading apps' in _ring407
-      and "visible: Store.loadingResults" in _ring407
+      and "win.discovering ? Store.discoverBusy : Store.loadingResults" in _ring407
+      and _ring407.count("visible: win.loadingPage") == 2
       and "visible: win.installing" in _ring407)
 
 # batch412 guard

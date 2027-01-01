@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 # Network: QNetworkInformation reachability for honest offline state
 # (unknown when no backend answers; never guessed).
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Network)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Network Concurrent)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
 qt_add_executable(glass-store src/main.cpp src/backend.cpp src/appstream.cpp)
 # AppStream catalogs are usually gzip-compressed; zlib is optional so
@@ -26,7 +26,7 @@ set_target_properties(glass-store PROPERTIES
     QT_QML_IMPORT_PATH "${GLASSUI_QML_IMPORT_PATH}")
 target_include_directories(glass-store PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../common) # QML singleton registration includes backend header
 target_link_libraries(glass-store PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network GlassUI::glass-ui)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network Qt6::Concurrent GlassUI::glass-ui)
 install(TARGETS glass-store RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.glassos.Store.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
@@ -101,10 +101,13 @@ if(Python3_FOUND AND EXISTS "/usr/share/swcatalog/xml/extra.xml.gz"
         endforeach()
     endif()
     add_custom_command(OUTPUT "${catalog}"
+        BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/store-paged-v1/0.json"
         COMMAND "${Python3_EXECUTABLE}" "${generator}" "${catalog}" ${catalog_args}
         DEPENDS "${generator}" ${catalog_dbs} /usr/share/swcatalog/xml/core.xml.gz
                 /usr/share/swcatalog/xml/extra.xml.gz VERBATIM)
     add_custom_target(store-catalog DEPENDS "${catalog}")
     add_dependencies(glass-store store-catalog)
+    install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/store-paged-v1"
+            DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-store FILES_MATCHING PATTERN "*.json")
     install(FILES "${catalog}" DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-store)
 endif()

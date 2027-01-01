@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <QFileSystemWatcher>
 #include "appstream.h"
+#include "storecatalog.h"
 #include "downloadpolicy.h"
 // Store backend: real Flatpak remote search / remote-info / dry-run /
 // per-user install / uninstall (with leftover scan) / update, streamed
@@ -41,20 +42,18 @@ class StoreBackend : public QObject {
     QML_NAMED_ELEMENT(Store)
     QML_SINGLETON
     Q_PROPERTY(QString status READ status NOTIFY changed)
-    Q_PROPERTY(QVariantList installed READ installed NOTIFY changed)
+    Q_PROPERTY(QVariantList installed READ installed NOTIFY libraryChanged)
     // Family sharing (Settings > Family): other local
     // accounts' shared app libraries / Flatpak remotes, read
     // from /var/lib/vision/family/<user>/*.json.
     Q_PROPERTY(QVariantList familyShared READ familyShared
                NOTIFY changed)
-    Q_PROPERTY(QVariantList results READ results NOTIFY changed)
-    // Discover rows: the merged server and local AppStream catalogue
-    // (every installable component, no first-batch cap), shown
-    // until a search/category result lands. QML paginates
-    // rendering; the count is the real total.
-    Q_PROPERTY(QVariantList discoverRows READ discoverRows
-               NOTIFY changed)
-    Q_PROPERTY(QVariantList updates READ updates NOTIFY changed)
+    Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)
+    Q_PROPERTY(QVariantList discoverRows READ discoverRows NOTIFY discoverChanged)
+    Q_PROPERTY(int discoverTotal READ discoverTotal NOTIFY discoverChanged)
+    Q_PROPERTY(bool discoverBusy READ discoverBusy NOTIFY discoverChanged)
+    Q_PROPERTY(bool discoverMore READ discoverMore NOTIFY discoverChanged)
+    Q_PROPERTY(QVariantList updates READ updates NOTIFY libraryChanged)
     Q_PROPERTY(QVariantList categories READ categories CONSTANT)
     Q_PROPERTY(QVariantList lanes READ lanes NOTIFY changed)
     Q_PROPERTY(QString jobOutput READ jobOutput NOTIFY changed)
@@ -78,7 +77,7 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QString aurHelper READ aurHelper NOTIFY changed)
     Q_PROPERTY(QVariantList remotes READ remotes NOTIFY changed)
     Q_PROPERTY(QStringList recentSearches READ recentSearches NOTIFY changed)
-    Q_PROPERTY(QVariantList systemUpdates READ systemUpdates NOTIFY changed)
+    Q_PROPERTY(QVariantList systemUpdates READ systemUpdates NOTIFY libraryChanged)
     Q_PROPERTY(QStringList archRepos READ archRepos NOTIFY changed)
     Q_PROPERTY(QString archReposText READ archReposText NOTIFY changed)
     Q_PROPERTY(QString snapshotStatus READ snapshotStatus NOTIFY changed)
@@ -119,7 +118,12 @@ public:
     QVariantList installed() const { return m_installed; }
     QVariantList familyShared() const { return m_familyShared; }
     QVariantList results() const { return m_results; }
-    QVariantList discoverRows();
+    QVariantList discoverRows() const { return m_visibleDiscover; }
+    int discoverTotal() const { return m_discoverTotal; }
+    bool discoverBusy() const { return m_pageBusy || m_fallbackDiscover; }
+    bool discoverMore() const { return m_discoverRows.size() < m_discoverTotal; }
+    Q_INVOKABLE void nextDiscoverPage();
+    Q_INVOKABLE void cancelPendingBrowse();
     QVariantList updates() const { return m_updates; }
     QVariantList categories() const;
     QVariantList lanes() const;
@@ -173,6 +177,7 @@ public:
     QString offloadStatus() const { return m_offloadStatus; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshFamilyShared();
+    Q_INVOKABLE void openUpdates();
     Q_INVOKABLE void search(const QString& query);
     Q_INVOKABLE void browseCategory(const QString& category);
     Q_INVOKABLE void detail(const QString& remote, const QString& appId);
@@ -232,7 +237,12 @@ public:
     // also retry automatically when connectivity returns.
     Q_INVOKABLE void retryQueued(const QString& id);
     Q_INVOKABLE void removeQueued(const QString& id);
-signals: void changed();
+signals:
+    void changed();
+    void resultsChanged();
+    void libraryChanged();
+    void discoverChanged();
+    void metadataReady();
 private:
     bool refuseIfMasterOff();
     bool m_appMgmtMaster = true;
@@ -260,6 +270,16 @@ private:
     QJsonArray m_packageIndex;
     bool m_fetchingCatalog = false;
     void fetchCatalog();
+    void prepareSources(bool forSearch = false, bool force = false);
+    void loadPage(int page);
+    bool acceptPage(int page, const StoreCatalog::Page &data);
+    void publishDiscover();
+    QVariantList m_visibleDiscover, m_lastInstalled, m_lastResults;
+    QVariantList m_lastUpdates, m_lastSystemUpdates;
+    QString m_revision, m_waitingKind, m_waitingText;
+    int m_discoverTotal = 0;
+    bool m_pageBusy = false, m_preparing = false, m_indexRequested = false;
+    bool m_fallbackDiscover = false, m_wantNext = false, m_checkingFirstPage = false;
     QVariantList catalogRows(const QStringList& categories = {});
     QVariantList m_familyShared;
     QVariantList m_systemUpdates;

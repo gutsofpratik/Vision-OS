@@ -100,8 +100,12 @@ GlassGroup {
     // Narrow pane: chevrons shrink (floor 22) instead of the
     // fixed 66/34 capsule clipping a chevron. Natural width
     // keeps the video 30x28 chevrons.
+    // GlassGroup normally derives implicitWidth from its children. These
+    // children shrink to fit the group, so their natural size must be
+    // independent of the assigned width when showing/hiding the toolbar.
+    implicitWidth: root.showForward ? 66 : 34
     readonly property real _chevronW: {
-        var natural = root.showForward ? 66 : 34
+        var natural = root.implicitWidth
         if (root.width <= 0 || root.width >= natural) return 30
         return Math.min(30, Math.max(22,
             (root.width - (root.showForward ? 10 : 6))

@@ -29,5 +29,20 @@ int main() {
     catalog["packages"] = QJsonArray{QJsonArray{"--config", "", "unknown", "1"}};
     if (!StoreCatalog::parse(QJsonDocument(catalog).toJson(), &parsed).isEmpty()
         || parsed != index) return 7;
+    catalog.remove("packages");
+    catalog["page"] = 0;
+    catalog["total"] = 1;
+    catalog["revision"] = QString(64, 'a');
+    auto page = [&]() { return StoreCatalog::parsePage(QJsonDocument(catalog).toJson(), 0); };
+    if (page().rows != rows || page().total != 1) return 8;
+    if (!StoreCatalog::parsePage(QJsonDocument(catalog).toJson(), 1).rows.isEmpty()) return 9;
+    catalog["total"] = 20001;
+    if (!page().rows.isEmpty()) return 10;
+    catalog["total"] = 49;
+    if (!page().rows.isEmpty()) return 11;
+    catalog["page"] = 1;
+    if (StoreCatalog::parsePage(QJsonDocument(catalog).toJson(), 1).rows != rows) return 12;
+    catalog["revision"] = "bad";
+    if (!StoreCatalog::parsePage(QJsonDocument(catalog).toJson(), 1).rows.isEmpty()) return 13;
     return 0;
 }

@@ -31,7 +31,8 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
-        Mon.refresh()
+        win.readyToSample = true
+        Qt.callLater(win.sampleIfVisible)
     }
     // Polling pauses while the window is hidden/minimized (and
     // when the user pauses updates): sampling /proc for a window
@@ -42,7 +43,11 @@ GlassWindow {
     readonly property bool pollActive: !win.updatesPaused && win.visible
         && win.visibility !== Window.Minimized
         && win.visibility !== Window.Hidden
-    onPollActiveChanged: if (win.pollActive) Mon.refresh()
+    // The backend primes the baseline. Sample once after construction
+    // and on resume, even if visibility changed during engine.load().
+    property bool readyToSample: false
+    function sampleIfVisible() { if (win.pollActive) Mon.refresh() }
+    onPollActiveChanged: if (win.pollActive && win.readyToSample) Qt.callLater(win.sampleIfVisible)
     Timer { interval: 550; running: win.pollActive
             onTriggered: Mon.refresh() }
     Timer { id: refreshTimer; interval: win.updateInterval
@@ -80,12 +85,12 @@ GlassWindow {
     function validateSelection() {
         if (quitAlert.shown) return // backend identity guard decides
         if (win.selectedIsGroup) {
-            var found = win.rows().some(function(r) {
+            var found = win.tableRows.some(function(r) {
                 return r.isGroup && r.groupKey === win.selectedGroupKey })
             if (!found) win.clearSelection()
             return }
         if (win.selectedPid <= 0) return
-        var vis = win.rows().some(function(r) {
+        var vis = win.tableRows.some(function(r) {
             return !r.isGroup && r.pid === win.selectedPid })
         var live = Array.from(Mon.processes).some(function(r) {
             return r.pid === win.selectedPid
@@ -176,7 +181,7 @@ GlassWindow {
     // the table itself, never on a row. Network rows have no pid
     // to select (click is inert there too): arrows scroll instead.
     function moveSelection(delta) {
-        var list = win.rows()
+        var list = win.tableRows
         if (list.length === 0) return
         if (win.tab === "network") {
             table.contentY = Math.max(0, Math.min(
@@ -238,6 +243,11 @@ GlassWindow {
         if (!d.sort) d.sort = key
         return d
     }
+    // Share one column layout across the header, cells and accessibility
+    // labels. Building the entire definition table in every cell made
+    // even moving the window trigger thousands of allocations.
+    readonly property var tableColumns: columns()
+    readonly property real fixedColumnWidth: tableColumns.reduce((sum, col) => sum + col.w, 0)
     function columns() {
         var keys = Mon.visibleColumns[win.tab] || Mon.defaultColumns(win.tab)
         return Array.from(keys).map(function(k) { return win.columnDef(k) })
@@ -248,8 +258,7 @@ GlassWindow {
     // then fixed columns scale down instead of the rightmost
     // ones clipping off the table with no way to reach them.
     function columnWidth(col, avail) {
-        var sum = 0, cols = win.columns()
-        for (var i = 0; i < cols.length; i++) sum += cols[i].w
+        const sum = win.fixedColumnWidth
         // Name caps at 340; surplus goes to the fixed columns so
         // numbers do not huddle at the right edge (report 20 #7).
         if (col.w > 0) {
@@ -264,7 +273,7 @@ GlassWindow {
     // F5: total width at honest minimums; beyond the viewport the
     // table scrolls horizontally instead of clipping columns away.
     function tableContentWidth(avail) {
-        var sum = 0, cols = win.columns()
+        var sum = 0, cols = win.tableColumns
         for (var i = 0; i < cols.length; i++) sum += Math.max(64, cols[i].w)
         return Math.max(avail, 140 + sum) }
     function defaultSortKey() {
@@ -371,6 +380,9 @@ GlassWindow {
         if (key === "mtu") return p.mtu > 0 ? String(p.mtu) : "—"
         return String(p[key] !== undefined ? p[key] : "")
     }
+    // Reuse the filtered and sorted sample for selection, navigation,
+    // accessibility and rendering. PID identity is still rechecked live.
+    readonly property var tableRows: rows()
     function rows() {
         var list = Array.from(win.tab === "network" ? Mon.interfaces : Mon.processes)
         if (win.tab !== "network" && win.viewFilter === "mine")
@@ -413,8 +425,8 @@ GlassWindow {
         order.forEach(function(key) {
             var kids = groups[key]
             if (kids.length === 1) { headers.push(kids[0]); return }
-            var main = kids.slice().sort(function(a, b) {
-                return b.rssKb - a.rssKb })[0]
+            var main = kids.reduce(function(best, child) {
+                return child.rssKb > best.rssKb ? child : best })
             var g = Object.assign({}, main)
             g.isGroup = true; g.childCount = kids.length
             g.children = kids
@@ -1155,7 +1167,7 @@ anchors.horizontalCenter: parent.horizontalCenter
         Row { id: headerRow; height: parent.height
               width: win.tableContentWidth(header.width)
               x: -table.contentX
-            Repeater { model: win.columns()
+            Repeater { model: win.tableColumns
                 delegate: Item { id: hcell; required property var modelData
                     required property int index
                     property bool isHeaderCell: true
@@ -1268,7 +1280,7 @@ anchors.horizontalCenter: parent.horizontalCenter
                                             | Qt.MetaModifier | Qt.AltModifier))) {
                 // F3 type-ahead over visible row names.
                 win.typeAhead += event.text; typeAheadTimer.restart()
-                var list = win.rows(), start = 0
+                var list = win.tableRows, start = 0
                 for (var i = 0; i < list.length; i++)
                     if (!list[i].isGroup && list[i].pid === win.selectedPid)
                         start = i + 1
@@ -1299,7 +1311,7 @@ anchors.horizontalCenter: parent.horizontalCenter
                 easing.type: Easing.OutCubic } }
         contentWidth: win.tableContentWidth(table.width)
         flickableDirection: Flickable.HorizontalAndVerticalFlick
-        model: win.rows()
+        model: win.tableRows
         delegate: Item { id: row; required property var modelData
             required property int index
             width: win.tableContentWidth(table.width)
@@ -1322,7 +1334,7 @@ anchors.horizontalCenter: parent.horizontalCenter
             Accessible.selected: row.selected
             Accessible.description:
                 (row.selected ? qsTr("Selected. ") : "")
-                + win.columns().filter(function(c) {
+                + win.tableColumns.filter(function(c) {
                       return c.key !== "name" }).map(function(c) {
                       return c.label + " "
                            + win.cellText(row.modelData, c.key) })
@@ -1339,7 +1351,7 @@ anchors.horizontalCenter: parent.horizontalCenter
                        : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
             Row { anchors.fill: parent
-                Repeater { model: win.columns()
+                Repeater { model: win.tableColumns
                     delegate: Item { id: cell; required property var modelData
                         width: win.columnWidth(cell.modelData,
                                                win.tableContentWidth(table.width))

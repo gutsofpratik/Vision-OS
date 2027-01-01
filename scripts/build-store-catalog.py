@@ -2,6 +2,7 @@
 """Publish a compact list of installable desktop apps from Arch AppStream."""
 import argparse
 import gzip
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -62,6 +63,25 @@ def package_index(sync):
     return sorted(packages.values())
 
 
+# Discover fetches a single small page at a time. Keep the complete v1
+# document for package search and clients installed before paging.
+PAGE_SIZE = 48
+
+
+def publish_pages(output, apps):
+    directory = output.parent / "store-paged-v1"
+    directory.mkdir(exist_ok=True)
+    version = hashlib.sha256(json.dumps(apps, sort_keys=True).encode()).hexdigest()
+    for start in range(0, len(apps), PAGE_SIZE):
+        page = start // PAGE_SIZE
+        block = dict(schema=1, page=page, total=len(apps), revision=version,
+                     apps=apps[start:start + PAGE_SIZE])
+        dest = directory / f"{page}.json"
+        tmp = dest.with_suffix(".tmp")
+        tmp.write_text(json.dumps(block, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(dest)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -78,5 +98,6 @@ if __name__ == "__main__":
     args.output.parent.mkdir(parents=True, exist_ok=True)
     tmp = args.output.with_suffix(".tmp")
     tmp.write_bytes(payload)
+    publish_pages(args.output, result["apps"])
     tmp.replace(args.output)
     print(f'{len(result["apps"])} packages in {args.output}')

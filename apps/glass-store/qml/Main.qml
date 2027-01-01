@@ -42,24 +42,22 @@ GlassWindow {
         : detailFrom === "compatibility" ? qsTr("Compatibility")
         : qsTr("Discover")
     property var compat: null
+    property string checkedPath: ""
     property string leftoverText: ""
     property string pendingUninstall: ""
     property var pendingConfirmApp: null // batch967 F2
     property string pendingConfirmKind: "" // remove|source|reinstall
     property string searchReturnPage: "discover" // batch967 F5
     property string searchReturnCategory: ""
-    property bool browseRestored: false
     property int visibleResultLimit: 60 // batch967 F9 cap+page
     property string typeAheadBuffer: "" // batch967 F6
     property double typeAheadAt: 0
     property var pendingInstall: null // app awaiting install confirm
     property bool installing: false
     property bool descExpanded: false
-    // Rendering pagination only: displayResults always holds
-    // the FULL list and the count label shows its real total;
-    // delegates render in batches so opening Store stays fast
-    // with a full catalogue.
-    property int visibleResults: 48
+    property real returnScroll: 0
+    readonly property bool discovering: win.page === "discover" && !win.searching
+    readonly property bool loadingPage: win.discovering ? Store.discoverBusy : Store.loadingResults
     // True only for an explicit sidebar search: browse pages
     // (Discover/categories) exclude already-installed apps;
     // search still shows them, pill disabled (Dec 22).
@@ -68,6 +66,9 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+["; enabled: win.page === "detail" // batch642 F1
                onActivated: win.closeDetail() }
     Connections { target: Store
+        function onMetadataReady() {
+            if (win.page === "detail" && win.detailApp) win.populateDetail(win.detailApp)
+        }
         function onChanged() {
             if (win.installing && !Store.busy) {
                 win.installing = false
@@ -97,18 +98,12 @@ GlassWindow {
         : page === "categories" ? qsTr("Browse every category")
         : page === "updates" ? qsTr("System and app updates, and your apps")
         : ""
-    // Results, optionally re-sorted client-side; the data itself is
-    // exactly what the remote returned.
+    // Page data changes independently of installer progress and connectivity.
+    readonly property var sourceRows: !win.browsePage ? []
+        : win.discovering ? Store.discoverRows
+        : win.page === "categories" && !win.currentCategory ? [] : Store.results
     readonly property var displayResults: {
-        // Discover shows real AppStream catalogue rows until a
-        // search/category result lands — never zero rows/Get
-        // (batch5: seeded search returns nothing without a
-        // remote/pacman, catalogue is local and real).
-        let rows = (win.page === "discover"
-                      && !win.searching && !win.currentCategory
-                      && (Store.results.length === 0
-                          || win.browseRestored)
-                      ? Store.discoverRows : Store.results).slice()
+        let rows = win.sourceRows.slice()
         if (!win.searching)
             rows = rows.filter(r => !r.installed)
         // Live pacman results can arrive after the indexed match.
@@ -116,7 +111,7 @@ GlassWindow {
         if (win.searching) {
             const exact = rows.findIndex(r => String(r.appId).toLowerCase() === win.submittedTerm)
             if (exact > 0) rows.unshift(rows.splice(exact, 1)[0])
-        } else {
+        } else if (!win.discovering) {
             rows.sort((a, b) => String(a.name).localeCompare(String(b.name)))
         }
         return rows
@@ -131,10 +126,11 @@ GlassWindow {
         }
         return out.slice(0, 12)
     }
-    readonly property int rawResultCount: (win.page === "discover"
-        && !win.searching && !win.currentCategory
-        && (Store.results.length === 0 || win.browseRestored)
-        ? Store.discoverRows : Store.results).length
+    readonly property int rawResultCount: win.sourceRows.length
+    readonly property bool hasMorePages: win.discovering && Store.discoverMore
+    function requestMore() {
+        if (win.hasMorePages) Store.nextDiscoverPage()
+    }
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
@@ -200,7 +196,8 @@ GlassWindow {
         // on Updates with its Update Now card.
         if (win.sourceOf(app) === "Flatpak")
             Store.updateApp("Flatpak", app.appId)
-        else { win.page = "updates"; Store.checkSystemUpdates() }
+        else if (win.page === "updates") Store.checkSystemUpdates()
+        else win.page = "updates"
     }
     function sourceLabel(app) {
         const src = win.sourceOf(app)
@@ -254,7 +251,8 @@ GlassWindow {
                     + "guessing a source.")
     }
     function openCategory(id, name) {
-        win.searching = false; win.browseRestored = false
+        Store.cancelPendingBrowse()
+        win.searching = false
         query.text = ""
         win.page = id; win.currentCategory = name; win.detailApp = null
         Store.browseCategory(name)
@@ -269,16 +267,17 @@ GlassWindow {
             win.searchReturnPage = win.browsePage ? win.page : "discover"
             win.searchReturnCategory = win.currentCategory
         }
+        scroller.contentY = 0
         win.submittedTerm = term.toLowerCase()
         query.text = term
         win.page = "discover"; win.currentCategory = ""
         win.detailApp = null; win.searching = true
-        win.browseRestored = false
         Store.search(term)
     }
     function clearSearch(restore) {
         query.text = ""
         if (!win.searching) return
+        Store.cancelPendingBrowse()
         win.searching = false; win.detailApp = null
         if (restore && win.searchReturnCategory.length > 0) {
             win.page = win.searchReturnPage
@@ -286,18 +285,18 @@ GlassWindow {
             Store.browseCategory(win.searchReturnCategory)
         } else {
             win.page = "discover"; win.currentCategory = ""
-            win.browseRestored = true
-            Store.refresh()
+            scroller.contentY = 0
         }
     }
     function syncNav(pageId) {
+        Store.cancelPendingBrowse()
         // Sidebar/category navigation ends any search view, so the
         // capsule never shows a term whose results are off screen.
-        if (pageId !== "discover" || !win.searching) {
-            query.text = ""; win.searching = false
-        }
-        win.browseRestored = pageId === "discover" && !win.searching
-        if (win.browseRestored) win.currentCategory = ""
+        query.text = ""
+        win.searching = false
+        win.currentCategory = ""
+        win.detailApp = null
+        scroller.contentY = 0
     }
     // batch967 F2: destructive verbs confirm first, naming the
     // app/source and the data deletion; Cancel is the default.
@@ -363,10 +362,13 @@ GlassWindow {
         const n = win.displayResults.length
         if (n === 0) return
         const i = Math.max(0, Math.min(n - 1, index))
-        if (i >= win.visibleResultLimit)
-            win.visibleResultLimit = i + 1
-        const item = resultsRepeater.itemAt(i)
-        if (item) item.forceActiveFocus()
+        const top = resultGrid.gridTop + Math.floor(i / 2) * resultGrid.pitch
+        if (top < scroller.contentY || top + 84 > scroller.contentY + scroller.height)
+            scroller.contentY = Math.max(0, Math.min(scroller.contentHeight - scroller.height,
+                                                    top - scroller.height / 2))
+        const slot = resultsRepeater.itemAt(i - resultGrid.first)
+        if (slot) slot.focusCard()
+        if (win.hasMorePages && i >= n - 4) win.requestMore()
     }
     function typeAhead(text) {
         const now = Date.now()
@@ -385,11 +387,15 @@ GlassWindow {
     function openDetail(app) {
         if (!app) return
         if (win.page !== "detail") win.detailFrom = win.page
-        // Merge AppStream metadata synchronously (screenshots,
-        // developer, long description, tags): the old detail
-        // process job only dumped raw output into the status
-        // line, left the page unchanged, and wedged the busy
-        // corner cross on a routine tap.
+        win.returnScroll = scroller.contentY
+        win.populateDetail(app)
+        win.descExpanded = false
+        win.page = "detail"
+        scroller.contentY = 0
+    }
+    function populateDetail(app) {
+        // Paint the selected listing immediately. Local metadata arrives
+        // from the worker only if this detail page is still open.
         const meta = Store.metadataFor(win.sourceOf(app),
                                        win.remoteOf(app), app.appId)
         const merged = Object.assign({}, meta, app)
@@ -399,14 +405,18 @@ GlassWindow {
             if ((!merged[k] || merged[k].length === 0) && meta[k])
                 merged[k] = meta[k]
         win.detailApp = merged
-        win.descExpanded = false
-        win.page = "detail"
-        scroller.contentY = 0
     }
     function closeDetail() {
         win.page = win.detailFrom
         win.detailApp = null
-        scroller.contentY = 0
+        Qt.callLater(function() {
+            if (win.page !== win.detailFrom) return
+            // The detail Loader was destroyed this frame. Finish both
+            // positioners before clamping against the new content height.
+            resultsSection.forceLayout()
+            pageCol.forceLayout()
+            scroller.contentY = Math.min(win.returnScroll, Math.max(0, scroller.contentHeight - scroller.height))
+        })
     }
 
     component LaneBadge: Rectangle {
@@ -521,14 +531,19 @@ GlassWindow {
         // Disabled rows dim the whole tile (F5).
         opacity: enabled ? 1 : 0.45
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        onIconSourceChanged: {
+        property string _canvasSource: ""
+        function updateIcon() {
+            if (_canvasSource === iconSource) return
+            if (_canvasSource) iconCanvas.unloadImage(_canvasSource)
+            _canvasSource = iconSource
             _iconChecked = false; _iconBlank = false; _checkedSource = ""
             if (iconSource) iconCanvas.loadImage(iconSource)
             iconCanvas.requestPaint()
         }
         onWidthChanged: iconCanvas.requestPaint()
         onHeightChanged: iconCanvas.requestPaint()
-        Component.onCompleted: if (iconSource) iconCanvas.loadImage(iconSource)
+        Component.onCompleted: updateIcon()
+        onIconSourceChanged: updateIcon()
         // Loading pulses the glyph; error/missing stay steady (F5).
         SequentialAnimation {
             running: iconImg.status === Image.Loading && !Theme.reduceMotion
@@ -898,11 +913,6 @@ GlassWindow {
                         else {
                             win.syncNav(sideItem.modelData.id)
                             win.page = sideItem.modelData.id
-                            if (sideItem.modelData.id === "updates") {
-                                Store.refresh()
-                                Store.checkUpdates()
-                                Store.checkSystemUpdates()
-                            }
                         }
                     } } }
             Item { width: 1; height: 10 }
@@ -949,7 +959,7 @@ GlassWindow {
             Row { width: parent.width; spacing: 12
                 // batch642 F5: Back pinned in header, never
                 // scrolls away with the detail page.
-                GlassNavButtons { showForward: false
+                GlassNavButtons { id: detailBack; showForward: false
                     visible: win.page === "detail"
                     canBack: win.page === "detail"
                     backDestination: win.detailFromName
@@ -958,6 +968,7 @@ GlassWindow {
                 GlassTitle { title: win.pageTitle; size: Theme.largeTitle
                              subtitle: win.pageSubtitle
                              width: parent.width
+                                    - (detailBack.visible ? detailBack.width + 12 : 0)
                                     - (busyCluster.visible
                                        ? busyCluster.implicitWidth + 12 : 0) }
                 Row { id: busyCluster; spacing: 10
@@ -1044,10 +1055,8 @@ GlassWindow {
             anchors.bottom: parent.bottom
             contentWidth: width; contentHeight: pageCol.implicitHeight + 40
             onContentYChanged: {
-                if (win.browsePage
-                        && contentY + height > contentHeight - 600
-                        && win.visibleResults < win.displayResults.length)
-                    win.visibleResults += 48
+                if (contentY > 0 && contentY + height > contentHeight - 300)
+                    win.requestMore()
             }
             // Tabbing cards/rows walked focus below the fold.
             Connections { target: win
@@ -1077,12 +1086,7 @@ GlassWindow {
                     scroller.contentY = 0
                     win.visibleResultLimit = 60
                     pageFade.restart()
-                    win.visibleResults = 48
-                    if (win.page === "updates") {
-                        Store.refresh()
-                        Store.checkUpdates()
-                        Store.checkSystemUpdates()
-                    }
+                    if (win.page === "updates") Store.openUpdates()
                 } }
                 SequentialAnimation { id: pageFade
                     ParallelAnimation {
@@ -1096,7 +1100,7 @@ GlassWindow {
                 // ---------- Categories chips ----------
                 Flow { visible: win.page === "categories"
                        width: parent.width; spacing: 8
-                    Repeater { model: Store.categories
+                    Repeater { model: win.page === "categories" ? Store.categories : []
                         delegate: GlassButton { id: catBtn
                             required property var modelData
                             label: catBtn.modelData.name; enabled: !Store.busy
@@ -1111,7 +1115,7 @@ GlassWindow {
                     Text { textFormat: Text.PlainText; text: qsTr("Recent"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout
                            font.weight: Font.DemiBold }
-                    Repeater { model: Store.recentSearches
+                    Repeater { model: win.page === "discover" ? Store.recentSearches : []
                         delegate: GlassButton { id: recentBtn
                             required property string modelData
                             label: recentBtn.modelData; enabled: !Store.busy
@@ -1120,7 +1124,7 @@ GlassWindow {
                     GlassButton { label: qsTr("Clear")
                                   onClicked: Store.clearRecentSearches() } }
                 // ---------- Results (Discover + categories) ----------
-                Column { visible: win.browsePage; width: parent.width; spacing: 6
+                Column { id: resultsSection; visible: win.browsePage; width: parent.width; spacing: 6
                     Row { width: parent.width; spacing: 12
                         Column { width: parent.width; spacing: 2
                             Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
@@ -1135,12 +1139,14 @@ GlassWindow {
                             Text { textFormat: Text.PlainText; width: parent.width; elide: Text.ElideRight
                                    // Real total, never a first-batch
                                    // or stale count (Dec 26).
-                                   text: Store.loadingResults
+                                   text: win.loadingPage
                                          && win.displayResults.length === 0
                                          ? qsTr("Loading apps…")
+                                         : win.hasMorePages
+                                         ? qsTr("%1 apps in catalogue").arg(Store.discoverTotal)
                                          : win.displayResults.length > 0
                                          ? qsTr("%1 apps").arg(win.displayResults.length)
-                                           + (Store.loadingResults
+                                           + (win.loadingPage
                                               ? qsTr(" · checking for more…") : "")
                                          : !Store.pacmanAvailable && !Store.flatpakAvailable
                                            ? qsTr("No app sources are available on this computer, so there's nothing to show yet.")
@@ -1151,12 +1157,12 @@ GlassWindow {
                                    font.pixelSize: Theme.callout } }
                     }
                     Item { width: 1; height: 6 }
-                    Row { visible: Store.loadingResults
+                    Row { visible: win.loadingPage
                                    && win.displayResults.length === 0
                           spacing: 10
                         ProgressRing { value: -1; width: 28; height: 28
                                        label: qsTr("Loading apps…")
-                                       visible: Store.loadingResults
+                                       visible: win.loadingPage
                                                 && win.displayResults.length === 0
                                        anchors.verticalCenter: parent.verticalCenter }
                         Text { textFormat: Text.PlainText
@@ -1164,12 +1170,33 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout } }
-                    Flow { width: parent.width; spacing: 16
+                    // One Flickable owns scrolling. Only keep the viewport and
+                    // two guard rows on either side alive, even after End.
+                    Item { id: resultGrid
+                        width: parent.width
+                        readonly property int pitch: 100
+                        readonly property real gridTop: resultsSection.y + y
+                        readonly property int capacity: 2 * (Math.ceil(scroller.height / pitch) + 5)
+                        readonly property int first: Math.max(0, Math.min(
+                            2 * Math.floor((win.displayResults.length - capacity) / 2),
+                            2 * (Math.floor((scroller.contentY - gridTop) / pitch) - 2)))
+                        readonly property var rows: win.displayResults.slice(first, first + capacity)
+                        height: Math.max(0, Math.ceil(win.displayResults.length / 2) * pitch - 16)
                     Repeater { id: resultsRepeater
-                        model: win.displayResults.slice(
-                            0, win.visibleResultLimit)
-                        delegate: Item { id: row; required property var modelData
+                        model: resultGrid.rows.length
+                        delegate: Item {
                             required property int index
+                            readonly property int position: resultGrid.first + index
+                            function focusCard() { row.forceActiveFocus() }
+                            x: (position % 2 === (LayoutMirroring.enabled ? 0 : 1))
+                               ? (resultGrid.width + 16) / 2 : 0
+                            y: Math.floor(position / 2) * resultGrid.pitch
+                            width: row.width; height: row.height
+                            Item { id: row
+                            readonly property int index: parent.position
+                            readonly property var modelData: resultGrid.rows[parent.index] || ({name: "", appId: ""})
+                            // Reused slots must not transfer keyboard focus to a different app.
+                            onIndexChanged: if (activeFocus) scroller.forceActiveFocus()
                             // Two columns: three elided even short
                             // app names beside the Get pill.
                             width: Math.max(240, (pageCol.width - 16) / 2)
@@ -1312,19 +1339,18 @@ GlassWindow {
                                                     p.x, p.y)
                                             } else
                                                 win.openDetail(row.modelData)
-                                        } } } } }
+                                        } } } } } }
                     GlassButton {
-                        visible: win.displayResults.length
-                                 > win.visibleResultLimit
+                        visible: win.hasMorePages
+                        enabled: !Store.discoverBusy
                         label: qsTr("Show More (%1 of %2)")
-                            .arg(win.visibleResultLimit)
-                            .arg(win.displayResults.length)
-                        onClicked: win.visibleResultLimit += 60 }
+                            .arg(win.rawResultCount).arg(Store.discoverTotal)
+                        onClicked: win.requestMore() }
                     Item { width: parent.width
                            height: emptyResults.visible ? emptyResults.implicitHeight : 0
                         EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
                                      visible: win.displayResults.length === 0
-                                              && !Store.loadingResults
+                                              && !win.hasMorePages && !win.loadingPage
                                               && win.browsePage
                                      icon: "store"
                                      title: win.rawResultCount > 0
@@ -1349,8 +1375,11 @@ GlassWindow {
                     } }
 
                 // ---------- App detail page ----------
-                Column { visible: win.page === "detail" && win.detailApp !== null
-                         width: parent.width; spacing: 14
+                Loader {
+                    width: parent.width
+                    active: win.page === "detail" && win.detailApp !== null
+                    visible: active
+                    sourceComponent: Column { spacing: 14
                     Row { width: parent.width; spacing: 16
                         AppTile { width: 88; height: 88
                                   name: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""
@@ -1540,10 +1569,13 @@ GlassWindow {
                     }
                 }
 
+                }
                 // ---------- Updates ----------
-                // ---------- Updates ----------
-                Column { visible: win.page === "updates"
-                         width: parent.width; spacing: 16
+                Loader {
+                    width: parent.width
+                    active: win.page === "updates"
+                    visible: active
+                    sourceComponent: Column { spacing: 16
                     // Queued installs/updates: persisted, labelled as
                     // not done yet, retryable/removable. Flatpak items
                     // also retry automatically when back online.
@@ -1973,8 +2005,8 @@ GlassWindow {
                                        ? qsTr("Find") : qsTr("Add source")
                                 onClicked: {
                                     if (famRow.modelData.kind === "app") {
-                                        win.page = "discover"
-                                        Store.search(famRow.modelData.appId)
+                                        query.text = famRow.modelData.appId
+                                        win.submitSearch()
                                     } else {
                                         Store.addRemote(famRow.modelData.name,
                                                         famRow.modelData.url)
@@ -2009,9 +2041,13 @@ GlassWindow {
                                  || qsTr("Removing an app also deletes its data, after a leftover check.") }
                 }
 
+                }
                 // ---------- Compatibility ----------
-                Column { visible: win.page === "compat"
-                         width: parent.width; spacing: 16
+                Loader {
+                    width: parent.width
+                    active: win.page === "compat"
+                    visible: active
+                    sourceComponent: Column { spacing: 16
                     Text { textFormat: Text.PlainText; width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.35
@@ -2021,6 +2057,11 @@ GlassWindow {
                                          width: parent.width - checkBtn.width
                                                 - routeBtn.width - 16
                                          placeholder: qsTr("~/Downloads/setup.exe")
+                                         Component.onCompleted: text = win.checkedPath
+                                         onTextChanged: if (win.checkedPath !== text) {
+                                             win.compat = null
+                                             win.checkedPath = text
+                                         }
                                          onAccepted: win.compat =
                                              Store.analyseFile(compatPath.text) }
                         GlassButton { id: checkBtn; label: qsTr("Check"); primary: true
@@ -2066,7 +2107,7 @@ GlassWindow {
                                       ? win.compat.gateReasons.join(" ")
                                       : "—" } }
                     GroupedSection { width: parent.width; title: qsTr("Platforms")
-                        Repeater { model: Store.lanes
+                        Repeater { id: platformRows; model: Store.lanes
                             delegate: Item { id: laneRow; required property var modelData
                                 required property int index
                                 width: pageCol.width; implicitHeight: 44
@@ -2105,7 +2146,7 @@ GlassWindow {
                                            text: laneRow.modelData.note
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout } }
-                                Rectangle { visible: laneRow.index < Store.lanes.length - 1
+                                Rectangle { visible: laneRow.index < platformRows.count - 1
                                             anchors.bottom: parent.bottom
                                             anchors.left: parent.left
                                             anchors.leftMargin: 34
@@ -2115,6 +2156,7 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: qsTr("Apps that need kernel anti-cheat, banking checks or Metal graphics are refused rather than opened broken. Windows apps each get their own isolated environment.") } }
+                }
             }
         }
     }

@@ -39,8 +39,10 @@ chk('Notifications heads Sound/Focus group',
 chk('Notifications out of Wallpaper group',
     'tr("Wallpaper")}),' in backend)
 
-chk('shell-first paint gate', 'property bool shellPainted' in main
-    and main.count('active: win.shellPainted && (wanted') == 4)
+chk('only requested groups incubate, then stay ready',
+    main.count('active: wanted || visited') == 4
+    and main.count('asynchronous: true') >= 4
+    and 'parent.preload' not in main)
 chk('contentPainted from frameSwapped',
     'function onFrameSwapped()' in main
     and 'win.contentPainted = true' in main)

@@ -268,6 +268,15 @@ int main(int argc, char** argv) {
            "file search narrowed past the match misses");
     expect(!apps.searchFiles("needle-alpha", 8).isEmpty(),
            "file search shortened query rescans and hits");
+    writeFile(QDir::homePath() + "/Documents/needle-gamma.txt", "x");
+    spin(150);
+    expect(apps.searchFiles("needle", 1).size() == 1
+           && apps.searchFiles("needle", 8).size() == 2,
+           "same cached query respects a larger result limit");
+    QFile::remove(QDir::homePath() + "/Documents/needle-gamma.txt");
+    spin(150);
+    expect(apps.searchFiles("needle", 8).size() == 1,
+           "same cached query invalidates after file deletion");
     expect(apps.launchExec("/bin/false"), "launch records recent");
     spin(100);
     bool recentInDock = false;
